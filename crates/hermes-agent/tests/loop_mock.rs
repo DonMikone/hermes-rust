@@ -1,0 +1,230 @@
+//! Agent loop against a scripted OpenAI-compatible provider.
+
+mod common;
+
+use common::{Reply, agent, config, roles, start};
+use hermes_agent::Event;
+use serde_json::json;
+use std::time::{Duration, Instant};
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn text_turn_streams_and_persists() {
+    let mock = start(vec![Reply::Text("Hello from mock".into())]).await;
+    let home = tempfile::tempdir().unwrap();
+    let mut a = agent(home.path(), config(&mock.url, json!({}))).await;
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let r = a.run_turn("hi".to_string().into(), tx).await;
+    assert_eq!(r.final_response.as_deref(), Some("Hello from mock"));
+    assert!(r.completed && !r.failed, "{r:?}");
+    assert_eq!(r.status(), "complete");
+    let mut deltas = String::new();
+    while let Ok(e) = rx.try_recv() {
+        if let Event::MessageDelta { text: Some(t), .. } = e {
+            deltas.push_str(&t);
+        }
+    }
+    assert_eq!(deltas, "Hello from mock");
+    let req = mock.request(0);
+    assert_eq!(roles(&req), ["system", "user"]);
+    assert_eq!(req["messages"][1]["content"], "hi");
+
+    let db = rusqlite::Connection::open(home.path().join("state.db")).unwrap();
+    let version: i64 = db
+        .query_row("SELECT version FROM schema_version", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(version, 35);
+    let rows: Vec<(String, String)> = db
+        .prepare(
+            "SELECT role, coalesce(content, '') FROM messages WHERE session_id = ?1 ORDER BY id",
+        )
+        .unwrap()
+        .query_map([a.session_id()], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(
+        rows,
+        vec![
+            ("user".into(), "hi".into()),
+            ("assistant".into(), "Hello from mock".into())
+        ]
+    );
+    let sessions: i64 = db
+        .query_row("SELECT count(*) FROM sessions", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(sessions, 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn parallel_tool_batch_keeps_call_order() {
+    let home = tempfile::tempdir().unwrap();
+    let f1 = home.path().join("one.txt");
+    let f2 = home.path().join("two.txt");
+    std::fs::write(&f1, "alpha contents").unwrap();
+    std::fs::write(&f2, "beta contents").unwrap();
+    let mock = start(vec![
+        Reply::Tools(vec![
+            (
+                "read_file".into(),
+                json!({"path": f1.display().to_string()}),
+            ),
+            (
+                "read_file".into(),
+                json!({"path": f2.display().to_string()}),
+            ),
+        ]),
+        Reply::Text("both read".into()),
+    ])
+    .await;
+    let mut a = agent(home.path(), config(&mock.url, json!({}))).await;
+    let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+    let r = a.run_turn("read both".to_string().into(), tx).await;
+    assert_eq!(r.final_response.as_deref(), Some("both read"));
+    assert_eq!(r.api_calls, 2);
+    let second = mock.request(1);
+    assert_eq!(
+        roles(&second),
+        ["system", "user", "assistant", "tool", "tool"]
+    );
+    let msgs = second["messages"].as_array().unwrap();
+    assert_eq!(msgs[3]["tool_call_id"], "call_0_0");
+    assert_eq!(msgs[4]["tool_call_id"], "call_0_1");
+    assert!(
+        msgs[3]["content"]
+            .as_str()
+            .unwrap()
+            .contains("alpha contents")
+    );
+    assert!(
+        msgs[4]["content"]
+            .as_str()
+            .unwrap()
+            .contains("beta contents")
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn interrupt_mid_stream_stops_the_turn() {
+    let mock = start(vec![Reply::Slow("Partial".into(), Duration::from_secs(20))]).await;
+    let home = tempfile::tempdir().unwrap();
+    let mut a = agent(home.path(), config(&mock.url, json!({}))).await;
+    let control = a.control();
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let started = Instant::now();
+    let watcher = tokio::spawn(async move {
+        while let Some(e) = rx.recv().await {
+            if matches!(e, Event::MessageDelta { .. }) {
+                control.interrupt(Some("stop"), false, None);
+                break;
+            }
+        }
+    });
+    let r = a.run_turn("talk".to_string().into(), tx).await;
+    watcher.await.unwrap();
+    assert!(r.interrupted, "{r:?}");
+    assert_eq!(r.status(), "interrupted");
+    assert!(
+        started.elapsed() < Duration::from_secs(10),
+        "interrupt did not abort the stream"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn steer_lands_after_the_tool_results() {
+    let home = tempfile::tempdir().unwrap();
+    let f = home.path().join("a.txt");
+    std::fs::write(&f, "data").unwrap();
+    let mock = start(vec![
+        Reply::Tools(vec![(
+            "read_file".into(),
+            json!({"path": f.display().to_string()}),
+        )]),
+        Reply::Text("ok".into()),
+    ])
+    .await;
+    let mut a = agent(home.path(), config(&mock.url, json!({}))).await;
+    let control = a.control();
+    mock.on_request(move |n| {
+        if n == 0 {
+            control.steer("focus on the header");
+        }
+    });
+    let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+    let r = a.run_turn("look".to_string().into(), tx).await;
+    assert_eq!(r.final_response.as_deref(), Some("ok"));
+    let second = mock.request(1);
+    assert_eq!(
+        roles(&second),
+        ["system", "user", "assistant", "tool", "user"]
+    );
+    let steer = second["messages"][4]["content"].as_str().unwrap();
+    assert!(steer.contains("focus on the header"), "{steer}");
+    assert!(r.pending_steer.is_none());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn rate_limit_switches_to_fallback() {
+    let fb = start(vec![Reply::Text("from fallback".into())]).await;
+    let rate = r#"{"error": {"message": "Rate limit exceeded", "type": "rate_limit_error", "code": "rate_limit_exceeded"}}"#;
+    let main = start((0..8).map(|_| Reply::Error(429, rate.into())).collect()).await;
+    let home = tempfile::tempdir().unwrap();
+    let cfg = config(
+        &main.url,
+        json!({"fallback_providers": [{"provider": "custom", "model": "fb-model", "base_url": fb.url, "api_key": "sk-fb"}]}),
+    );
+    let mut a = agent(home.path(), cfg).await;
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let r = a.run_turn("hi".to_string().into(), tx).await;
+    assert_eq!(r.final_response.as_deref(), Some("from fallback"), "{r:?}");
+    assert_eq!(r.model, "fb-model");
+    assert!(main.count() >= 1 && fb.count() == 1);
+    assert_eq!(fb.request(0)["model"], "fb-model");
+    let mut fallback_status = false;
+    while let Ok(e) = rx.try_recv() {
+        if let Event::StatusUpdate { kind, .. } = e {
+            fallback_status |= kind == "fallback";
+        }
+    }
+    assert!(fallback_status, "a fallback status event is emitted");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn max_iterations_asks_for_a_summary() {
+    let home = tempfile::tempdir().unwrap();
+    let f = home.path().join("a.txt");
+    std::fs::write(&f, "data").unwrap();
+    let call = || {
+        Reply::Tools(vec![(
+            "read_file".into(),
+            json!({"path": f.display().to_string()}),
+        )])
+    };
+    let mock = start(vec![
+        call(),
+        call(),
+        Reply::Text("Here is where I got to.".into()),
+    ])
+    .await;
+    let mut a = agent(
+        home.path(),
+        config(&mock.url, json!({"agent": {"max_turns": 2}})),
+    )
+    .await;
+    let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+    let r = a.run_turn("loop".to_string().into(), tx).await;
+    assert_eq!(
+        r.final_response.as_deref(),
+        Some("Here is where I got to."),
+        "{r:?}"
+    );
+    assert_eq!(mock.count(), 3);
+    let last = mock.request(2);
+    let msgs = last["messages"].as_array().unwrap();
+    let nudge = msgs.last().unwrap();
+    assert_eq!(nudge["role"], "user");
+    assert!(
+        last.get("tools")
+            .is_none_or(|t| t.as_array().is_none_or(Vec::is_empty)),
+        "summary call carries no tools"
+    );
+}

@@ -7,7 +7,27 @@ publish = false
 
 [dependencies]
 hermes-core.workspace = true
+hermes-state.workspace = true
 hermes-llm.workspace = true
 hermes-tools.workspace = true
+hermes-memory.workspace = true
+hermes-mcp.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+tokio.workspace = true
+futures.workspace = true
+regex.workspace = true
+fancy-regex.workspace = true
+chrono.workspace = true
+sha2.workspace = true
+uuid.workspace = true
+tracing.workspace = true
+thiserror.workspace = true
+reqwest.workspace = true
+libc = "0.2.191"
+chrono-tz.workspace = true
+rusqlite.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+axum.workspace = true

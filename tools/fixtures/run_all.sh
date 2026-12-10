@@ -18,6 +18,7 @@ mkdir -p crates/hermes-tools/tests/fixtures crates/hermes-memory/tests/fixtures 
 "$PY" $D/dump_skills.py crates/hermes-tools/tests/fixtures/skills_home crates/hermes-tools/tests/fixtures/skills_upstream.json
 "$PY" $D/dump_hooks.py crates/hermes-agent/tests/fixtures/hooks_upstream.json
 "$PY" $D/dump_session_rules.py crates/hermes-agent/tests/fixtures/session_rules.json
+"$PY" $D/dump_agent_strings.py crates/hermes-agent/src/upstream.json
 "$PY" $D/dump_state_db.py crates/hermes-state/tests/fixtures/upstream_v35.db
 # Slow (runs upstream approval tests to collect their commands). The Go corpus is committed as input.
 "$PY" $D/dump_approval.py crates/hermes-tools/tests/fixtures/approval_parity.json \
