@@ -1,0 +1,799 @@
+{
+ "de_key_count": 3553,
+ "default_language": "en",
+ "en_key_count": 3553,
+ "format": {
+  "key": "approval.dangerous_header",
+  "missing_kwarg": "⚠️  DANGEROUS COMMAND: {description}",
+  "raw": "⚠️  DANGEROUS COMMAND: {description}"
+ },
+ "normalize": {
+  "": "en",
+  "DE": "de",
+  "de": "de",
+  "de-DE": "de",
+  "de_DE": "de",
+  "en": "en",
+  "pt-BR": "pt",
+  "xx": "en",
+  "zh-Hans": "zh",
+  "zh-TW": "zh-hant",
+  "zh-hant": "zh-hant"
+ },
+ "strings": {
+  "approval.allowed_always": {
+   "de": "      ✓ Zur dauerhaften Erlaubnisliste hinzugefügt",
+   "en": "      ✓ Added to permanent allowlist"
+  },
+  "approval.prompt_long": {
+   "de": "      Auswahl [o/s/a/D]: ",
+   "en": "      Choice [o/s/a/D]: "
+  },
+  "cli.approval.outcome_always": {
+   "de": "zur Erlaubnisliste hinzugefügt",
+   "en": "added to allowlist"
+  },
+  "cli.banner.context_too_low": {
+   "de": "⚠️  Die Kontextlänge beträgt nur {tokens} Tokens — das ist wahrscheinlich zu wenig für den Agent-Einsatz mit Tools.",
+   "en": "⚠️  Context length is only {tokens} tokens — this is likely too low for agent use with tools."
+  },
+  "cli.billing.allowed_but_org_off": {
+   "de": "Remote Spending ist für dieses Terminal erlaubt, für diese Org aber weiterhin deaktiviert. Ein Abrechnungs-Admin kann es auf der Hermes-Agent-Seite des Portals aktivieren; führen Sie danach /billing topup erneut aus.",
+   "en": "Remote Spending is allowed for this terminal, but it's still off for this org. A billing admin can turn it on from the portal's Hermes Agent page, then run /billing topup again."
+  },
+  "cli.billing.cancelled": {
+   "de": "Abgebrochen.",
+   "en": "Cancelled."
+  },
+  "cli.billing.choice_add_funds": {
+   "de": "Guthaben hinzufügen",
+   "en": "Add funds"
+  },
+  "cli.billing.could_not_check_charge": {
+   "de": "🔴 Abbuchung konnte nicht geprüft werden: {error}",
+   "en": "🔴 Could not check the charge: {error}"
+  },
+  "cli.billing.desc_submit_charge": {
+   "de": "Abbuchung absenden",
+   "en": "submit the charge"
+  },
+  "cli.billing.load_failed": {
+   "de": "{label}: {error}",
+   "en": "{label}: {error}"
+  },
+  "cli.billing.opening_browser_remote_spending": {
+   "de": "Browser wird geöffnet, um Remote Spending zu erlauben…",
+   "en": "Opening your browser to allow Remote Spending…"
+  },
+  "cli.billing.resuming_topup": {
+   "de": "Aufladung wird fortgesetzt — Abwicklung wird bestätigt…",
+   "en": "Resuming your top-up — confirming settlement…"
+  },
+  "cli.billing.total_spendable": {
+   "de": "Insgesamt verfügbar: ${amount}",
+   "en": "Total spendable: ${amount}"
+  },
+  "cli.chat.reasoning_label": {
+   "de": "Reasoning",
+   "en": "Reasoning"
+  },
+  "cli.commands.agents.child_line": {
+   "de": "└ Kind {index}: {api_calls} API-Aufrufe · {doing}",
+   "en": "└ child {index}: {api_calls} api calls · {doing}"
+  },
+  "cli.commands.branch.branched_other": {
+   "de": "⑂ Sitzung \"{title}\" verzweigt ({count} Benutzernachrichten)",
+   "en": "⑂ Branched session \"{title}\" ({count} user messages)"
+  },
+  "cli.commands.browser.not_responding": {
+   "de": "⚠ Browser gestartet, aber Port {port} antwortet noch nicht",
+   "en": "⚠ Browser launched but port {port} isn't responding yet"
+  },
+  "cli.commands.browser.usage_connect": {
+   "de": "connect      Browser-Tools mit Ihrer laufenden Chromium-basierten Browser-Sitzung verbinden",
+   "en": "connect      Connect browser tools to your live Chromium-family browser session"
+  },
+  "cli.commands.busy.long_queue": {
+   "de": "Enter reiht Folgeeingaben ein, während Hermes beschäftigt ist.",
+   "en": "Enter will queue follow-up input while Hermes is busy."
+  },
+  "cli.commands.cron.id": {
+   "de": "ID: {job_id}",
+   "en": "ID: {job_id}"
+  },
+  "cli.commands.cron.resume_failed": {
+   "de": "(x_x) Job konnte nicht fortgesetzt werden: {error}",
+   "en": "(x_x) Failed to resume job: {error}"
+  },
+  "cli.commands.diff.label_staged": {
+   "de": "Gestaged",
+   "en": "Staged"
+  },
+  "cli.commands.focus.usage": {
+   "de": "Verwendung: /verbose focus [on|off|status]",
+   "en": "Usage: /verbose focus [on|off|status]"
+  },
+  "cli.commands.handoff.session_intact_retry": {
+   "de": "Ihre CLI-Sitzung ist unverändert. Versuchen Sie /handoff erneut oder nutzen Sie /resume manuell auf der Plattform.",
+   "en": "Your CLI session is intact. Try /handoff again, or /resume on the platform manually."
+  },
+  "cli.commands.hatch.progress_drawing": {
+   "de": "┊ zeichne {state}…",
+   "en": "┊ drawing {state}…"
+  },
+  "cli.commands.kanban.failed": {
+   "de": "(._.) Kanban-Fehler: {error}",
+   "en": "(._.) kanban error: {error}"
+  },
+  "cli.commands.personality.unknown": {
+   "de": "(._.) Unbekannte Persönlichkeit: {name}",
+   "en": "(._.) Unknown personality: {name}"
+  },
+  "cli.commands.reasoning.display_on": {
+   "de": "an ✓",
+   "en": "on ✓"
+  },
+  "cli.commands.refine.started": {
+   "de": "⚗ Diese Konversation wird im Hintergrund überprüft{focus} — Aktualisierungen an Memory/Skills werden nach Abschluss gemeldet.",
+   "en": "⚗ Reviewing this conversation in the background{focus} — any memory/skill updates will be reported when done."
+  },
+  "cli.commands.rollback.snapshot_saved": {
+   "de": "Ein Schnappschuss vor dem Rollback wurde automatisch gespeichert.",
+   "en": "A pre-rollback snapshot was saved automatically."
+  },
+  "cli.commands.side_result.failed": {
+   "de": "❌ {label} fehlgeschlagen: {error}",
+   "en": "❌ {label} failed: {error}"
+  },
+  "cli.commands.snapshot.list_header": {
+   "de": "Zustands-Schnappschüsse ({dir}/state-snapshots/):",
+   "en": "State snapshots ({dir}/state-snapshots/):"
+  },
+  "cli.commands.subgoal.no_goal": {
+   "de": "Kein aktives Ziel. Setzen Sie eines mit /goal <text>.",
+   "en": "No active goal. Set one with /goal <text>."
+  },
+  "cli.commands.update.detail": {
+   "de": "Dies beendet die aktuelle Sitzung und führt `hermes update` aus.",
+   "en": "This will exit the current session and run `hermes update`."
+  },
+  "cli.commands.worktree.not_in_repo": {
+   "de": "Nicht innerhalb eines Git-Repositorys.",
+   "en": "Not inside a git repository."
+  },
+  "cli.config.label_toolsets": {
+   "de": "Toolsets:",
+   "en": "Toolsets:"
+  },
+  "cli.connect.button_disable": {
+   "de": "Deaktivieren",
+   "en": "Disable"
+  },
+  "cli.display.status_bar_hidden": {
+   "de": "Statusleiste ausgeblendet",
+   "en": "Status bar hidden"
+  },
+  "cli.error.agent_init_failed": {
+   "de": "Hermes konnte die Modellverbindung nicht herstellen: {error}. Ihre Nachricht wurde nicht gesendet. Führen Sie `hermes doctor` aus, um die Einrichtung zu prüfen, oder /model, um einen anderen Anbieter zu wählen.",
+   "en": "Hermes couldn't start the model connection: {error}. Your message was not sent. Run `hermes doctor` to check the setup, or /model to pick a different provider."
+  },
+  "cli.gateway_status.enabled": {
+   "de": "Aktiviert",
+   "en": "Enabled"
+  },
+  "cli.help.n_installed": {
+   "de": "{count} installiert",
+   "en": "{count} installed"
+  },
+  "cli.loop.wakeup_firing": {
+   "de": "↻ /loop-Weckruf #{tick} wird ausgelöst…",
+   "en": "↻ /loop wakeup #{tick} firing…"
+  },
+  "cli.modal.persist_opt_out_failed": {
+   "de": "⚠️  Abmeldung konnte nicht gespeichert werden — {once_verb} einmalig.",
+   "en": "⚠️  Couldn't persist opt-out — {once_verb} once."
+  },
+  "cli.model.reset_none": {
+   "de": "Bereits auf dem konfigurierten Standard ({model}) — nichts zurückzusetzen.",
+   "en": "Already on the configured default ({model}) — nothing to reset."
+  },
+  "cli.modern.hint_files": {
+   "de": "Dateien",
+   "en": "files"
+  },
+  "cli.plugins.drop_dir_hint": {
+   "de": "Oder legen Sie ein Plugin-Verzeichnis in {path} ab",
+   "en": "Or drop a plugin directory into {path}"
+  },
+  "cli.queue.remove_refused": {
+   "de": "Warteschlangeneintrag {index} konnte nicht entfernt werden: {error}",
+   "en": "Could not remove queue item {index}: {error}"
+  },
+  "cli.reload_mcp.choice_always": {
+   "de": "Immer genehmigen",
+   "en": "Always Approve"
+  },
+  "cli.render.response_transformed": {
+   "de": "[Antwort nach dem Streaming umgewandelt]",
+   "en": "[Response transformed after streaming]"
+  },
+  "cli.resume.title_apply_failed": {
+   "de": "Ausstehender Titel konnte nicht übernommen werden: {error}",
+   "en": "Could not apply pending title: {error}"
+  },
+  "cli.session.compress_busy": {
+   "de": "Kontext wird komprimiert...",
+   "en": "Compressing context..."
+  },
+  "cli.session.history_assistant_header": {
+   "de": "[{agent_name} #{index}]",
+   "en": "[{agent_name} #{index}]"
+  },
+  "cli.session.recent_intro": {
+   "de": "(._.) Noch keine Nachrichten im aktuellen Chat — hier sind kürzliche Sitzungen, die Sie fortsetzen können:",
+   "en": "(._.) No messages in the current chat yet — here are recent sessions you can resume:"
+  },
+  "cli.session.status_toolsets": {
+   "de": "Toolsets: {toolsets}",
+   "en": "toolsets: {toolsets}"
+  },
+  "cli.shared.ago_seconds": {
+   "de": "vor {seconds}s",
+   "en": "{seconds}s ago"
+  },
+  "cli.shared.label_value": {
+   "de": "{label}: {value}",
+   "en": "{label}: {value}"
+  },
+  "cli.skills.skill_load_failed": {
+   "de": "Skill für {command} konnte nicht geladen werden",
+   "en": "Failed to load skill for {command}"
+  },
+  "cli.startup.run_model_or_setup": {
+   "de": "Führen Sie 'hermes model' aus, um einen Anbieter zu wählen, oder 'hermes setup' für die Ersteinrichtung.",
+   "en": "Run 'hermes model' to choose a provider, or 'hermes setup' for first-time setup."
+  },
+  "cli.status_bar.goal": {
+   "de": "⊙ Ziel",
+   "en": "⊙ goal"
+  },
+  "cli.steer.no_agent_queued": {
+   "de": "Kein Agent läuft; als nächster Zug eingereiht: {preview}",
+   "en": "No agent running; queued as next turn: {preview}"
+  },
+  "cli.stream.reference_header_indexed": {
+   "de": "Referenz {index}/{count} — {label}",
+   "en": "Reference {index}/{count} — {label}"
+  },
+  "cli.subagents.footer_confirm_stop": {
+   "de": "Ausgewählten {noun} stoppen? y bestätigen · Esc abbrechen",
+   "en": "Stop selected {noun}? y confirm · Esc cancel"
+  },
+  "cli.subagents.more_queued": {
+   "de": "+{count} weitere",
+   "en": "+{count} more"
+  },
+  "cli.subscription.cancelled_no_plan_started": {
+   "de": "🟡 Abgebrochen. Kein Tarif gestartet.",
+   "en": "🟡 Cancelled. No plan started."
+  },
+  "cli.subscription.confirm_plan_change": {
+   "de": "Tarifänderung bestätigen",
+   "en": "Confirm plan change"
+  },
+  "cli.subscription.keep_until_then": {
+   "de": "Bis dahin behalten Sie {plan} (und das zugehörige Guthaben).",
+   "en": "You keep {plan} (and its credits) until then."
+  },
+  "cli.subscription.rerun_to_check_plan": {
+   "de": "Führen Sie /billing upgrade erneut aus, um Ihren Tarif zu prüfen, bevor Sie es erneut versuchen.",
+   "en": "Re-run /billing upgrade to check your plan before trying again."
+  },
+  "cli.subscription.team_connected": {
+   "de": "Dieses Terminal ist mit {org} verbunden. Teams nutzen ein gemeinsames Guthaben · mit /billing topup Guthaben hinzufügen.",
+   "en": "This terminal is connected to {org}. Teams run on a shared balance · use /billing topup to add funds."
+  },
+  "cli.title.none_set_usage": {
+   "de": "Kein Titel gesetzt. Verwendung: /title <Ihr Sitzungstitel>",
+   "en": "No title set. Usage: /title <your session title>"
+  },
+  "cli.tui.approval_session": {
+   "de": "Für diese Sitzung erlauben",
+   "en": "Allow for this session"
+  },
+  "cli.tui.hint_clarify_batch": {
+   "de": "↑/↓ zum Auswählen, Enter zum Festlegen, Tab nächste Frage",
+   "en": "↑/↓ to select, Enter to lock, Tab next question"
+  },
+  "cli.tui.model_selection_failed": {
+   "de": "✗ Modellauswahl fehlgeschlagen: {error}",
+   "en": "✗ Model selection failed: {error}"
+  },
+  "cli.tui.placeholder_choice": {
+   "de": "1/2/3 eingeben oder ↑/↓ und dann Enter",
+   "en": "type 1/2/3, or use ↑/↓ then Enter"
+  },
+  "cli.tui.shutting_down": {
+   "de": "Wird heruntergefahren… (Sitzung wird abgeschlossen)",
+   "en": "Shutting down… (finalizing session)"
+  },
+  "cli.undo.removes_last_turns": {
+   "de": "Dies entfernt die letzten {count} Benutzer-Züge aus dem Verlauf.",
+   "en": "This removes the last {count} user turns from history."
+  },
+  "cli.usage.unknown_subcommand": {
+   "de": "Unbekannter /usage-Unterbefehl: {args}. Versuchen Sie /usage oder /usage reset [--force].",
+   "en": "Unknown /usage subcommand: {args}. Try /usage or /usage reset [--force]."
+  },
+  "cli.voice.err_mic_access": {
+   "de": "Der Sprachmodus benötigt Mikrofonzugriff.\nFühren Sie pkg install termux-api aus, installieren Sie die Termux:API-Android-App und versuchen Sie /voice on erneut.",
+   "en": "Voice mode needs microphone access.\nRun pkg install termux-api and install the Termux:API Android app, then retry /voice on."
+  },
+  "cli.voice.no_speech_stop": {
+   "de": "3-mal keine Sprache erkannt, Dauermodus gestoppt.",
+   "en": "No speech detected 3 times, continuous mode stopped."
+  },
+  "cli.voice.tts_enabled_suffix": {
+   "de": " (TTS aktiviert)",
+   "en": " (TTS enabled)"
+  },
+  "cli.whoami.slash_commands_label": {
+   "de": "Slash-Befehle:",
+   "en": "Slash commands:"
+  },
+  "cli.worktree.next_session_deepens": {
+   "de": "Die nächste `hermes -w`-Sitzung vertieft den Klon und entfernt gemergte Worktrees automatisch.",
+   "en": "The next `hermes -w` session deepens the clone and prunes merged worktrees automatically."
+  },
+  "display.cute.fallback_tool_name": {
+   "de": "Tool",
+   "en": "tool"
+  },
+  "display.cute.verb.create": {
+   "de": "erstelle",
+   "en": "create"
+  },
+  "display.cute.verb.skills": {
+   "de": "skills",
+   "en": "skills"
+  },
+  "display.preview.delegate_parallel_tasks": {
+   "de": "{count} parallele Aufgaben",
+   "en": "{count} parallel tasks"
+  },
+  "display.review.skill_changed_verbose": {
+   "de": "📝 Skill '{name}' {verb}: {description}",
+   "en": "📝 Skill '{name}' {verb}: {description}"
+  },
+  "display.verb.clarify": {
+   "de": "Frage nach",
+   "en": "Asking"
+  },
+  "display.verb.write_file": {
+   "de": "Schreibe",
+   "en": "Writing"
+  },
+  "explainer.persistence.compression": {
+   "de": "der Zug wurde beendet, weil ein anderer Prozess diese Sitzung gerade komprimiert hat. Ihre Nachricht sollte bereits gespeichert sein — bitte senden Sie sie erneut, sobald die Komprimierung abgeschlossen ist.",
+   "en": "the turn was stopped because another process was compressing this session. Your message should already be saved — please send it again after compression completes."
+  },
+  "gateway.agents.more": {
+   "de": "... und {count} weitere",
+   "en": "... and {count} more"
+  },
+  "gateway.background.final_output": {
+   "de": "{header}\n\nEndgültige Ausgabe:\n```\n{output}\n```",
+   "en": "{header}\n\nFinal output:\n```\n{output}\n```"
+  },
+  "gateway.branch.thread_fallback": {
+   "de": "Hier konnte kein Thread erstellt werden, daher hat der Zweig die Sitzung dieses Chats ersetzt.",
+   "en": "No thread could be created here, so the branch replaced this chat's session."
+  },
+  "gateway.busy.action_restarting": {
+   "de": "wird neu gestartet",
+   "en": "restarting"
+  },
+  "gateway.busy.redirected_head": {
+   "de": "↪ Aktuellen Lauf umgelenkt",
+   "en": "↪ Redirected current run"
+  },
+  "gateway.clarify.answered": {
+   "de": "✅ beantwortet: {response}",
+   "en": "✅ answered: {response}"
+  },
+  "gateway.compress.aux_failed": {
+   "de": "ℹ️ Das konfigurierte Komprimierungsmodell `{model}` ist fehlgeschlagen ({error}). Wiederherstellung mit Ihrem Hauptmodell — Kontext ist intakt — Sie sollten jedoch `auxiliary.compression.model` in config.yaml überprüfen.",
+   "en": "ℹ️ Configured compression model `{model}` failed ({error}). Recovered using your main model — context is intact — but you may want to check `auxiliary.compression.model` in config.yaml."
+  },
+  "gateway.confirm.detail_new": {
+   "de": "Dies startet eine neue Sitzung und verwirft den aktuellen Konversationsverlauf.",
+   "en": "This starts a fresh session and discards the current conversation history."
+  },
+  "gateway.context.category.memory": {
+   "de": "Gedächtnis",
+   "en": "Memory"
+  },
+  "gateway.context.not_available": {
+   "de": "k. A.",
+   "en": "n/a"
+  },
+  "gateway.debug.auto_delete": {
+   "de": "⏱ Pastes werden in 6 Stunden automatisch gelöscht.",
+   "en": "⏱ Pastes will auto-delete in 6 hours."
+  },
+  "gateway.diff.not_enabled": {
+   "de": "Checkpoints sind nicht aktiviert, daher gibt es keine Sitzungs-Baseline.\nIn config.yaml aktivieren:\n```\ncheckpoints:\n  enabled: true\n```\nEin einfaches /diff funktioniert weiterhin — es nutzt git direkt.",
+   "en": "Checkpoints are not enabled, so there's no session baseline.\nEnable in config.yaml:\n```\ncheckpoints:\n  enabled: true\n```\nPlain /diff still works — it uses git directly."
+  },
+  "gateway.errors.hint_usage_limit": {
+   "de": " Das Nutzungslimit Ihres Tarifs ist erreicht. Bitte warten Sie, bis es zurückgesetzt wird.",
+   "en": " Your plan's usage limit has been reached. Please wait until it resets."
+  },
+  "gateway.exec_approval.action_deny": {
+   "de": "Ablehnen",
+   "en": "Deny"
+  },
+  "gateway.exec_approval.timed_out_notice": {
+   "de": "⌛ Zeitüberschreitung der Genehmigung nach {window} — der Befehl wurde NICHT ausgeführt. Bitten Sie mich um einen neuen Versuch, wenn Sie ihn noch möchten, oder erhöhen Sie approvals.timeout in config.yaml.",
+   "en": "⌛ Approval timed out after {window} — the command was NOT run. Ask me to try again if you still want it, or raise approvals.timeout in config.yaml."
+  },
+  "gateway.footer.saved": {
+   "de": "📎 Laufzeit-Fußzeile: **{state}**{example}\n_(global gespeichert — wird ab nächster Nachricht wirksam)_",
+   "en": "📎 Runtime footer: **{state}**{example}\n_(saved globally — takes effect on next message)_"
+  },
+  "gateway.init.start_failed": {
+   "de": "/init konnte nicht gestartet werden — bitte versuchen Sie es erneut.",
+   "en": "Could not start /init — please try again."
+  },
+  "gateway.kanban.ping.reason_suffix": {
+   "de": ": {value}",
+   "en": ": {value}"
+  },
+  "gateway.kanban.wake.review_detail": {
+   "de": "Review feedback: {reason}\nInspect the existing card and its current review run; return work to the same implementation task. Do not treat this BLOCK as approval and do not create a duplicate task.",
+   "en": "Review feedback: {reason}\nInspect the existing card and its current review run; return work to the same implementation task. Do not treat this BLOCK as approval and do not create a duplicate task."
+  },
+  "gateway.model.err_once_local": {
+   "de": "`--once` is not available in this session; use `/model <name>` and switch back after the turn.",
+   "en": "`--once` is not available in this session; use `/model <name>` and switch back after the turn."
+  },
+  "gateway.model.usage_switch_model": {
+   "de": "`/model <name>` — Modell wechseln",
+   "en": "`/model <name>` — switch model"
+  },
+  "gateway.pairing.code_reply": {
+   "de": "Hallo! Ich kenne Sie noch nicht und kann daher erst antworten, wenn die Person, die diesen Bot betreibt, Sie freigegeben hat.\n\nIhr Kopplungscode: `{code}` (gültig für {validity})\n\nWenn Sie diesen Bot betreiben, öffnen Sie ein Terminal und führen Sie aus: `{approve_cmd}`. Andernfalls senden Sie diesen Befehl an den Bot-Besitzer. Senden Sie Ihre Nachricht nach der Freigabe erneut.",
+   "en": "Hi! I don't recognize you yet, so I can't reply until the person running this bot approves you.\n\nYour pairing code: `{code}` (valid for {validity})\n\nIf you run this bot, open a terminal and run: `{approve_cmd}`. Otherwise send that command to the bot owner. After approval, send your message again."
+  },
+  "gateway.plan.ack_conversation": {
+   "de": "Plane anhand des Kontexts dieser Konversation…",
+   "en": "Planning from this conversation's context…"
+  },
+  "gateway.profile.plain": {
+   "de": "Profil: {profile}\nStammverzeichnis: {home}",
+   "en": "Profile: {profile}\nHome: {home}"
+  },
+  "gateway.proxy.closed_early": {
+   "de": "⚠️ Proxy-Verbindung wurde geschlossen, bevor die Antwort vollständig war",
+   "en": "⚠️ Proxy connection closed before the response completed"
+  },
+  "gateway.reasoning.display_off": {
+   "de": "aus",
+   "en": "off"
+  },
+  "gateway.refine.focus_suffix": {
+   "de": " (Fokus: {focus})",
+   "en": " (focus: {focus})"
+  },
+  "gateway.reload_skills.no_new": {
+   "de": "Keine neuen Skills erkannt.",
+   "en": "No new skills detected."
+  },
+  "gateway.resume.list_header": {
+   "de": "📋 **Benannte Sitzungen**\n",
+   "en": "📋 **Named Sessions**\n"
+  },
+  "gateway.retry.unsafe": {
+   "de": "Diese Nachricht kann nicht sicher wiederholt werden: {error}",
+   "en": "Cannot retry that message safely: {error}"
+  },
+  "gateway.session.info_context": {
+   "de": "◆ Kontext: {tokens} Tokens ({source})",
+   "en": "◆ Context: {tokens} tokens ({source})"
+  },
+  "gateway.shared.fallback_model_suffix": {
+   "de": " — Fallback für `{primary}`",
+   "en": " — fallback for `{primary}`"
+  },
+  "gateway.skills.stacked_disabled": {
+   "de": "Die Skills **{names}** in diesem gestapelten Aufruf sind für {platform} deaktiviert.\nAktivieren Sie sie mit: `hermes skills config`",
+   "en": "The **{names}** skill(s) in this stacked invocation are disabled for {platform}.\nEnable them with: `hermes skills config`"
+  },
+  "gateway.status.matrix_scope_room_id": {
+   "de": "  room_id: {room_id}",
+   "en": "  room_id: {room_id}"
+  },
+  "gateway.stop.force_stopped_pending": {
+   "de": "⚡ Erzwungen gestoppt. Der Agent war noch am Starten — Sitzung entsperrt.",
+   "en": "⚡ Force-stopped. The agent was still starting — session unlocked."
+  },
+  "gateway.title.warn_prefix": {
+   "de": "⚠️ {error}",
+   "en": "⚠️ {error}"
+  },
+  "gateway.topic.restore_one": {
+   "de": "So stellen Sie eine wieder her:",
+   "en": "To restore one:"
+  },
+  "gateway.topup.portal_link": {
+   "de": "Abrechnung im Portal verwalten: {url}",
+   "en": "Manage billing on the portal: {url}"
+  },
+  "gateway.update.last_lines": {
+   "de": "{msg}\n\nLetzte Zeilen:\n```\n{tail}\n```",
+   "en": "{msg}\n\nLast lines:\n```\n{tail}\n```"
+  },
+  "gateway.usage.breakdown_header": {
+   "de": "🧩 **Kontextaufschlüsselung** _(geschätzt)_",
+   "en": "🧩 **Context breakdown** _(estimated)_"
+  },
+  "gateway.usage.label_total": {
+   "de": "Gesamt: {count}",
+   "en": "Total: {count}"
+  },
+  "gateway.voice.channel_joined": {
+   "de": "Sprachkanal **{name}** beigetreten.\nIch spreche meine Antworten und höre Ihnen zu. Verwenden Sie /voice leave zum Trennen.",
+   "en": "Joined voice channel **{name}**.\nI'll speak my replies and listen to you. Use /voice leave to disconnect."
+  },
+  "gateway.voice.transcript_echo_short": {
+   "de": "🎙️ \"{text}\"",
+   "en": "🎙️ \"{text}\""
+  },
+  "no.such.key": {
+   "de": "no.such.key",
+   "en": "no.such.key"
+  },
+  "plan_usage.resets_soon": {
+   "de": "Zurücksetzung bald",
+   "en": "resets soon"
+  },
+  "platform.discord.approval.resolved_session": {
+   "de": "Für diese Sitzung genehmigt",
+   "en": "Approved for session"
+  },
+  "platform.discord.command.plan.arg_task": {
+   "de": "Was geplant werden soll. Leer lassen, um es aus der Konversation abzuleiten.",
+   "en": "What to plan. Leave empty to infer from the conversation."
+  },
+  "platform.discord.command.retry.followup": {
+   "de": "Wird wiederholt~",
+   "en": "Retrying~"
+  },
+  "platform.discord.command.thread.error_no_channel": {
+   "de": "Der aktuelle Discord-Kanal konnte nicht ermittelt werden.",
+   "en": "Could not resolve the current Discord channel."
+  },
+  "platform.discord.media.upload_too_large": {
+   "de": "⚠️ `{filename}` konnte nicht angehängt werden — {size_mb} MB überschreiten das Discord-Upload-Limit von {limit_mb} MB für diesen Kanal. Komprimieren Sie die Datei oder teilen Sie stattdessen einen Link.",
+   "en": "⚠️ Could not attach `{filename}` — {size_mb} MB exceeds Discord's {limit_mb} MB upload limit for this channel. Compress the file or share a link instead."
+  },
+  "platform.discord.picker.switched_title": {
+   "de": "⚙ Modell gewechselt",
+   "en": "⚙ Model Switched"
+  },
+  "platform.discord.slash_confirm.already_resolved": {
+   "de": "Diese Abfrage wurde bereits entschieden~",
+   "en": "This prompt has already been resolved~"
+  },
+  "platform.google_chat.attachment_fallback.activate": {
+   "de": "**So aktivieren Sie es:** Senden Sie `/setup-files` und folgen Sie den Anweisungen.",
+   "en": "**To enable it:** send `/setup-files` and follow the instructions."
+  },
+  "platform.google_chat.setup_files.start_instructions": {
+   "de": "1. Öffnen Sie diese URL in Ihrem Browser und autorisieren Sie:\n{auth_url}\n\n2. Nach dem Klick auf *Zulassen* kann Ihr Browser `http://localhost:1/?...&code=...` nicht laden. Das ist so erwartet.\n\n3. Kopieren Sie die gesamte fehlgeschlagene URL aus der Adressleiste des Browsers und senden Sie sie hier als: `/setup-files <PASTE_URL>` (oder nur den `code=...`-Wert).\n\nTipp: Die URL enthält Ihre Zugriffsfreigabe — halten Sie sie geheim.",
+   "en": "1. Open this URL in your browser and authorize:\n{auth_url}\n\n2. After clicking *Allow*, your browser will fail to load `http://localhost:1/?...&code=...`. That's expected.\n\n3. Copy the entire failed URL from the browser's URL bar and paste it back here as: `/setup-files <PASTE_URL>` (or just the `code=...` value).\n\nTip: the URL contains your access grant — keep it private."
+  },
+  "platform.matrix.approval.typed_hint_always": {
+   "de": "Antworten Sie mit `!approve session`, um dieses Muster für die Sitzung zu genehmigen, mit `!approve always`, um es dauerhaft zu genehmigen, mit `!approve`, um einmalig auszuführen, oder mit `!deny`, um abzubrechen.",
+   "en": "Reply `!approve session` to approve this pattern for the session, `!approve always` to approve permanently, `!approve` to execute once, or `!deny` to cancel."
+  },
+  "platform.relay.confirm_approve_once": {
+   "de": "Einmalig genehmigen",
+   "en": "Approve Once"
+  },
+  "platform.shared.vault_code.not_author": {
+   "de": "Nur die Person, die diese Anfrage gestartet hat, kann den Code eingeben.",
+   "en": "Only the person who started this request can enter the code."
+  },
+  "platform.slack.confirm.cancel": {
+   "de": "Abbrechen",
+   "en": "Cancel"
+  },
+  "platform.slack.picker.switch_failed": {
+   "de": "❌ Modellwechsel fehlgeschlagen: {error}",
+   "en": "❌ Model switch failed: {error}"
+  },
+  "platform.teams.summary.risks": {
+   "de": "Risiken",
+   "en": "Risks"
+  },
+  "platform.telegram.gmail_triage.done_draft": {
+   "de": "✓ Antwort entworfen",
+   "en": "✓ drafted reply"
+  },
+  "platform.telegram.media.kind_photo": {
+   "de": "Foto",
+   "en": "photo"
+  },
+  "platform.telegram.picker.provider_family": {
+   "de": "Anbieterfamilie: {family}",
+   "en": "Provider family: {family}"
+  },
+  "platform.telegram.prompt.negate_word": {
+   "de": "Nein",
+   "en": "No"
+  },
+  "platform.whatsapp.approval_expired": {
+   "de": "⌛ Genehmigung abgelaufen — Befehl wurde nicht ausgeführt (Zeitüberschreitung oder bereits anderswo entschieden).",
+   "en": "⌛ Approval expired — command was not run (already timed out or resolved elsewhere)."
+  },
+  "slash.bg.description": {
+   "de": "Einen Prompt in einer separaten Hintergrund-Sitzung ausführen",
+   "en": "Run a prompt in a separate background session"
+  },
+  "slash.copy.description": {
+   "de": "Letzte Assistenten-Antwort in die Zwischenablage kopieren",
+   "en": "Copy the last assistant response to clipboard"
+  },
+  "slash.insights.description": {
+   "de": "Nutzungseinblicke und Analysen anzeigen",
+   "en": "Show usage insights and analytics"
+  },
+  "slash.queue.description": {
+   "de": "Einen Prompt für den nächsten Zug einreihen oder eingereihte Prompts per list/edit/rm/move/clear verwalten",
+   "en": "Queue a prompt for the next turn, or list/edit/rm/move/clear queued prompts"
+  },
+  "slash.shared.slack_alias_for": {
+   "de": "Alias für /{name} — {description}",
+   "en": "Alias for /{name} — {description}"
+  },
+  "slash.voice.description": {
+   "de": "Sprachmodus umschalten",
+   "en": "Toggle voice mode"
+  },
+  "tips.t005": {
+   "de": "/rollback diff 2 zeigt als Vorschau, was sich seit Checkpoint 2 geändert hat, ohne etwas wiederherzustellen.",
+   "en": "/rollback diff 2 previews what changed since checkpoint 2 without restoring anything."
+  },
+  "tips.t025": {
+   "de": "/reload mcp lädt die MCP-Server-Konfiguration im laufenden Betrieb neu, ohne Neustart.",
+   "en": "/reload mcp hot-reloads MCP server configuration without restarting."
+  },
+  "tips.t045": {
+   "de": "Geben Sie eine neue Nachricht ein, während der Agent arbeitet, um ihn zu unterbrechen und umzulenken.",
+   "en": "Type a new message while the agent is working to interrupt and redirect it."
+  },
+  "tips.t065": {
+   "de": "hermes sessions stats zeigt die Anzahl der Sitzungen pro Plattform und die Datenbankgröße.",
+   "en": "hermes sessions stats shows session counts by platform and database size."
+  },
+  "tips.t085": {
+   "de": "hermes models leitet Vision-, Komprimierungs- und Hilfsaufgaben an günstigere Modelle — senkt die Token-Kosten im Hintergrund um 85 %+, ohne Ihr Haupt-Chatmodell herabzustufen.",
+   "en": "hermes models routes vision, compression, and aux tasks to cheaper models — cuts background token cost 85%+ without downgrading your main chat model."
+  },
+  "tips.t105": {
+   "de": "Eigene Persönlichkeiten können in config.yaml unter agent.personalities definiert werden.",
+   "en": "Custom personalities can be defined in config.yaml under agent.personalities."
+  },
+  "tips.t125": {
+   "de": "Hintergrundprozesse im Terminal unterstützen watch_patterns, um bei bestimmten Ausgabezeilen zu benachrichtigen.",
+   "en": "Terminal background processes support watch_patterns to alert on specific output lines."
+  },
+  "tips.t145": {
+   "de": "Der Agent kann mit skill_manage eigene Skills als prozedurales Gedächtnis anlegen.",
+   "en": "The agent can create its own skills as procedural memory using skill_manage."
+  },
+  "tips.t165": {
+   "de": "/sethome markiert einen Chat als Heimkanal für die Zustellung von Cron-Jobs.",
+   "en": "/sethome marks a chat as the home channel for cron job deliveries."
+  },
+  "tips.t185": {
+   "de": "hermes mcp configure <name> öffnet eine Checkliste, in der Sie wählen, welche Tools eines Servers der Agent sieht.",
+   "en": "hermes mcp configure <name> opens a checklist to choose which of a server's tools the agent sees."
+  },
+  "tips.t205": {
+   "de": "Slash-Befehle unterstützen Präfix-Abgleich: /h wird zu /help aufgelöst, /mod zu /model.",
+   "en": "Slash commands support prefix matching: /h resolves to /help, /mod to /model."
+  },
+  "tips.t225": {
+   "de": "Das terminal-Tool erläutert gängige Exit-Codes: grep mit Rückgabewert 1 = 'Keine Treffer gefunden (kein Fehler)'.",
+   "en": "The terminal tool annotates common exit codes: grep returning 1 = 'No matches found (not an error)'."
+  },
+  "tips.t245": {
+   "de": "Profile begrenzen den Hermes-Zustand über HERMES_HOME; Host-Tool-Unterprozesse behalten Ihr echtes HOME, sofern terminal.home_mode nicht auf profile steht.",
+   "en": "Profiles scope Hermes state via HERMES_HOME; host tool subprocesses keep your real HOME unless terminal.home_mode is profile."
+  },
+  "tips.t265": {
+   "de": "Lange gefährliche Befehle (>70 Zeichen) erhalten in der Genehmigungsabfrage eine 'view'-Option, um zuerst den vollständigen Text zu sehen.",
+   "en": "Long dangerous commands (>70 chars) get a 'view' option in the approval prompt to see the full text first."
+  },
+  "tips.t285": {
+   "de": "/goal <text> setzt ein dauerhaftes Ralph-Loop-Ziel — Hermes setzt Zug um Zug automatisch fort, bis ein Judge es als erledigt bewertet.",
+   "en": "/goal <text> sets a standing Ralph-loop objective — Hermes auto-continues turn after turn until a judge says done."
+  },
+  "tips.t305": {
+   "de": "hermes curator rollback stellt Skills aus einem Schnappschuss vor dem Lauf wieder her — Backups liegen unter skills/.curator_backups/.",
+   "en": "hermes curator rollback restores skills from a pre-run snapshot — backups live under skills/.curator_backups/."
+  },
+  "tips.t325": {
+   "de": "auxiliary.goal_judge.model leitet den /goal-Judge an ein günstiges, schnelles Modell, damit die Schleifenkosten nahe null bleiben.",
+   "en": "auxiliary.goal_judge.model routes the /goal judge to a cheap fast model to keep loop cost near zero."
+  },
+  "tips.t345": {
+   "de": "/statusbar indicator kaomoji|emoji|unicode|ascii wählt den Stil der TUI-Beschäftigt-Anzeige, die während Agentenläufen erscheint.",
+   "en": "/statusbar indicator kaomoji|emoji|unicode|ascii picks the TUI busy-indicator style shown during agent runs."
+  },
+  "tips.t365": {
+   "de": "HERMES_DUMP_REQUEST_STDOUT=1 schreibt jede API-Request-Payload nach stdout statt in Log-Dateien.",
+   "en": "HERMES_DUMP_REQUEST_STDOUT=1 dumps every API request payload to stdout instead of log files."
+  }
+ },
+ "supported_languages": [
+  "en",
+  "af",
+  "ar",
+  "de",
+  "es",
+  "fr",
+  "ga",
+  "hu",
+  "it",
+  "ja",
+  "ko",
+  "pt",
+  "ru",
+  "tr",
+  "uk",
+  "zh",
+  "zh-hant"
+ ],
+ "tui_de_sample": {
+  "billing.autoReload.aDifferentCard": "eine andere Karte",
+  "billing.common.noSavedCard": "Keine Karte hinterlegt",
+  "billing.stepUp.escCancel": "Esc abbrechen",
+  "canonical.queue.notSavedDraftKept": "Eingabe nicht gespeichert: {0} — Entwurf beibehalten",
+  "chatBits.branding.moreToolsets": "(und {0} weitere Toolsets…)",
+  "chatBits.thinking.spawnedSuffix": "d{0} · {1} gesamt",
+  "connection.hint.working": "Esc überspringen · Ctrl+C Zug stoppen",
+  "connectors.notice.connected": "{0}-Konto {1} ist verbunden.",
+  "content.fortunes.fortune03": "Ihre nächste Commit-Nachricht wird makellos",
+  "gatewayMsg.error.unknown": "unbekannter Fehler",
+  "hints.expandAgents": "Live-Agenten ausklappen (Entwurf bleibt erhalten)",
+  "hubs.agents.detail.tokens": "Token",
+  "hubs.agents.hint.listNavReplay": "Enter/→ Details",
+  "hubs.list.moreBelow": " ↓ {0} weitere",
+  "journey.noDetail": "Noch keine weiteren Details erfasst.",
+  "libText.gateway.websocketStartupFailed": "Gateway-Websocket-Start fehlgeschlagen",
+  "libText.text.omittedLinesChars": "[{0}; {1} Zeilen / {2} Zeichen ausgelassen]",
+  "pickers.model.plan.basis": "1× = Preis von {0}",
+  "pickers.session.age.today": "heute",
+  "pickers.session.status.starting": "startet",
+  "session.common.invalidResponse": "ungültige Antwort: {0}",
+  "session.main.widgetLive": "Widget /{0} ist aktiv — /{0} eingeben zum Öffnen",
+  "slashCmd.core.copy.copiedCharsOne": "{0} Zeichen kopiert",
+  "slashCmd.core.queue.alreadyStarted": "Eintrag {0} der Warteschlange läuft bereits; er wird so ausgeführt, wie er gesendet wurde.",
+  "slashCmd.core.statusbar.state": "Statusleiste {0}",
+  "slashCmd.debug.widgetsReload.loaded": "geladen: {0}",
+  "slashCmd.ops.replay.subagentsLabel": "{0} Subagenten",
+  "slashCmd.ops.skills.usageBrowse": "Verwendung: /skills browse [Seite]  (Seite muss eine positive Zahl sein)",
+  "slashCmd.session.model.deferredRefused": "Modellwechsel zu {0} fehlgeschlagen ({1}); das aktuelle Modell bleibt",
+  "slashCmd.session.usage.usageTitle": "Nutzung",
+  "slashCmd.topup.error.consentRequired": "Diese Aktion erfordert zuvor eine einmalige Kartenbestätigung und Einwilligung im Portal.",
+  "slashCmd.wake.reason.disabledForSurface": "auf eine andere Oberfläche beschränkt (Config wake_word.surface)",
+  "subscription.confirm.upgradeNowProrated": "Jetzt upgraden (anteilige Belastung)",
+  "subscription.resultScreen.stillApplying": "Ihr Upgrade war erfolgreich und wird noch übernommen — aktualisieren Sie in einem Moment.",
+  "subscription.team.orgFallback": "einer Team-Org",
+  "userMessages.turn.code.auth.title": "Der Modellanbieter hat den API-Schlüssel abgelehnt",
+  "userMessages.turn.fallback.hint": "/retry senden oder mit /model wechseln."
+ }
+}

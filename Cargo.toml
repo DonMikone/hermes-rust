@@ -1,0 +1,90 @@
+[package]
+name = "hermes-rust"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Fast, low-memory Rust port of Nous Research's Hermes Agent"
+publish = false
+
+[[bin]]
+name = "hermes-rs"
+path = "src/main.rs"
+
+[dependencies]
+hermes-cli.workspace = true
+
+[target.'cfg(target_env = "musl")'.dependencies]
+mimalloc.workspace = true
+
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/donmikone/hermes-rust"
+rust-version = "1.90"
+
+[workspace.dependencies]
+hermes-core = { path = "crates/hermes-core" }
+hermes-state = { path = "crates/hermes-state" }
+hermes-llm = { path = "crates/hermes-llm" }
+hermes-tools = { path = "crates/hermes-tools" }
+hermes-memory = { path = "crates/hermes-memory" }
+hermes-mcp = { path = "crates/hermes-mcp" }
+hermes-agent = { path = "crates/hermes-agent" }
+hermes-gateway = { path = "crates/hermes-gateway" }
+hermes-platforms = { path = "crates/hermes-platforms" }
+hermes-api = { path = "crates/hermes-api" }
+hermes-cron = { path = "crates/hermes-cron" }
+hermes-stt = { path = "crates/hermes-stt" }
+hermes-cli = { path = "crates/hermes-cli" }
+
+tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "io-util", "process", "net", "signal"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2", "json", "stream", "multipart", "gzip", "brotli"] }
+axum = { version = "0.8", features = ["ws"] }
+tower-http = { version = "0.7", features = ["fs"] }
+tokio-tungstenite = { version = "0.30", features = ["rustls-tls-webpki-roots"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+yaml-rust2 = "0.13"
+yaml-edit = "0.3"
+clap = { version = "4.6", features = ["derive", "env"] }
+reedline = "0.53"
+ratatui = "0.30"
+crossterm = "0.29"
+pulldown-cmark = { version = "0.13", default-features = false }
+fancy-regex = "0.21"
+regex = "1.13"
+croner = "5"
+chrono = { version = "0.4", features = ["serde"] }
+chrono-tz = "0.10"
+uuid = { version = "1.29", features = ["v4", "v7"] }
+sha2 = "0.11"
+base64 = "0.23"
+fs4 = { version = "1.1", features = ["sync"] }
+libloading = "0.9"
+mimalloc = "0.1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+pdf-extract = "0.12"
+calamine = "0.40"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+quick-xml = "0.42"
+futures = "0.3"
+thiserror = "2"
+anyhow = "1"
+tempfile = "3.27"
+bytes = "1.12"
+tokio-stream = "0.1"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+opt-level = 3
+strip = "symbols"
+# panic stays "unwind" so the owner can isolate panicking turns.

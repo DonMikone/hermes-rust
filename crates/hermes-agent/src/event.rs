@@ -1,0 +1,110 @@
+//! Agent events, 1:1 with canonical `hermes-gateway-v1` notifications
+//! (`tui_gateway/contracts/events.py`). Serialized as `{"type": <event>, "payload": {...}}`.
+//! Wave 3 extends this enum to the full contract set.
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", content = "payload")]
+pub enum Event {
+    #[serde(rename = "message.start")]
+    MessageStart {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        turn_id: Option<String>,
+    },
+    #[serde(rename = "message.delta")]
+    MessageDelta {
+        text: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        turn_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        segment: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        offset: Option<u64>,
+    },
+    #[serde(rename = "message.interim")]
+    MessageInterim {
+        text: String,
+        already_streamed: bool,
+    },
+    #[serde(rename = "reasoning.delta")]
+    ReasoningDelta { text: String },
+    #[serde(rename = "reasoning.available")]
+    ReasoningAvailable { text: String },
+    #[serde(rename = "message.complete")]
+    MessageComplete {
+        #[serde(default)]
+        text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        usage: Option<Value>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        status: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
+    },
+    #[serde(rename = "tool.start")]
+    ToolStart {
+        tool_id: String,
+        name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        args: Option<Value>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        preview: Option<String>,
+    },
+    #[serde(rename = "tool.complete")]
+    ToolComplete {
+        tool_id: String,
+        name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        duration_s: Option<f64>,
+        #[serde(default)]
+        result: Value,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        summary: Option<String>,
+    },
+    #[serde(rename = "tool.generating")]
+    ToolGenerating { name: String },
+    #[serde(rename = "status.update")]
+    StatusUpdate { kind: String, text: String },
+    #[serde(rename = "error")]
+    Error {
+        message: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        code: Option<String>,
+    },
+    #[serde(rename = "session.title")]
+    SessionTitle { session_id: String, title: String },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wire_names_match_upstream() {
+        let v = serde_json::to_value(Event::MessageDelta {
+            text: Some("hi".into()),
+            turn_id: None,
+            segment: None,
+            offset: None,
+        })
+        .unwrap();
+        assert_eq!(
+            v,
+            serde_json::json!({"type": "message.delta", "payload": {"text": "hi"}})
+        );
+        let v = serde_json::to_value(Event::MessageDelta {
+            text: None,
+            turn_id: None,
+            segment: None,
+            offset: None,
+        })
+        .unwrap();
+        assert_eq!(
+            v["payload"]["text"],
+            Value::Null,
+            "segment boundary keeps explicit null"
+        );
+    }
+}

@@ -1,0 +1,702 @@
+{
+ "cases": [
+  {
+   "group": "bool",
+   "scalar": "y",
+   "doc": "v: y\n",
+   "value": true,
+   "type": "bool"
+  },
+  {
+   "group": "bool",
+   "scalar": "Y",
+   "doc": "v: Y\n",
+   "value": true,
+   "type": "bool"
+  },
+  {
+   "group": "bool",
+   "scalar": "yes",
+   "doc": "v: yes\n",
+   "value": true,
+   "type": "bool"
+  },
+  {
+   "group": "bool",
+   "scalar": "Yes",
+   "doc": "v: Yes\n",
+   "value": true,
+   "type": "bool"
+  },
+  {
+   "group": "bool",
+   "scalar": "YES",
+   "doc": "v: YES\n",
+   "value": true,
+   "type": "bool"
+  },
+  {
+   "group": "bool",
+   "scalar": "n",
+   "doc": "v: n\n",
+   "value": false,
+   "type": "bool"
+  },
+  {
+   "group": "bool",
+   "scalar": "N",
+   "doc": "v: N\n",
+   "value": false,
+   "type": "bool"
+  },
+  {
+   "group": "bool",
+   "scalar": "no",
+   "doc": "v: no\n",
+   "value": false,
+   "type": "bool"
+  },
+  {
+   "group": "bool",
+   "scalar": "No",
+   "doc": "v: No\n",
+   "value": false,
+   "type": "bool"
+  },
+  {
+   "group": "bool",
+   "scalar": "NO",
+   "doc": "v: NO\n",
+   "value": false,
+   "type": "bool"
+  },
+  {
+   "group": "bool",
+   "scalar": "true",
+   "doc": "v: true\n",
+   "value": true,
+   "type": "bool"
+  },
+  {
+   "group": "bool",
+   "scalar": "True",
+   "doc": "v: True\n",
+   "value": true,
+   "type": "bool"
+  },
+  {
+   "group": "bool",
+   "scalar": "TRUE",
+   "doc": "v: TRUE\n",
+   "value": true,
+   "type": "bool"
+  },
+  {
+   "group": "bool",
+   "scalar": "false",
+   "doc": "v: false\n",
+   "value": false,
+   "type": "bool"
+  },
+  {
+   "group": "bool",
+   "scalar": "False",
+   "doc": "v: False\n",
+   "value": false,
+   "type": "bool"
+  },
+  {
+   "group": "bool",
+   "scalar": "FALSE",
+   "doc": "v: FALSE\n",
+   "value": false,
+   "type": "bool"
+  },
+  {
+   "group": "bool",
+   "scalar": "on",
+   "doc": "v: on\n",
+   "value": true,
+   "type": "bool"
+  },
+  {
+   "group": "bool",
+   "scalar": "On",
+   "doc": "v: On\n",
+   "value": true,
+   "type": "bool"
+  },
+  {
+   "group": "bool",
+   "scalar": "ON",
+   "doc": "v: ON\n",
+   "value": true,
+   "type": "bool"
+  },
+  {
+   "group": "bool",
+   "scalar": "off",
+   "doc": "v: off\n",
+   "value": false,
+   "type": "bool"
+  },
+  {
+   "group": "bool",
+   "scalar": "Off",
+   "doc": "v: Off\n",
+   "value": false,
+   "type": "bool"
+  },
+  {
+   "group": "bool",
+   "scalar": "OFF",
+   "doc": "v: OFF\n",
+   "value": false,
+   "type": "bool"
+  },
+  {
+   "group": "null",
+   "scalar": "~",
+   "doc": "v: ~\n",
+   "value": null,
+   "type": "NoneType"
+  },
+  {
+   "group": "null",
+   "scalar": "null",
+   "doc": "v: null\n",
+   "value": null,
+   "type": "NoneType"
+  },
+  {
+   "group": "null",
+   "scalar": "Null",
+   "doc": "v: Null\n",
+   "value": null,
+   "type": "NoneType"
+  },
+  {
+   "group": "null",
+   "scalar": "NULL",
+   "doc": "v: NULL\n",
+   "value": null,
+   "type": "NoneType"
+  },
+  {
+   "group": "null",
+   "scalar": "",
+   "doc": "v: \n",
+   "value": null,
+   "type": "NoneType"
+  },
+  {
+   "group": "null",
+   "scalar": "''",
+   "doc": "v: ''\n",
+   "value": "",
+   "type": "str"
+  },
+  {
+   "group": "null",
+   "scalar": "\"\"",
+   "doc": "v: \"\"\n",
+   "value": "",
+   "type": "str"
+  },
+  {
+   "group": "null",
+   "scalar": "nUll",
+   "doc": "v: nUll\n",
+   "value": "nUll",
+   "type": "str"
+  },
+  {
+   "group": "int",
+   "scalar": "0",
+   "doc": "v: 0\n",
+   "value": 0,
+   "type": "int"
+  },
+  {
+   "group": "int",
+   "scalar": "42",
+   "doc": "v: 42\n",
+   "value": 42,
+   "type": "int"
+  },
+  {
+   "group": "int",
+   "scalar": "-17",
+   "doc": "v: -17\n",
+   "value": -17,
+   "type": "int"
+  },
+  {
+   "group": "int",
+   "scalar": "+5",
+   "doc": "v: +5\n",
+   "value": 5,
+   "type": "int"
+  },
+  {
+   "group": "int",
+   "scalar": "0o17",
+   "doc": "v: 0o17\n",
+   "value": "0o17",
+   "type": "str"
+  },
+  {
+   "group": "int",
+   "scalar": "0x1F",
+   "doc": "v: 0x1F\n",
+   "value": 31,
+   "type": "int"
+  },
+  {
+   "group": "int",
+   "scalar": "0X1f",
+   "doc": "v: 0X1f\n",
+   "value": "0X1f",
+   "type": "str"
+  },
+  {
+   "group": "int",
+   "scalar": "0b1010",
+   "doc": "v: 0b1010\n",
+   "value": 10,
+   "type": "int"
+  },
+  {
+   "group": "int",
+   "scalar": "0777",
+   "doc": "v: 0777\n",
+   "value": 511,
+   "type": "int"
+  },
+  {
+   "group": "int",
+   "scalar": "0888",
+   "doc": "v: 0888\n",
+   "value": "0888",
+   "type": "str"
+  },
+  {
+   "group": "int",
+   "scalar": "1_000",
+   "doc": "v: 1_000\n",
+   "value": 1000,
+   "type": "int"
+  },
+  {
+   "group": "int",
+   "scalar": "0x_1F",
+   "doc": "v: 0x_1F\n",
+   "value": 31,
+   "type": "int"
+  },
+  {
+   "group": "int",
+   "scalar": "1:20",
+   "doc": "v: 1:20\n",
+   "value": 80,
+   "type": "int"
+  },
+  {
+   "group": "int",
+   "scalar": "-1:20:30",
+   "doc": "v: -1:20:30\n",
+   "value": -4830,
+   "type": "int"
+  },
+  {
+   "group": "int",
+   "scalar": "190:20:30",
+   "doc": "v: 190:20:30\n",
+   "value": 685230,
+   "type": "int"
+  },
+  {
+   "group": "int",
+   "scalar": "012345",
+   "doc": "v: 012345\n",
+   "value": 5349,
+   "type": "int"
+  },
+  {
+   "group": "int",
+   "scalar": "00",
+   "doc": "v: 00\n",
+   "value": 0,
+   "type": "int"
+  },
+  {
+   "group": "int",
+   "scalar": "08",
+   "doc": "v: 08\n",
+   "value": "08",
+   "type": "str"
+  },
+  {
+   "group": "float",
+   "scalar": "1.5",
+   "doc": "v: 1.5\n",
+   "value": 1.5,
+   "type": "float"
+  },
+  {
+   "group": "float",
+   "scalar": "-1.5",
+   "doc": "v: -1.5\n",
+   "value": -1.5,
+   "type": "float"
+  },
+  {
+   "group": "float",
+   "scalar": "1e3",
+   "doc": "v: 1e3\n",
+   "value": 1000.0,
+   "type": "float"
+  },
+  {
+   "group": "float",
+   "scalar": "1.0e+3",
+   "doc": "v: 1.0e+3\n",
+   "value": 1000.0,
+   "type": "float"
+  },
+  {
+   "group": "float",
+   "scalar": "6.8523015e+5",
+   "doc": "v: 6.8523015e+5\n",
+   "value": 685230.15,
+   "type": "float"
+  },
+  {
+   "group": "float",
+   "scalar": "1_000.5",
+   "doc": "v: 1_000.5\n",
+   "value": 1000.5,
+   "type": "float"
+  },
+  {
+   "group": "float",
+   "scalar": ".5",
+   "doc": "v: .5\n",
+   "value": 0.5,
+   "type": "float"
+  },
+  {
+   "group": "float",
+   "scalar": "1.",
+   "doc": "v: 1.\n",
+   "value": 1.0,
+   "type": "float"
+  },
+  {
+   "group": "float",
+   "scalar": ".inf",
+   "doc": "v: .inf\n",
+   "value": "inf",
+   "type": "float"
+  },
+  {
+   "group": "float",
+   "scalar": "-.inf",
+   "doc": "v: -.inf\n",
+   "value": "-inf",
+   "type": "float"
+  },
+  {
+   "group": "float",
+   "scalar": "+.inf",
+   "doc": "v: +.inf\n",
+   "value": "inf",
+   "type": "float"
+  },
+  {
+   "group": "float",
+   "scalar": ".Inf",
+   "doc": "v: .Inf\n",
+   "value": "inf",
+   "type": "float"
+  },
+  {
+   "group": "float",
+   "scalar": ".INF",
+   "doc": "v: .INF\n",
+   "value": "inf",
+   "type": "float"
+  },
+  {
+   "group": "float",
+   "scalar": ".nan",
+   "doc": "v: .nan\n",
+   "value": "nan",
+   "type": "float"
+  },
+  {
+   "group": "float",
+   "scalar": ".NaN",
+   "doc": "v: .NaN\n",
+   "value": "nan",
+   "type": "float"
+  },
+  {
+   "group": "float",
+   "scalar": ".NAN",
+   "doc": "v: .NAN\n",
+   "value": "nan",
+   "type": "float"
+  },
+  {
+   "group": "float",
+   "scalar": "1:20.5",
+   "doc": "v: 1:20.5\n",
+   "value": 80.5,
+   "type": "float"
+  },
+  {
+   "group": "float",
+   "scalar": "1e-3",
+   "doc": "v: 1e-3\n",
+   "value": 0.001,
+   "type": "float"
+  },
+  {
+   "group": "float",
+   "scalar": "0.1_0",
+   "doc": "v: 0.1_0\n",
+   "value": 0.1,
+   "type": "float"
+  },
+  {
+   "group": "string",
+   "scalar": "yes please",
+   "doc": "v: yes please\n",
+   "value": "yes please",
+   "type": "str"
+  },
+  {
+   "group": "string",
+   "scalar": "'yes'",
+   "doc": "v: 'yes'\n",
+   "value": "yes",
+   "type": "str"
+  },
+  {
+   "group": "string",
+   "scalar": "\"on\"",
+   "doc": "v: \"on\"\n",
+   "value": "on",
+   "type": "str"
+  },
+  {
+   "group": "string",
+   "scalar": "ON!",
+   "doc": "v: ON!\n",
+   "value": "ON!",
+   "type": "str"
+  },
+  {
+   "group": "string",
+   "scalar": "Yes.",
+   "doc": "v: Yes.\n",
+   "value": "Yes.",
+   "type": "str"
+  },
+  {
+   "group": "string",
+   "scalar": "nope",
+   "doc": "v: nope\n",
+   "value": "nope",
+   "type": "str"
+  },
+  {
+   "group": "string",
+   "scalar": "0x",
+   "doc": "v: 0x\n",
+   "value": "0x",
+   "type": "str"
+  },
+  {
+   "group": "string",
+   "scalar": "0b2",
+   "doc": "v: 0b2\n",
+   "value": "0b2",
+   "type": "str"
+  },
+  {
+   "group": "string",
+   "scalar": "1__0",
+   "doc": "v: 1__0\n",
+   "value": 10,
+   "type": "int"
+  },
+  {
+   "group": "string",
+   "scalar": "1:2:3x",
+   "doc": "v: 1:2:3x\n",
+   "value": "1:2:3x",
+   "type": "str"
+  },
+  {
+   "group": "string",
+   "scalar": "2024-01-02",
+   "doc": "v: 2024-01-02\n",
+   "value": "2024-01-02",
+   "type": "date"
+  },
+  {
+   "group": "string",
+   "scalar": "2024-01-02T03:04:05Z",
+   "doc": "v: 2024-01-02T03:04:05Z\n",
+   "value": "2024-01-02 03:04:05+00:00",
+   "type": "datetime"
+  },
+  {
+   "group": "string",
+   "scalar": "=",
+   "doc": "v: =\n",
+   "error": "ConstructorError",
+   "message": "could not determine a constructor for the tag 'tag:yaml.org,2002:value'"
+  },
+  {
+   "group": "string",
+   "scalar": "<<",
+   "doc": "v: <<\n",
+   "error": "ConstructorError",
+   "message": "could not determine a constructor for the tag 'tag:yaml.org,2002:merge'"
+  },
+  {
+   "group": "string",
+   "scalar": "!!str 1",
+   "doc": "v: !!str 1\n",
+   "value": "1",
+   "type": "str"
+  },
+  {
+   "group": "string",
+   "scalar": "!!int '7'",
+   "doc": "v: !!int '7'\n",
+   "value": 7,
+   "type": "int"
+  },
+  {
+   "group": "string",
+   "scalar": "!!bool yes",
+   "doc": "v: !!bool yes\n",
+   "value": true,
+   "type": "bool"
+  },
+  {
+   "group": "string",
+   "scalar": "tRUE",
+   "doc": "v: tRUE\n",
+   "value": "tRUE",
+   "type": "str"
+  },
+  {
+   "group": "doc",
+   "doc": "a: 1\na: 2\n",
+   "error": "DuplicateKeyError",
+   "message": "while constructing a mapping"
+  },
+  {
+   "group": "doc",
+   "doc": "a:\n  b: 1\n  b: 2\n",
+   "error": "DuplicateKeyError",
+   "message": "while constructing a mapping"
+  },
+  {
+   "group": "doc",
+   "doc": "a: 1\nA: 2\n",
+   "value": {
+    "a": 1,
+    "A": 2
+   },
+   "type": "dict"
+  },
+  {
+   "group": "doc",
+   "doc": "? [a]\n: 1\n",
+   "value": {
+    "('a',)": 1
+   },
+   "type": "dict"
+  },
+  {
+   "group": "doc",
+   "doc": "a: &x 1\nb: *x\n",
+   "value": {
+    "a": 1,
+    "b": 1
+   },
+   "type": "dict"
+  },
+  {
+   "group": "doc",
+   "doc": "<<: {a: 1}\nb: 2\n",
+   "value": {
+    "a": 1,
+    "b": 2
+   },
+   "type": "dict"
+  },
+  {
+   "group": "doc",
+   "doc": "%YAML 1.2\n---\nv: on\n",
+   "value": {
+    "v": true
+   },
+   "type": "dict"
+  },
+  {
+   "group": "doc",
+   "doc": "﻿v: yes\n",
+   "value": {
+    "v": true
+   },
+   "type": "dict"
+  },
+  {
+   "group": "doc",
+   "doc": "v: [y, n, ~, 0o7, 1:20]\n",
+   "value": {
+    "v": [
+     true,
+     false,
+     null,
+     "0o7",
+     80
+    ]
+   },
+   "type": "dict"
+  },
+  {
+   "group": "doc",
+   "doc": "- {url: http://h}\n",
+   "value": [
+    {
+     "url": "http://h"
+    }
+   ],
+   "type": "list"
+  },
+  {
+   "group": "doc",
+   "doc": "v: !!binary aGk=\n",
+   "value": {
+    "v": "hi"
+   },
+   "type": "dict"
+  },
+  {
+   "group": "doc",
+   "doc": "v: 2024-01-02\n",
+   "value": {
+    "v": "2024-01-02"
+   },
+   "type": "dict"
+  }
+ ]
+}
