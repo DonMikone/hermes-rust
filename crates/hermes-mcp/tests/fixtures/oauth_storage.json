@@ -1,0 +1,9 @@
+{
+  "files": {
+    "configured.client.json": "{\n  \"response_types\": [\n    \"code\"\n  ],\n  \"redirect_uris\": [\n    \"http://127.0.0.1:27890/callback\"\n  ],\n  \"token_endpoint_auth_method\": \"client_secret_post\",\n  \"grant_types\": [\n    \"authorization_code\",\n    \"refresh_token\"\n  ],\n  \"client_id\": \"cfg-client\",\n  \"client_secret\": \"cfg-secret\",\n  \"hermes_configured\": true\n}",
+    "my_srv_\u00e9.client.json": "{\n  \"response_types\": [\n    \"code\"\n  ],\n  \"client_name\": \"Hermes Agent\",\n  \"redirect_uris\": [\n    \"http://127.0.0.1:27890/callback\"\n  ],\n  \"grant_types\": [\n    \"authorization_code\",\n    \"refresh_token\"\n  ],\n  \"client_id\": \"dcr-client\",\n  \"client_secret\": \"s3cret\",\n  \"token_endpoint_auth_method\": \"client_secret_post\"\n}",
+    "my_srv_\u00e9.json": "{\n  \"access_token\": \"at-1\",\n  \"token_type\": \"Bearer\",\n  \"scope\": \"read write\",\n  \"refresh_token\": \"rt-1\",\n  \"hermes_issuer\": \"https://auth.example.com\"\n}",
+    "my_srv_\u00e9.meta.json": "{\n  \"issuer\": \"https://auth.example.com\",\n  \"authorization_endpoint\": \"https://auth.example.com/authorize\",\n  \"token_endpoint\": \"https://auth.example.com/token\",\n  \"registration_endpoint\": \"https://auth.example.com/register\",\n  \"response_types_supported\": [\n    \"code\"\n  ],\n  \"code_challenge_methods_supported\": [\n    \"S256\"\n  ],\n  \"hermes_server\": \"https://auth.example.com\"\n}"
+  },
+  "server": "my srv/\u00e9"
+}

@@ -9,3 +9,29 @@ publish = false
 hermes-core.workspace = true
 serde_json.workspace = true
 futures.workspace = true
+hermes-state.workspace = true
+hermes-llm.workspace = true
+hermes-memory.workspace = true
+serde.workspace = true
+tokio.workspace = true
+reqwest.workspace = true
+regex.workspace = true
+fancy-regex.workspace = true
+chrono.workspace = true
+sha2.workspace = true
+yaml-rust2.workspace = true
+tracing.workspace = true
+thiserror.workspace = true
+unicode-normalization = "0.1.26"
+uuid = { workspace = true, features = ["v4"] }
+pdf-extract.workspace = true
+calamine.workspace = true
+zip.workspace = true
+quick-xml.workspace = true
+rusqlite.workspace = true
+base64.workspace = true
+fs4.workspace = true
+hermes-cron.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

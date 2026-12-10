@@ -1,0 +1,1136 @@
+{
+ "schemas": {
+  "web_search": {
+   "name": "web_search",
+   "description": "Search the web: returns titles, URLs and snippets. Read pages with web_extract. The query is passed through to the configured backend, so operators such as site:domain, filetype:pdf, intitle:word, -term, and \"exact phrase\" may work when the backend supports them.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "query": {
+      "type": "string",
+      "description": "The search query to look up on the web. You may include backend-supported operators such as site:example.com, filetype:pdf, intitle:word, -term, or \"exact phrase\"."
+     },
+     "limit": {
+      "type": "integer",
+      "description": "Maximum number of results to return.",
+      "minimum": 1,
+      "maximum": 100,
+      "default": 5
+     }
+    },
+    "required": [
+     "query"
+    ]
+   }
+  },
+  "web_extract": {
+   "name": "web_extract",
+   "description": "Extract content from web page URLs. Returns clean page content in markdown/text (no LLM summarization — fast). Also works with PDF URLs (arxiv papers, documents) — pass the PDF link directly. Pages within the char budget (default 15000) return whole; larger pages return a head+tail window with a footer telling you the full text's saved file path and the read_file call to page through the omitted middle. Inline images appear as [IMAGE: alt] placeholders; real image URLs are kept as links. If a URL fails, times out, or needs JS, login or clicks, use a browser tool instead.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "urls": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "List of URLs to extract content from",
+      "maxItems": 5
+     },
+     "char_limit": {
+      "type": "integer",
+      "description": "Optional per-page character budget sent back (default 15000). Pages larger than this are head+tail truncated with the full text stored to disk. Raise it when you need more of a long page inline.",
+      "minimum": 2000
+     }
+    },
+    "required": [
+     "urls"
+    ]
+   }
+  },
+  "terminal": {
+   "name": "terminal",
+   "description": "Run shell commands on the OS/shell/backend named in your environment section. The cwd and env persist between calls: activate a virtualenv or export once. Output is truncated, full text saved to a file; never pipe through head/tail just to shorten output.\n\nForeground (default) returns when done; to wait a fixed time, sleep in the foreground, never a background or polling loop. Health-check background servers separately; use process_manage for jobs. Trust the result's \"cwd\" after a cd.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "command": {
+      "type": "string"
+     },
+     "background": {
+      "type": "boolean",
+      "description": "Only for commands that must keep running after this call returns; returns a session_id.",
+      "default": false
+     },
+     "timeout": {
+      "type": "integer",
+      "description": "Max seconds (default 180, foreground max 600). Finishing early returns at once, so set it generously. Above 600s the command runs as a tracked background process with notify_on_complete=true (the result says so; do not re-run it).",
+      "minimum": 1
+     },
+     "workdir": {
+      "type": "string",
+      "description": "Absolute working directory for this command only."
+     },
+     "pty": {
+      "type": "boolean",
+      "description": "With background=true: pseudo-terminal for interactive CLIs (REPLs, coding agents); drive it with process_manage write/submit. Local backend only.",
+      "default": false
+     },
+     "notify": {
+      "description": "With background=true. true: one notification on exit; use it for anything that ends (builds, tests, deploys), or the job runs silently. ['pattern', ...]: notify when a line matches, only for one-shot readiness on processes that never exit; rate-limited. Omit for servers/daemons.",
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       }
+      ]
+     },
+     "heartbeat": {
+      "type": "integer",
+      "minimum": 0,
+      "default": 0,
+      "description": "With background=true: also notify every N seconds (min 60) with new output; quiet ticks are skipped. For bounded jobs you must react to mid-run, never servers. Implies notify=true; 0 = off."
+     },
+     "persist_on_release": {
+      "type": "boolean",
+      "default": false,
+      "description": "With background=true: survive session end, /new, compression and other cleanup (not host exit). Only for jobs the user explicitly wants to outlive the conversation."
+     }
+    },
+    "required": [
+     "command"
+    ]
+   }
+  },
+  "process_manage": {
+   "name": "process_manage",
+   "description": "Poll, wait on, send input to, or kill terminal(background=true) processes. Completed results remain retrievable by session_id when resuming their owning conversation (up to 7 days, newest 64 results per profile; rolling output tail). poll: status + new output. log: full output, paged. wait: block until exit or timeout (partial output on timeout). write vs submit: submit appends Enter — use it to answer prompts; write sends raw bytes, no newline. close: EOF stdin. kill: terminate. handoff (subagents only): transfer a running process you started to your parent agent, which then receives its completion; `data` = one sentence on its purpose. Subagent-owned processes are otherwise killed when the subagent finishes and their notifications never reach the parent.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "action": {
+      "type": "string",
+      "enum": [
+       "list",
+       "poll",
+       "log",
+       "wait",
+       "kill",
+       "write",
+       "submit",
+       "close",
+       "handoff"
+      ]
+     },
+     "session_id": {
+      "type": "string",
+      "description": "From terminal background output; any unique prefix works ('4dae' for proc_4dae56ca81f6). Required except for 'list'."
+     },
+     "data": {
+      "type": "string",
+      "description": "Stdin text for write/submit; purpose sentence for handoff."
+     },
+     "timeout": {
+      "type": "integer",
+      "description": "Max seconds for 'wait'.",
+      "minimum": 1
+     },
+     "offset": {
+      "type": "integer",
+      "description": "Log line offset (default: last 200)."
+     },
+     "acknowledge": {
+      "type": "boolean",
+      "description": "'poll' on an exited process: you handled its result, so skip its notify_on_complete turn."
+     },
+     "limit": {
+      "type": "integer",
+      "description": "Max log lines.",
+      "minimum": 1
+     }
+    },
+    "required": [
+     "action"
+    ]
+   }
+  },
+  "read_file": {
+   "name": "read_file",
+   "description": "Read a text file with line numbers and pagination, or list a directory. Use this instead of cat/head/tail/ls in terminal. Output format: 'LINE_NUM|CONTENT'. Reads exceeding ~100K characters are truncated on a line boundary and return a next_offset; continue with offset to read the rest. Documents auto-extract to readable text: .ipynb, Office (.docx/.xlsx/.pptx and legacy .doc/.ppt/.xls), PDF (text layer), OpenDocument, RTF, EPUB, SQLite (.db/.sqlite: schema, row counts, first rows). Cannot read images/binary — use vision_analyze for images.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "path": {
+      "type": "string",
+      "description": "File to read, or a directory to list with each entry's type and size (absolute, relative, or ~/path)"
+     },
+     "offset": {
+      "type": "integer",
+      "description": "Line number to start reading from (1-indexed); negative reads the last N lines",
+      "default": 1
+     },
+     "limit": {
+      "type": "integer",
+      "description": "Maximum number of lines to read. Reads are additionally capped at a ~100K-character budget with a next_offset continuation.",
+      "default": 2000,
+      "maximum": 2000
+     }
+    },
+    "required": [
+     "path"
+    ]
+   }
+  },
+  "write_file": {
+   "name": "write_file",
+   "description": "Write content to a file, completely replacing existing content. Use this instead of echo/cat heredoc in terminal. Creates parent directories automatically. OVERWRITES the entire file — use 'patch' for targeted edits. For an EXISTING file, call read_file first: write_file refuses (file untouched) when this task has no current full read/write of the file or the file changed on disk since; on refusal, read_file, merge, then retry. Auto-runs syntax checks on .py/.json/.yaml/.toml and other linted languages; only NEW errors introduced by this write are surfaced (pre-existing errors are filtered out). The result's verified:true means the on-disk content hash was confirmed — do NOT re-read the file to check the write landed.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "path": {
+      "type": "string",
+      "description": "Path to the file to write (will be created if it doesn't exist, overwritten if it does)"
+     },
+     "content": {
+      "type": "string",
+      "description": "Complete content to write to the file"
+     }
+    },
+    "required": [
+     "path",
+     "content"
+    ]
+   }
+  },
+  "patch": {
+   "name": "patch",
+   "description": "Targeted find-and-replace edits in files. Use this instead of sed/awk in terminal. Uses fuzzy matching (9 strategies) so minor whitespace/indentation differences won't break it. Returns a unified diff. Auto-runs syntax checks after editing. Finds a unique string and replaces it.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "path": {
+      "type": "string",
+      "description": "File path to edit."
+     },
+     "old_string": {
+      "type": "string",
+      "description": "Exact text to find and replace. Must be unique in the file unless replace_all=true. Include surrounding context lines to ensure uniqueness."
+     },
+     "new_string": {
+      "type": "string",
+      "description": "Changed replacement text; it must differ from old_string. Pass empty string '' to delete the matched text."
+     },
+     "replace_all": {
+      "type": "boolean",
+      "description": "Replace all occurrences instead of requiring a unique match",
+      "default": false
+     }
+    },
+    "required": [
+     "path",
+     "old_string",
+     "new_string"
+    ]
+   }
+  },
+  "search_files": {
+   "name": "search_files",
+   "description": "Search file contents or find files by name. Use this instead of grep/rg/find/ls in terminal. Ripgrep-backed, faster than shell equivalents.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "pattern": {
+      "type": "string",
+      "description": "Regex for content search; glob (e.g. '*.py', '*config*') for file search."
+     },
+     "target": {
+      "type": "string",
+      "enum": [
+       "content",
+       "files"
+      ],
+      "description": "'content' searches inside files, 'files' finds files by name.",
+      "default": "content"
+     },
+     "path": {
+      "type": "string",
+      "description": "Directory or file to search in.",
+      "default": "."
+     },
+     "file_glob": {
+      "type": "string",
+      "description": "Content search only: filter files by pattern (e.g. '*.py')."
+     },
+     "limit": {
+      "type": "integer",
+      "description": "Maximum number of results.",
+      "default": 50
+     },
+     "offset": {
+      "type": "integer",
+      "description": "Skip first N results for pagination.",
+      "default": 0
+     },
+     "order": {
+      "type": "string",
+      "enum": [
+       "discovery",
+       "modified"
+      ],
+      "description": "File search only: 'discovery' is fast bounded traversal order; 'modified' is exact global newest-first and may scan the full tree.",
+      "default": "discovery"
+     },
+     "output_mode": {
+      "type": "string",
+      "enum": [
+       "content",
+       "files_only",
+       "count"
+      ],
+      "description": "Content search only: 'content' shows matching lines with line numbers, 'files_only' lists file paths, 'count' shows match counts per file.",
+      "default": "content"
+     },
+     "context": {
+      "type": "integer",
+      "description": "Content search only: lines of context before and after each match.",
+      "default": 0
+     }
+    },
+    "required": [
+     "pattern"
+    ]
+   }
+  },
+  "todo_list": {
+   "name": "todo_list",
+   "description": "Track a task list for multi-step work (3+ steps). Use for complex tasks with 3+ steps or when the user provides multiple tasks. For 'all N items' tasks, enumerate every instance as its own checklist item so none are silently dropped. Call with no parameters to read the current list.\nList order is priority. Only ONE item in_progress at a time. Break large phases into subtasks via parent. Mark an item completed only after the work is verified done, never based on intent. If something fails, cancel it and add a revised item. Always returns the full current list.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "todos": {
+      "type": "array",
+      "description": "Task items to write.",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "content": {
+         "type": "string",
+         "description": "Task description"
+        },
+        "status": {
+         "type": "string",
+         "enum": [
+          "pending",
+          "in_progress",
+          "completed",
+          "cancelled"
+         ]
+        },
+        "parent": {
+         "type": "string",
+         "description": "Optional id of another item, making this a nested subtask. Omit for top-level."
+        }
+       },
+       "required": [
+        "id",
+        "content",
+        "status"
+       ]
+      }
+     },
+     "merge": {
+      "type": "boolean",
+      "description": "true: update existing items by id, add new ones. false: replace the entire list with a fresh plan.",
+      "default": false
+     }
+    },
+    "required": []
+   }
+  },
+  "session_search": {
+   "name": "session_search",
+   "description": "Search or read past Hermes conversations (FTS5), or scroll inside one. Five shapes, picked by args: `query` = discovery (top-N matching sessions, top result fully hydrated); `session_id` + `around_message_id` = scroll (window of messages around an anchor); `query` + `session_id` = search inside that session's compression lineage (matching messages, with ids to scroll around); `session_id` alone = read a whole session — how you resolve an `@session:<profile>/<id>` link (split on '/' into profile + id); no args = browse recent sessions. Results are actual DB messages, no LLM. Searches conversation history ONLY — when the user gave a direct source (URL, file, contact, live system), inspect that first; never conclude 'not found' from history alone. Use for questions about past conversations: 'what did we do about X', 'where did we leave Y'. When referring the user to a session, write its `link` value verbatim inline (it renders as a titled link).",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "query": {
+      "type": "string",
+      "description": "Search query (discovery shape). Keywords, phrases, or boolean expressions to find in past sessions. With session_id, searches inside that session's compression lineage. Omit to browse recent sessions. Ignored when session_id + around_message_id are set (scroll shape)."
+     },
+     "limit": {
+      "type": "integer",
+      "description": "Max sessions to return. Discovery defaults to 3; browse/no-args defaults to 10. Bump discovery to 5–10 when the topic likely spans several sessions and you want to pick the right one to scroll into.",
+      "maximum": 10
+     },
+     "sort": {
+      "type": "string",
+      "enum": [
+       "newest",
+       "oldest"
+      ],
+      "description": "Discovery shape only. Temporal bias on top of FTS5 ranking: omit for relevance-only (exploratory recall), 'newest' for \"where did we leave X\", 'oldest' for \"how did X start\"."
+     },
+     "detail": {
+      "type": "string",
+      "enum": [
+       "adaptive",
+       "full"
+      ],
+      "description": "Discovery shape only. 'adaptive' fully hydrates the top-ranked result and returns only the exact anchor message for lower-ranked results. 'full' returns bookends and the complete anchored window for every result.",
+      "default": "adaptive"
+     },
+     "after": {
+      "type": "string",
+      "description": "Discovery shape only. Inclusive lower bound on session start time. ISO date/datetime (e.g. 2026-06-01) or relative duration (7d, 24h, 2w = within the last N). Use only when the user names a time frame. sort is a ranking bias, not a bound."
+     },
+     "before": {
+      "type": "string",
+      "description": "Discovery shape only. Exclusive upper bound on session start time. ISO date/datetime (a date-only value is midnight UTC that day) or relative duration (7d = older than a week). Use only when the user names a time frame."
+     },
+     "exclude_session_ids": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "Discovery shape only. Session ids already inspected this task. Those sessions and their lineage are omitted so a later query explores instead of repeating the same hit.",
+      "maxItems": 20
+     },
+     "session_id": {
+      "type": "string",
+      "description": "Session to scroll, search, or read. Use the session_id returned from a prior discovery call. With around_message_id: scroll. With query: search its compression lineage; each hit's session_id is the one to scroll. Alone: read it whole."
+     },
+     "around_message_id": {
+      "type": "integer",
+      "description": "Scroll shape. Message id to center the window on — use match_message_id from a discovery result, or any id from a prior window."
+     },
+     "window": {
+      "type": "integer",
+      "description": "Scroll shape only. Messages to return on each side of the anchor (anchor itself always included).",
+      "default": 5,
+      "minimum": 1,
+      "maximum": 20
+     },
+     "role_filter": {
+      "type": "string",
+      "description": "Optional. Comma-separated roles to include. Discovery defaults to 'user,assistant' (tool output is usually noise). Pass 'user,assistant,tool' to include tool output (debugging tool behaviour) or 'tool' to search tool output only."
+     },
+     "profile": {
+      "type": "string",
+      "description": "Optional. Read sessions from another Hermes profile's database (read-only). Use when resolving an `@session:<profile>/<id>` link: pass the profile segment here with session_id as the id segment. Omit to use the current profile."
+     }
+    },
+    "required": []
+   }
+  },
+  "clarify": {
+   "name": "clarify",
+   "description": "Ask the user one or more questions when you need a decision or feedback. Pass every question in `questions` — a single question is a one-entry array, and several INDEPENDENT questions belong in ONE call (one form beats a chain of clarify calls; if one answer would change another question, ask separately). Per question: single-select (put your recommended option FIRST, the UI marks it '(Recommended)' and auto-appends an 'Other' free-text row), multi-select (multi_select=true), or open-ended (omit choices). Options go ONLY in `choices`, never enumerated inside the question text (choices render as pickable rows; options written into the question are dead prose the user can't click). Result: {responses: [...], outcome} in question order. Each response has status answered, skipped or unanswered (user_response is null unless answered); outcome is submitted, cancelled, timed_out or undelivered, with a notice saying why when the wait ended without a submit. Prefer deciding low-stakes questions yourself; don't use this for dangerous-command confirmation (the terminal tool handles that).",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "questions": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 5,
+      "description": "The question(s). Each: question text (options excluded), optional choices (recommended first; omit for free-text), optional multi_select. Responses come back in question order with the question text echoed.",
+      "items": {
+       "type": "object",
+       "properties": {
+        "question": {
+         "type": "string"
+        },
+        "choices": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         },
+         "maxItems": 4
+        },
+        "multi_select": {
+         "type": "boolean"
+        }
+       },
+       "required": [
+        "question"
+       ]
+      }
+     }
+    },
+    "required": [
+     "questions"
+    ]
+   }
+  },
+  "delegate_task": {
+   "name": "delegate_task",
+   "description": "Spawn one or more subagents in isolated contexts. Description is rebuilt at every get_definitions() call to reflect the user's current delegation limits.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "tasks": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+       "type": "object",
+       "properties": {
+        "goal": {
+         "type": "string",
+         "description": "What this subagent should accomplish. Be specific and self-contained."
+        },
+        "context": {
+         "type": "string",
+         "description": "Background THIS child needs: file paths, error messages, constraints. Each child sees only its own context — repeat shared background in every task that needs it."
+        },
+        "output_schema": {
+         "type": "object",
+         "description": "JSON Schema this child's final answer must validate against (told to the child up front; parent validates with one bounded correction retry; result gains schema_valid, plus schema_errors on failure — the child's raw text is still returned as summary, never discarded). Keep it forgiving — require only fields you will read."
+        },
+        "images": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         },
+         "maxItems": 8,
+         "description": "Images this child must SEE: local file paths or http(s) URLs — e.g. a screenshot the user sent, a design mock, a chart. Vision-capable children receive the pixels on their first turn; non-vision children get path hints for vision_analyze. Text files do NOT belong here — put paths in 'context' instead."
+        },
+        "group": {
+         "type": "string",
+         "description": "Result-delivery bucket. Tasks sharing a group return together in ONE message once all of them finish; a task with its own group returns alone when it finishes. Does not order execution; if B needs A's output, dispatch B after A returns."
+        }
+       },
+       "required": [
+        "goal"
+       ]
+      },
+      "description": "One entry per subagent; several run in parallel. The user sets the entry limit with delegation.max_concurrent_children. Required when spawning."
+     },
+     "action": {
+      "type": "string",
+      "enum": [
+       "spawn",
+       "list",
+       "steer",
+       "stop",
+       "continue"
+      ],
+      "default": "spawn",
+      "description": "Live control of running children: 'list' = ids/goals/status/transcripts; 'steer' = queue course-correction text into one child without stopping it; 'stop' = end one child early (partial result still returns); 'continue' = give a FINISHED child a follow-up: it resumes its own conversation and returns like a spawn. Control actions return immediately; tasks are ignored unless spawning."
+     },
+     "subagent_id": {
+      "type": "string",
+      "description": "Required for action='steer'/'stop'/'continue' (ids from the spawn response or action='list')."
+     },
+     "message": {
+      "type": "string",
+      "description": "Required for action='steer': the course correction, delivered to the child as a user message after its current tool calls. Be directive and specific. For 'continue': the child's next instruction."
+     }
+    },
+    "required": []
+   }
+  },
+  "cronjob_manage": {
+   "name": "cronjob_manage",
+   "description": "Schedule recurring or one-off agent tasks (cron jobs): create, list, edit, run. action='create' schedules a job from a prompt and/or skills; 'list' inspects jobs; 'update'/'pause'/'resume'/'remove' manage one by job_id (always list first — never guess job IDs); 'run' fires a job immediately in the BACKGROUND (returns a handle at once, outcome re-enters the conversation when done — do not wait or poll; optional 'prompt' adds transient context for that fire only); 'cancel' stops a job's LIVE run without touching its schedule (a no-op when nothing is in flight).\n\nJobs run in a fresh session with no current-chat context, so prompts must be self-contained, and the agent's FINAL RESPONSE is what gets delivered — cron runs are autonomous and cannot ask questions. Jobs run on the main agent model (whatever `hermes model` is set to when they fire) unless the user pins one. Prefer updating an existing job over creating near-duplicates.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "paused": {
+      "type": "boolean",
+      "description": "Create only: persist disabled atomically. Resume to schedule; explicit run remains available. Default false."
+     },
+     "paused_reason": {
+      "type": "string",
+      "description": "Create only: auditable reason; requires paused=true."
+     },
+     "action": {
+      "type": "string",
+      "description": "One of: create, list, update, pause, resume, remove, run, cancel. When action=create, the 'schedule' and 'prompt' fields are REQUIRED."
+     },
+     "job_id": {
+      "type": "string",
+      "description": "Required for update/pause/resume/remove/run/cancel."
+     },
+     "pinned": {
+      "type": "boolean",
+      "description": "For create/update. ONLY set when the user explicitly asks to pin (or unpin) a job's model. pinned=true locks the CURRENT main agent model (and its provider) onto the job so later `hermes model` / `/model` changes never touch it; pinned=false releases the lock so the job follows the main agent model again. Never set it on your own initiative: by default jobs follow the main model."
+     },
+     "prompt": {
+      "type": "string",
+      "description": "For create/update: the full self-contained prompt (when it runs goes in 'schedule'; data windows like 'since yesterday' stay here; paired with any skills as the task instruction). For run: optional transient context for that single fire (never persisted)."
+     },
+     "schedule": {
+      "type": "string",
+      "description": "REQUIRED for create. Schedule forms: (1) recurring interval — '30m', 'every 2h', 'every hour' (EVERY 30 minutes / 2 hours / hour, forever by default); (2) explicit one-shot by duration — 'in 30m', 'in 2h' (fires ONCE that far from now; use this for 'remind me in N minutes' — do NOT hand-compute an absolute timestamp); (3) natural day/time — 'every monday 9am', 'weekdays at 9am', 'every day at 9am' (recurring weekly/daily); (4) cron syntax — '0 9 * * *' (daily 9am); (5) absolute one-shot — ISO timestamp '2026-06-01T09:00:00'."
+     },
+     "name": {
+      "type": "string",
+      "description": "Optional human-friendly name"
+     },
+     "repeat": {
+      "type": "integer",
+      "description": "Optional repeat count. Omit for defaults (once for one-shot, forever for recurring)."
+     },
+     "deliver": {
+      "type": "string",
+      "description": "Where the job's output is POSTED as a one-way message (the job itself always runs in a fresh session with no chat context). Omit to address the chat/topic this job was created from. Otherwise: 'local' (save only, no delivery), 'all' (every connected home channel, resolved at fire time), 'bot-chat' or 'bot-chat:<profile>' (inject into a Bot Chat as a real message), 'room:<room_id>' (post into a Bot Mode Group Chat; it starts a round only for members the output @mentions), 'inbox' (file the run into the Desktop/Web Inbox, where the user can reply to it), or platform:chat_id:thread_id (e.g. 'telegram:-1001234567890:17585'). Comma-combine like 'origin,all'. From a CLI or TUI chat the default writes the result into that chat's history as a note, seen when the chat is reopened and by its next turn, not as a live message; from a Desktop/Web chat (not Bot Chat) the default is 'inbox'."
+     },
+     "failure_deliver": {
+      "type": "string",
+      "description": "Optional override target for FAILURE notices only (same grammar as deliver). When set, engine failure/interruption notices go here instead of the deliver target; 'local' suppresses them entirely (state still recorded in cron list/run history). Use for jobs delivering into shared channels where failure noise is unwanted. Omit = failures follow deliver (default). On update, '' clears."
+     },
+     "skills": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "Optional ordered skill names loaded before the cron prompt. On update, [] clears."
+     },
+     "catch_up": {
+      "type": "boolean",
+      "description": "Runs missed while the machine was off: true = run once on return, false = skip. Omit for the default (recurring run once, one-shots skip)."
+     },
+     "wrap_response": {
+      "type": "string",
+      "enum": [
+       "on",
+       "off",
+       "inherit"
+      ],
+      "description": "Per-job override for the 'Cronjob Response: <name>' header and 'To stop or manage this job...' footer around delivered output. 'on' wraps; 'off' delivers the raw output verbatim (useful for briefings meant to read clean); 'inherit' removes an override so the job follows the global cron.wrap_response again. Omit to leave it unchanged (a new job inherits)."
+     },
+     "script": {
+      "type": "string",
+      "description": "Optional script run each tick; stdout is injected into the agent's prompt as context (with no_agent=True the script IS the job). Relative paths resolve under the profile HERMES_HOME/scripts/; .sh/.bash via bash, else Python. On update, '' clears."
+     },
+     "monitor": {
+      "type": "string",
+      "description": "Optional change-detector that gates the agent: an http(s) URL (fetched each tick) or a script path (same rules as `script`, run each tick) — cheap, no LLM. Output identical to the previous tick skips the agent run entirely; changed output wakes the agent with a diff injected into the prompt. First tick always runs (baseline). Output must be deterministic (no timestamps) or every tick looks changed. Incompatible with no_agent. On update, '' clears."
+     },
+     "no_agent": {
+      "type": "boolean",
+      "default": false,
+      "description": "True = no LLM: the scheduler runs `script` (required) on schedule and delivers its stdout verbatim; empty stdout sends nothing (watchdog pattern). Use for script-only pings with fixed output; keep False for anything needing reasoning."
+     },
+     "context_from": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "Optional job ID(s) whose most recent completed output is injected as context each run — chains jobs (A collects, B processes). For a job's OWN previous output prefer `continuity`. On update, [] clears."
+     },
+     "continuity": {
+      "type": "boolean",
+      "description": "True = each run sees the job's own previous output, so it can dedupe and continue where it left off (scouts, monitors, incremental digests). Default false. On update, false turns it off."
+     },
+     "enabled_toolsets": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "Optional toolset names to restrict the job's agent to (e.g. [\"web\", \"terminal\"]) — cuts token overhead. Infer from the prompt. Omit for all default tools. [] = an explicit zero-tool allowlist (the job's agent gets no toolsets, MCP servers included unless named); it is preserved as [], never widened back to the default."
+     },
+     "workdir": {
+      "type": "string",
+      "description": "Optional absolute existing path to run the job from: injects that directory's AGENTS.md/context files and anchors terminal/file tools there. On update, '' clears."
+     },
+     "timezone": {
+      "type": "string",
+      "description": "Optional IANA zone (e.g. 'America/New_York') the cron expression is read in, instead of the profile's. On update, '' clears."
+     },
+     "attach_to_session": {
+      "type": "boolean",
+      "description": "True = the job's delivery is CONTINUABLE — the user can reply and the agent has the brief in context (threads on thread-capable platforms, mirrored into the DM elsewhere). Use for conversational recurring jobs (briefings); leave unset for fire-and-forget alerts. Scope: the job's own conversation only — the origin chat, the home-channel fallback when deliver='origin' captured no origin (script-created jobs), a user-written bare platform target (deliver='slack' — that platform's home channel), or the job's single explicit platform:chat target (this flag is the only way to attach an explicit target). Broadcast targets are never attached; no effect when deliver='local'."
+     }
+    },
+    "required": [
+     "action"
+    ]
+   }
+  }
+ },
+ "consts": {
+  "terminal_file_tools_hint": " Do not use it to read, search or edit text files (cat, head, tail, sed -n, grep, find, sed -i, echo >, heredocs): read_file, search_files, patch and write_file do that and are tracked",
+  "search_files_macos_note": " On macOS, broad searches above the user home automatically skip TCC-protected folders (Desktop, Documents, Downloads, Library, Movies, Music, Pictures); target one directly when access is intentional.",
+  "patch_v4a_description": "Targeted find-and-replace edits in files. Use this instead of sed/awk in terminal. Uses fuzzy matching (9 strategies) so minor whitespace/indentation differences won't break it. Returns a unified diff. Auto-runs syntax checks after editing. Finds a unique string and replaces it. For multi-file or bulk edits, send only `patch` instead: a V4A patch that can update, add, delete and move files.",
+  "patch_v4a_param": {
+   "type": "string",
+   "description": "V4A patch, sent instead of path, old_string and new_string. Format:\n*** Begin Patch\n*** Update File: path/to/file\n@@ context hint @@\n context line\n-removed line\n+added line\n*** End Patch"
+  },
+  "delegate_description_head": "Spawn isolated subagents. Each gets its own conversation, terminal session, and toolset, and only its final summary returns to you.\n\nSessions without a later-result consumer (including one-shot CLI and cron) join parallel children and return results in this tool call. Otherwise runs in the background: dispatch returns live transcript paths and results re-enter as a new message when subagents finish{delivery}. Background results are delivered only BETWEEN your turns: finish whatever does not depend on them, then give a one-line status and END YOUR TURN. Never wait or poll on transcripts, artifact files, or CI for a child.\n\nUSE FOR: reasoning-heavy subtasks, work that would flood your context, or independent parallel workstreams.\nDO NOT USE FOR (use these instead):\n- Mechanical multi-step work with no reasoning needed -> execute_code\n- A single tool call -> call the tool directly\n- Tasks needing user interaction -> subagents cannot ask questions\n- Durable work that must survive this session -> cronjob or terminal(background=True, notify=True, persist_on_release=True); /stop, /new, or process exit halts running subagents (whole tree); each returns an 'interrupted' completion with partial output.\n\nRULES:\n- Children know nothing of this conversation: pass everything needed via 'context', including any required output language, tone, or style (e.g. \"respond in Chinese\").\n- Child summaries are SELF-REPORTS, not verified facts: a child claiming \"uploaded successfully\" or \"file written\" may be wrong. For external side effects (uploads, remote writes, publishing), require a verifiable handle (URL, ID, absolute path) and verify it yourself before telling the user the operation succeeded.\n- Children cannot close tracked work: a child asked to close it returns findings instead; the parent applies the transition.\n",
+  "delegate_description_delivery": "Sessions without a later-result consumer (including one-shot CLI and cron) join parallel children and return results in this tool call. Otherwise runs in the background: dispatch returns live transcript paths and results re-enter as a new message when subagents finish{delivery}. Background results are delivered only BETWEEN your turns: finish whatever does not depend on them, then give a one-line status and END YOUR TURN. Never wait or poll on transcripts, artifact files, or CI for a child.\n\n",
+  "delegate_delivery_joined": " (one message per call)",
+  "delegate_delivery_independent": ", one message per `group`. Choose at dispatch: if you will respond only once ALL tasks are done, give every task the same `group`; give a task its own `group` only when you will act on its result the moment it lands, because each separate result re-enters alone and costs a turn",
+  "delegate_oneshot_delivery": "Parallel children are joined and their results return in this tool call.\n\n",
+  "delegate_description_tail": "- Children inherit the parent model unless pinned via delegation.provider / delegation.model in config.yaml.",
+  "provider_env_blocklist": [
+   "A2A_AGENT_NAME",
+   "A2A_ALLOW_ALL_USERS",
+   "A2A_BEARER_TOKEN",
+   "A2A_HOME_CHANNEL",
+   "A2A_HOST",
+   "A2A_PEER_TOKENS",
+   "A2A_PORT",
+   "A2A_PUSH_SECRET",
+   "ACTUAL_API_KEY",
+   "ACTUAL_BASE_URL",
+   "AI_GATEWAY_API_KEY",
+   "AI_GATEWAY_BASE_URL",
+   "ALIBABA_CODING_PLAN_API_KEY",
+   "ALIBABA_CODING_PLAN_BASE_URL",
+   "ALIBABA_CODING_PLAN_CN_API_KEY",
+   "ALIBABA_CODING_PLAN_CN_BASE_URL",
+   "ALIBABA_TOKEN_PLAN_API_KEY",
+   "ALIBABA_TOKEN_PLAN_BASE_URL",
+   "ALIBABA_TOKEN_PLAN_CN_API_KEY",
+   "ALIBABA_TOKEN_PLAN_CN_BASE_URL",
+   "ANTHROPIC_API_KEY",
+   "ANTHROPIC_BASE_URL",
+   "ANTHROPIC_TOKEN",
+   "API_SERVER_ENABLED",
+   "API_SERVER_HOST",
+   "API_SERVER_KEY",
+   "API_SERVER_MODEL_NAME",
+   "API_SERVER_PORT",
+   "ARCEEAI_API_KEY",
+   "ARCEE_BASE_URL",
+   "AWS_BEARER_TOKEN_BEDROCK",
+   "AZURE_FOUNDRY_API_KEY",
+   "AZURE_FOUNDRY_BASE_URL",
+   "BEDROCK_BASE_URL",
+   "BLUEBUBBLES_ALLOWED_USERS",
+   "BLUEBUBBLES_ALLOW_ALL_USERS",
+   "BLUEBUBBLES_HOME_CHANNEL",
+   "BLUEBUBBLES_HOME_CHANNEL_NAME",
+   "BLUEBUBBLES_MENTION_PATTERNS",
+   "BLUEBUBBLES_PASSWORD",
+   "BLUEBUBBLES_REQUIRE_MENTION",
+   "BLUEBUBBLES_SEND_READ_RECEIPTS",
+   "BLUEBUBBLES_SERVER_URL",
+   "BLUEBUBBLES_WEBHOOK_HOST",
+   "BLUEBUBBLES_WEBHOOK_PATH",
+   "BLUEBUBBLES_WEBHOOK_PORT",
+   "BRAVE_SEARCH_API_KEY",
+   "BROWSERBASE_API_KEY",
+   "BROWSERBASE_PROJECT_ID",
+   "BROWSER_USE_API_KEY",
+   "BRV_API_KEY",
+   "BUZZ_ALLOWED_USERS",
+   "BUZZ_ALLOW_ALL_USERS",
+   "BUZZ_AUTH_TAG",
+   "BUZZ_CHANNELS",
+   "BUZZ_CLI_PATH",
+   "BUZZ_CREDENTIALS_FILE",
+   "BUZZ_HOME_CHANNEL",
+   "BUZZ_POLL_INTERVAL",
+   "BUZZ_PRIVATE_KEY",
+   "BUZZ_RELAY_URL",
+   "BUZZ_REPLY_IN_THREAD",
+   "BUZZ_TRANSPORT",
+   "BWS_ACCESS_TOKEN",
+   "CAMOFOX_API_KEY",
+   "CAMOFOX_URL",
+   "COHERE_API_KEY",
+   "COMMANDCODE_ANTHROPIC_BASE_URL",
+   "COMMANDCODE_API_KEY",
+   "COMMANDCODE_BASE_URL",
+   "CONNECTOR_GATEWAY_URL",
+   "COPILOT_ACP_BASE_URL",
+   "COPILOT_API_BASE_URL",
+   "COPILOT_GITHUB_TOKEN",
+   "DASHSCOPE_API_KEY",
+   "DASHSCOPE_BASE_URL",
+   "DASHSCOPE_CN_BASE_URL",
+   "DAYTONA_API_KEY",
+   "DEEPINFRA_API_KEY",
+   "DEEPINFRA_BASE_URL",
+   "DEEPSEEK_API_KEY",
+   "DEEPSEEK_BASE_URL",
+   "DINGTALK_ALLOWED_USERS",
+   "DINGTALK_CLIENT_ID",
+   "DINGTALK_CLIENT_SECRET",
+   "DINGTALK_HOME_CHANNEL",
+   "DINGTALK_HOME_CHANNEL_NAME",
+   "DINGTALK_WEBHOOK_URL",
+   "DISCORD_ALLOWED_USERS",
+   "DISCORD_ALLOW_ALL_USERS",
+   "DISCORD_AUTO_THREAD",
+   "DISCORD_BOT_TOKEN",
+   "DISCORD_FREE_RESPONSE_CHANNELS",
+   "DISCORD_HOME_CHANNEL",
+   "DISCORD_HOME_CHANNEL_NAME",
+   "DISCORD_REPLY_TO_MODE",
+   "DISCORD_REQUIRE_MENTION",
+   "ELEVENLABS_API_KEY",
+   "EMAIL_ADDRESS",
+   "EMAIL_ALLOWED_USERS",
+   "EMAIL_AUTHSERV_ID",
+   "EMAIL_HOME_ADDRESS",
+   "EMAIL_HOME_ADDRESS_NAME",
+   "EMAIL_IMAP_HOST",
+   "EMAIL_PASSWORD",
+   "EMAIL_SMTP_HOST",
+   "EMAIL_SMTP_PORT",
+   "EXA_API_KEY",
+   "FAL_KEY",
+   "FEISHU_ALLOWED_USERS",
+   "FEISHU_ALLOW_ALL_USERS",
+   "FEISHU_APP_ID",
+   "FEISHU_APP_SECRET",
+   "FEISHU_DOMAIN",
+   "FEISHU_ENCRYPT_KEY",
+   "FEISHU_HOME_CHANNEL",
+   "FEISHU_HOME_CHANNEL_NAME",
+   "FEISHU_VERIFICATION_TOKEN",
+   "FIRECRAWL_API_KEY",
+   "FIRECRAWL_API_URL",
+   "FIRECRAWL_BROWSER_TTL",
+   "FIRECRAWL_GATEWAY_URL",
+   "FIREWORKS_API_KEY",
+   "GATEWAY_ALLOWED_USERS",
+   "GATEWAY_ALLOW_ALL_USERS",
+   "GATEWAY_PROXY_KEY",
+   "GATEWAY_PROXY_URL",
+   "GATEWAY_RELAY_DELIVERY_KEY",
+   "GATEWAY_RELAY_ID",
+   "GATEWAY_RELAY_SECRET",
+   "GATEWAY_RELAY_SLEEP_URL",
+   "GATEWAY_STATUS_REPORT_URL",
+   "GEMINI_API_KEY",
+   "GEMINI_BASE_URL",
+   "GH_TOKEN",
+   "GITHUB_APP_ID",
+   "GITHUB_APP_INSTALLATION_ID",
+   "GITHUB_APP_PRIVATE_KEY_PATH",
+   "GITHUB_TOKEN",
+   "GLM_API_KEY",
+   "GLM_BASE_URL",
+   "GMI_API_KEY",
+   "GMI_BASE_URL",
+   "GOOGLE_API_KEY",
+   "GOOGLE_APPLICATION_CREDENTIALS",
+   "GOOGLE_CHAT_ALLOWED_USERS",
+   "GOOGLE_CHAT_HOME_CHANNEL",
+   "GOOGLE_CHAT_HTTP_EVENTS_AUDIENCE",
+   "GOOGLE_CHAT_HTTP_EVENTS_SERVICE_ACCOUNT_EMAIL",
+   "GOOGLE_CHAT_HTTP_EVENTS_URL",
+   "GOOGLE_CHAT_PROJECT_ID",
+   "GOOGLE_CHAT_SERVICE_ACCOUNT_JSON",
+   "GOOGLE_CHAT_SUBSCRIPTION_NAME",
+   "GROQ_API_KEY",
+   "HASS_TOKEN",
+   "HASS_URL",
+   "HELICONE_API_KEY",
+   "HERMES_ANON_API_SECRET",
+   "HERMES_DASHBOARD_BASIC_AUTH_PASSWORD",
+   "HERMES_DASHBOARD_BASIC_AUTH_SECRET",
+   "HERMES_DASHBOARD_BASIC_AUTH_USERNAME",
+   "HERMES_DASHBOARD_DRAIN_SECRET",
+   "HERMES_DASHBOARD_OIDC_CLIENT_SECRET",
+   "HERMES_DASHBOARD_SESSION_TOKEN",
+   "HERMES_GOOGLE_DPOP_PRIVATE_JWK",
+   "HERMES_GOOGLE_OAUTH_ACCESS_TOKEN",
+   "HERMES_GOOGLE_OAUTH_REFRESH_TOKEN",
+   "HERMES_LANGFUSE_BASE_URL",
+   "HERMES_LANGFUSE_PUBLIC_KEY",
+   "HERMES_LANGFUSE_SECRET_KEY",
+   "HERMES_MEET_REALTIME_KEY",
+   "HERMES_POOL_CLAIM_SECRET",
+   "HERMES_SIMPLEX_TEXT_BATCH_DELAY",
+   "HERMES_TUI_GATEWAY_URL",
+   "HERMES_TUI_SIDECAR_URL",
+   "HF_BASE_URL",
+   "HF_TOKEN",
+   "HINDSIGHT_API_KEY",
+   "HINDSIGHT_API_URL",
+   "HONCHO_API_KEY",
+   "HONCHO_BASE_URL",
+   "IRC_ALLOWED_USERS",
+   "IRC_ALLOW_ALL_USERS",
+   "IRC_CHANNEL",
+   "IRC_HOME_CHANNEL",
+   "IRC_NICKNAME",
+   "IRC_NICKSERV_PASSWORD",
+   "IRC_PORT",
+   "IRC_SERVER",
+   "IRC_SERVER_PASSWORD",
+   "IRC_USE_TLS",
+   "KEENABLE_API_KEY",
+   "KILOCODE_API_KEY",
+   "KILOCODE_BASE_URL",
+   "KIMI_API_KEY",
+   "KIMI_BASE_URL",
+   "KIMI_CN_API_KEY",
+   "KIMI_CODING_API_KEY",
+   "KREA_API_KEY",
+   "LINE_ALLOWED_GROUPS",
+   "LINE_ALLOWED_ROOMS",
+   "LINE_ALLOWED_USERS",
+   "LINE_ALLOW_ALL_USERS",
+   "LINE_CHANNEL_ACCESS_TOKEN",
+   "LINE_CHANNEL_SECRET",
+   "LINE_HOME_CHANNEL",
+   "LINE_HOST",
+   "LINE_PORT",
+   "LINE_PUBLIC_URL",
+   "LINE_SLOW_RESPONSE_THRESHOLD",
+   "LLM_MODEL",
+   "LM_API_KEY",
+   "LM_BASE_URL",
+   "MATRIX_ACCESS_TOKEN",
+   "MATRIX_ALLOWED_USERS",
+   "MATRIX_ALLOW_ALL_USERS",
+   "MATRIX_AUTO_THREAD",
+   "MATRIX_DEVICE_ID",
+   "MATRIX_DM_AUTO_THREAD",
+   "MATRIX_FREE_RESPONSE_ROOMS",
+   "MATRIX_HOMESERVER",
+   "MATRIX_HOME_CHANNEL",
+   "MATRIX_HOME_CHANNEL_NAME",
+   "MATRIX_PASSWORD",
+   "MATRIX_RECOVERY_KEY",
+   "MATRIX_REQUIRE_MENTION",
+   "MATRIX_USER_ID",
+   "MATTERMOST_ALLOWED_CHANNELS",
+   "MATTERMOST_ALLOWED_USERS",
+   "MATTERMOST_ALLOW_ALL_USERS",
+   "MATTERMOST_FREE_RESPONSE_CHANNELS",
+   "MATTERMOST_HOME_CHANNEL",
+   "MATTERMOST_REPLY_MODE",
+   "MATTERMOST_REQUIRE_MENTION",
+   "MATTERMOST_TOKEN",
+   "MATTERMOST_URL",
+   "MEM0_API_KEY",
+   "META_API_KEY",
+   "META_BASE_URL",
+   "META_MODEL_API_KEY",
+   "MINIMAX_API_KEY",
+   "MINIMAX_BASE_URL",
+   "MINIMAX_CN_API_KEY",
+   "MINIMAX_CN_BASE_URL",
+   "MISTRAL_API_KEY",
+   "MODAL_TOKEN_ID",
+   "MODAL_TOKEN_SECRET",
+   "MODEL_API_KEY",
+   "MSGRAPH_CLIENT_SECRET",
+   "MSGRAPH_WEBHOOK_CLIENT_STATE",
+   "NEBIUS_API_KEY",
+   "NEBIUS_BASE_URL",
+   "NEBIUS_TOKEN_FACTORY_API_KEY",
+   "NOUS_API_KEY",
+   "NOVITA_API_KEY",
+   "NOVITA_BASE_URL",
+   "NTFY_ALLOWED_USERS",
+   "NTFY_ALLOW_ALL_USERS",
+   "NTFY_HOME_CHANNEL",
+   "NTFY_HOME_CHANNEL_NAME",
+   "NTFY_MARKDOWN",
+   "NTFY_PUBLISH_TOPIC",
+   "NTFY_SERVER_URL",
+   "NTFY_TOKEN",
+   "NTFY_TOPIC",
+   "NVIDIA_API_KEY",
+   "NVIDIA_BASE_URL",
+   "OLLAMA_API_KEY",
+   "OLLAMA_BASE_URL",
+   "OPENAI_API_BASE",
+   "OPENAI_API_KEY",
+   "OPENAI_BASE_URL",
+   "OPENAI_ORGANIZATION",
+   "OPENAI_ORG_ID",
+   "OPENCODE_GO_API_KEY",
+   "OPENCODE_GO_BASE_URL",
+   "OPENCODE_ZEN_API_KEY",
+   "OPENCODE_ZEN_BASE_URL",
+   "OPENROUTER_API_KEY",
+   "OPENVIKING_API_KEY",
+   "OPENVIKING_ENDPOINT",
+   "OP_SERVICE_ACCOUNT_TOKEN",
+   "OSC7577_TOKEN",
+   "PARALLEL_API_KEY",
+   "PERPLEXITY_API_KEY",
+   "PHOTON_ALLOWED_USERS",
+   "PHOTON_ALLOW_ALL_USERS",
+   "PHOTON_DASHBOARD_HOST",
+   "PHOTON_HOME_CHANNEL",
+   "PHOTON_HOME_CHANNEL_NAME",
+   "PHOTON_MARKDOWN",
+   "PHOTON_MENTION_PATTERNS",
+   "PHOTON_NODE_BIN",
+   "PHOTON_PROJECT_ID",
+   "PHOTON_PROJECT_SECRET",
+   "PHOTON_REACTIONS",
+   "PHOTON_READ_RECEIPTS",
+   "PHOTON_REQUIRE_MENTION",
+   "PHOTON_SIDECAR_AUTOSTART",
+   "PHOTON_SIDECAR_PORT",
+   "PHOTON_SIDECAR_TOKEN",
+   "PHOTON_SPECTRUM_HOST",
+   "PHOTON_TELEMETRY",
+   "PORCUPINE_ACCESS_KEY",
+   "QQBOT_HOME_CHANNEL",
+   "QQBOT_HOME_CHANNEL_NAME",
+   "QQBOT_HOME_CHANNEL_THREAD_ID",
+   "QQ_ALLOWED_USERS",
+   "QQ_ALLOW_ALL_USERS",
+   "QQ_APP_ID",
+   "QQ_CLIENT_SECRET",
+   "QQ_GROUP_ALLOWED_USERS",
+   "QQ_MARKDOWN_SUPPORT",
+   "QQ_PORTAL_HOST",
+   "QQ_SANDBOX",
+   "QQ_STT_API_KEY",
+   "QQ_STT_BASE_URL",
+   "QQ_STT_MODEL",
+   "QWEN_API_KEY",
+   "RAMP_ROUTER_API_KEY",
+   "RAMP_ROUTER_BASE_URL",
+   "RETAINDB_API_KEY",
+   "RETAINDB_BASE_URL",
+   "ROUTER_API_KEY",
+   "SEARXNG_URL",
+   "SIGNAL_ACCOUNT",
+   "SIGNAL_ALLOWED_USERS",
+   "SIGNAL_ALLOW_ALL_USERS",
+   "SIGNAL_GROUP_ALLOWED_USERS",
+   "SIGNAL_HOME_CHANNEL",
+   "SIGNAL_HOME_CHANNEL_NAME",
+   "SIGNAL_HTTP_URL",
+   "SIGNAL_IGNORE_STORIES",
+   "SIGNAL_REQUIRE_MENTION",
+   "SIMPLEX_ALLOWED_USERS",
+   "SIMPLEX_ALLOW_ALL_USERS",
+   "SIMPLEX_AUTO_ACCEPT",
+   "SIMPLEX_GROUP_ALLOWED",
+   "SIMPLEX_HOME_CHANNEL",
+   "SIMPLEX_HOME_CHANNEL_NAME",
+   "SIMPLEX_WS_URL",
+   "SLACK_ALLOWED_USERS",
+   "SLACK_ALLOW_ALL_USERS",
+   "SLACK_APP_TOKEN",
+   "SLACK_BOT_TOKEN",
+   "SLACK_HOME_CHANNEL",
+   "SLACK_HOME_CHANNEL_NAME",
+   "SLACK_THREAD_REQUIRE_MENTION",
+   "SMS_ALLOWED_USERS",
+   "SMS_HOME_CHANNEL",
+   "STEPFUN_API_KEY",
+   "STEPFUN_BASE_URL",
+   "SUDO_PASSWORD",
+   "SUPERMEMORY_API_KEY",
+   "TAVILY_API_KEY",
+   "TEAMS_ALLOWED_USERS",
+   "TEAMS_ALLOW_ALL_USERS",
+   "TEAMS_CLIENT_ID",
+   "TEAMS_CLIENT_SECRET",
+   "TEAMS_GRAPH_ACCESS_TOKEN",
+   "TEAMS_HOME_CHANNEL",
+   "TEAMS_HOME_CHANNEL_NAME",
+   "TEAMS_HOST",
+   "TEAMS_INCOMING_WEBHOOK_URL",
+   "TEAMS_PORT",
+   "TEAMS_REQUIRE_MENTION",
+   "TEAMS_TENANT_ID",
+   "TELEGRAM_ALLOWED_USERS",
+   "TELEGRAM_ALLOW_ALL_USERS",
+   "TELEGRAM_BOT_TOKEN",
+   "TELEGRAM_HOME_CHANNEL",
+   "TELEGRAM_HOME_CHANNEL_NAME",
+   "TELEGRAM_PROXY",
+   "TELEGRAM_WEBHOOK_SECRET",
+   "TOGETHER_API_KEY",
+   "TOKENHUB_API_KEY",
+   "TOKENHUB_BASE_URL",
+   "TOKENPLAN_API_KEY",
+   "TOKENPLAN_BASE_URL",
+   "TOOL_GATEWAY_DOMAIN",
+   "TOOL_GATEWAY_SCHEME",
+   "TOOL_GATEWAY_URL",
+   "TOOL_GATEWAY_USER_TOKEN",
+   "TWILIO_ACCOUNT_SID",
+   "TWILIO_AUTH_TOKEN",
+   "TWILIO_PHONE_NUMBER",
+   "UPSTAGE_API_KEY",
+   "UPSTAGE_BASE_URL",
+   "VERCEL_OIDC_TOKEN",
+   "VERCEL_PROJECT_ID",
+   "VERCEL_TEAM_ID",
+   "VERCEL_TOKEN",
+   "VERTEX_CREDENTIALS_PATH",
+   "VOICE_TOOLS_OPENAI_KEY",
+   "WEBHOOK_ENABLED",
+   "WEBHOOK_PORT",
+   "WEBHOOK_SECRET",
+   "WECOM_ALLOWED_USERS",
+   "WECOM_BOT_ID",
+   "WECOM_CALLBACK_AGENT_ID",
+   "WECOM_CALLBACK_CORP_ID",
+   "WECOM_CALLBACK_CORP_SECRET",
+   "WECOM_CALLBACK_ENCODING_AES_KEY",
+   "WECOM_CALLBACK_TOKEN",
+   "WECOM_HOME_CHANNEL",
+   "WECOM_SECRET",
+   "WECOM_WEBSOCKET_URL",
+   "WEIXIN_ACCOUNT_ID",
+   "WEIXIN_ALLOWED_USERS",
+   "WEIXIN_ALLOW_ALL_USERS",
+   "WEIXIN_BASE_URL",
+   "WEIXIN_CDN_BASE_URL",
+   "WEIXIN_DM_POLICY",
+   "WEIXIN_GROUP_ALLOWED_USERS",
+   "WEIXIN_GROUP_POLICY",
+   "WEIXIN_HOME_CHANNEL",
+   "WEIXIN_HOME_CHANNEL_NAME",
+   "WEIXIN_SPLIT_MULTILINE_MESSAGES",
+   "WEIXIN_TOKEN",
+   "WHATSAPP_ALLOWED_USERS",
+   "WHATSAPP_ALLOW_ALL_USERS",
+   "WHATSAPP_CLOUD_ACCESS_TOKEN",
+   "WHATSAPP_CLOUD_ALLOWED_USERS",
+   "WHATSAPP_CLOUD_ALLOW_ALL_USERS",
+   "WHATSAPP_CLOUD_API_VERSION",
+   "WHATSAPP_CLOUD_APP_ID",
+   "WHATSAPP_CLOUD_APP_SECRET",
+   "WHATSAPP_CLOUD_DM_POLICY",
+   "WHATSAPP_CLOUD_HOME_CHANNEL",
+   "WHATSAPP_CLOUD_PHONE_NUMBER_ID",
+   "WHATSAPP_CLOUD_VERIFY_TOKEN",
+   "WHATSAPP_CLOUD_WABA_ID",
+   "WHATSAPP_CLOUD_WEBHOOK_HOST",
+   "WHATSAPP_CLOUD_WEBHOOK_PATH",
+   "WHATSAPP_CLOUD_WEBHOOK_PORT",
+   "WHATSAPP_ENABLED",
+   "WHATSAPP_HOME_CHANNEL",
+   "WHATSAPP_HOME_CHANNEL_NAME",
+   "WHATSAPP_MODE",
+   "XAI_API_KEY",
+   "XAI_BASE_URL",
+   "XIAOMI_API_KEY",
+   "XIAOMI_BASE_URL",
+   "YUANBAO_ALLOWED_USERS",
+   "YUANBAO_ALLOW_ALL_USERS",
+   "YUANBAO_API_DOMAIN",
+   "YUANBAO_APP_ID",
+   "YUANBAO_APP_KEY",
+   "YUANBAO_APP_SECRET",
+   "YUANBAO_BOT_ID",
+   "YUANBAO_DM_ALLOW_FROM",
+   "YUANBAO_DM_POLICY",
+   "YUANBAO_GROUP_ALLOW_FROM",
+   "YUANBAO_GROUP_POLICY",
+   "YUANBAO_HOME_CHANNEL",
+   "YUANBAO_HOME_CHANNEL_NAME",
+   "YUANBAO_ROUTE_ENV",
+   "YUANBAO_WS_URL",
+   "ZAI_API_KEY",
+   "Z_AI_API_KEY"
+  ]
+ }
+}

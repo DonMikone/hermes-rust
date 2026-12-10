@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>hermes-rs: Hermes Agent in Rust – fast, low-memory AI agent</title>
+<meta name="description" content="hermes-rs is a fast, low-memory Rust port of Nous Research's Hermes Agent: self-improving AI agent with memory, skills, MCP, Telegram/Discord gateway, cron and an OpenAI-compatible API. Single static binary.">
+<link rel="canonical" href="https://donmikone.github.io/hermes-rust/">
+<meta name="color-scheme" content="light dark">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="hermes-rs">
+<meta property="og:title" content="hermes-rs: Hermes Agent in Rust">
+<meta property="og:description" content="Fast, low-memory Rust port of Hermes Agent with memory, skills, MCP, Telegram/Discord gateway, cron and an OpenAI-compatible API.">
+<meta property="og:url" content="https://donmikone.github.io/hermes-rust/">
+<meta property="og:image" content="https://donmikone.github.io/hermes-rust/assets/social-preview.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="hermes-rs: Hermes Agent in Rust">
+<meta name="twitter:description" content="Fast, low-memory Rust port of Hermes Agent. Single static binary.">
+<meta name="twitter:image" content="https://donmikone.github.io/hermes-rust/assets/social-preview.png">
+<link rel="stylesheet" href="style.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "hermes-rs",
+  "description": "Fast, low-memory Rust port of Nous Research's Hermes Agent: self-improving AI agent with memory, skills, MCP, Telegram/Discord gateway, cron and an OpenAI-compatible API.",
+  "operatingSystem": "Linux, macOS, Windows",
+  "applicationCategory": "DeveloperApplication",
+  "softwareVersion": "0.1.0",
+  "license": "https://opensource.org/licenses/MIT",
+  "codeRepository": "https://github.com/donmikone/hermes-rust",
+  "url": "https://donmikone.github.io/hermes-rust/",
+  "image": "https://donmikone.github.io/hermes-rust/assets/social-preview.png",
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+}
+</script>
+</head>
+<body>
+<header class="wrap">
+  <h1>hermes-rs <span>Hermes Agent in Rust</span></h1>
+  <p class="lead">A fast, low-memory Rust port of Nous Research's Hermes Agent: a self-improving AI agent with memory, skills, MCP, a Telegram/Discord gateway, cron and an OpenAI-compatible API. One static binary.</p>
+</header>
+
+<main class="wrap">
+  <section aria-labelledby="install">
+    <h2 id="install">Install</h2>
+    <p>Linux and macOS:</p>
+    <pre><code>curl -fsSL https://donmikone.github.io/hermes-rust/install.sh | sh</code></pre>
+    <p>Windows (PowerShell):</p>
+    <pre><code>irm https://raw.githubusercontent.com/donmikone/hermes-rust/main/scripts/install.ps1 | iex</code></pre>
+    <p>Docker:</p>
+    <pre><code>docker run -it -v hermes-data:/opt/data ghcr.io/donmikone/hermes-rust:latest</code></pre>
+    <p>Then run <code>hermes-rs setup</code>, or just <code>hermes-rs</code>.</p>
+  </section>
+
+  <section aria-labelledby="features">
+    <h2 id="features">Features</h2>
+    <ul class="grid">
+      <li><strong>Fast and small</strong> Native binary, quick startup, low idle RAM.</li>
+      <li><strong>Drop-in home</strong> Reads and writes the same Hermes home: <code>config.yaml</code>, <code>.env</code>, <code>SOUL.md</code>, memories, skills, cron, <code>state.db</code>.</li>
+      <li><strong>Memory</strong> Built-in <code>MEMORY.md</code>/<code>USER.md</code>, or OKF wiki and SQLite backends.</li>
+      <li><strong>Skills and tools</strong> Files, terminal, web, approvals, sub-agents and skills.</li>
+      <li><strong>MCP</strong> stdio and HTTP servers, sampling, elicitation, OAuth.</li>
+      <li><strong>Gateway</strong> Telegram, Discord and webhooks with pairing and cron delivery.</li>
+      <li><strong>OpenAI-compatible API</strong> <code>/v1/chat/completions</code>, <code>/v1/responses</code>, <code>/v1/runs</code>.</li>
+      <li><strong>Interfaces</strong> REPL, full-screen TUI and an optional web dashboard.</li>
+      <li><strong>Local speech-to-text</strong> Optional on-device transcription in 14 languages.</li>
+    </ul>
+  </section>
+
+  <section aria-labelledby="links">
+    <h2 id="links">Links</h2>
+    <ul>
+      <li><a href="https://github.com/donmikone/hermes-rust">Source code and documentation</a></li>
+      <li><a href="https://github.com/donmikone/hermes-rust/releases">Releases</a></li>
+      <li><a href="https://github.com/NousResearch/hermes-agent">Upstream Hermes Agent</a></li>
+    </ul>
+  </section>
+</main>
+
+<footer class="wrap">
+  <p>Unofficial Rust port of Hermes Agent by Nous Research; not affiliated with or endorsed by Nous Research. MIT License.</p>
+</footer>
+</body>
+</html>

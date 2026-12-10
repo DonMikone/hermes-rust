@@ -23,6 +23,7 @@ def main():
     from tools.registry import registry, discover_builtin_tools
     discover_builtin_tools()
     from tools import file_tools as ft, terminal_tool as tt, delegate_task_tool as dt
+    from terminal_backends import local_env_policy as lep
 
     schemas = {}
     for name in TOOLS:
@@ -48,6 +49,8 @@ def main():
         "delegate_delivery_independent": dt._DELIVERY_INDEPENDENT,
         "delegate_oneshot_delivery": dt._ONESHOT_DESCRIPTION_DELIVERY,
         "delegate_description_tail": dt._DESCRIPTION_TAIL,
+        # Hermes-managed provider/tool/adapter credentials: never passed through to children.
+        "provider_env_blocklist": sorted(lep._HERMES_PROVIDER_ENV_BLOCKLIST),
     }
     with open(out, "w") as f:
         json.dump({"schemas": schemas, "consts": consts}, f, indent=1, ensure_ascii=False)

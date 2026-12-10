@@ -23,3 +23,5 @@ mkdir -p crates/hermes-tools/tests/fixtures crates/hermes-memory/tests/fixtures 
 "$PY" $D/dump_approval.py crates/hermes-tools/tests/fixtures/approval_parity.json \
   --go-corpus $D/go_approval_corpus.json
 "$PY" $D/dump_tool_schemas.py crates/hermes-tools/src/schemas.json
+"$PY" $D/dump_approval_aux.py crates/hermes-tools/tests/fixtures/approval_aux.json
+HOME=/home/user HERMES_HOME=/home/user/.hermes "$PY" $D/dump_approval_patterns.py crates/hermes-tools/src/approval/patterns.json
