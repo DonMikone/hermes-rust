@@ -1,0 +1,22 @@
+{
+  "name": "hermes-rs-webui",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "svelte-check": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
+    "vitest": "vitest"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "@tsconfig/svelte": "^5.0.9",
+    "jsdom": "^31.1.0",
+    "svelte": "^5.60.2",
+    "svelte-check": "^4.7.9",
+    "typescript": "^6.0.3",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2"
+  }
+}

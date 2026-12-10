@@ -1,0 +1,114 @@
+:root {
+  --bg: #f7f7f5;
+  --surface: #ffffff;
+  --surface-2: #f0f0ed;
+  --border: #d9d9d4;
+  --text: #1c1c1a;
+  --muted: #6b6b66;
+  --accent: #2f5fd0;
+  --accent-text: #ffffff;
+  --danger: #b42318;
+  --warn: #9a6700;
+  --ok: #1a7f37;
+  --focus: #2f5fd0;
+  --radius: 6px;
+  --gap: 0.75rem;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: var(--text);
+  background: var(--bg);
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #141413;
+    --surface: #1d1d1b;
+    --surface-2: #262624;
+    --border: #3a3a37;
+    --text: #e8e8e3;
+    --muted: #9b9b94;
+    --accent: #7aa2ff;
+    --accent-text: #0d1220;
+    --danger: #ff7b72;
+    --warn: #e3b341;
+    --ok: #56d364;
+    --focus: #7aa2ff;
+  }
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; }
+h1 { font-size: 1.25rem; margin: 0 0 var(--gap); }
+h2 { font-size: 1.05rem; margin: 0 0 0.5rem; }
+h3 { font-size: 0.95rem; margin: 0 0 0.4rem; }
+a { color: var(--accent); }
+code, pre, textarea.mono, .mono { font-family: var(--mono); font-size: 0.85rem; }
+pre { white-space: pre-wrap; word-break: break-word; margin: 0; }
+
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+.skip-link { position: absolute; left: -9999px; }
+.skip-link:focus { left: 0.5rem; top: 0.5rem; z-index: 10; background: var(--surface); padding: 0.4rem; }
+
+.visually-hidden {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+}
+
+button, .btn {
+  font: inherit; cursor: pointer; border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
+  border-radius: var(--radius); padding: 0.3rem 0.7rem; text-decoration: none; display: inline-flex; gap: 0.3rem;
+  align-items: center;
+}
+button:hover:not(:disabled), .btn:hover { border-color: var(--muted); }
+button:disabled { opacity: 0.55; cursor: not-allowed; }
+button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+button.danger { color: var(--danger); }
+button.link { background: none; border: none; padding: 0; color: var(--accent); }
+
+input, select, textarea {
+  font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 0.3rem 0.5rem; max-width: 100%;
+}
+input[type="checkbox"] { width: auto; accent-color: var(--accent); }
+textarea { width: 100%; resize: vertical; }
+label { display: flex; flex-direction: column; gap: 0.2rem; }
+label.inline { flex-direction: row; align-items: center; gap: 0.4rem; }
+label > span.hint, .muted { color: var(--muted); font-size: 0.85em; }
+fieldset { border: 1px solid var(--border); border-radius: var(--radius); padding: var(--gap); }
+
+.card {
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--gap);
+  margin-bottom: var(--gap);
+}
+.row { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
+.row.spread { justify-content: space-between; }
+.grow { flex: 1 1 auto; }
+.stack { display: flex; flex-direction: column; gap: 0.6rem; }
+.grid { display: grid; gap: var(--gap); grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); }
+
+table.data { width: 100%; border-collapse: collapse; background: var(--surface); }
+table.data th, table.data td { text-align: left; padding: 0.35rem 0.5rem; border-bottom: 1px solid var(--border); vertical-align: top; }
+table.data th { font-weight: 600; color: var(--muted); font-size: 0.85em; }
+table.data tr:hover td { background: var(--surface-2); }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+
+.badge {
+  display: inline-block; padding: 0 0.45rem; border-radius: 999px; font-size: 0.8em; border: 1px solid var(--border);
+  color: var(--muted);
+}
+.badge.ok { color: var(--ok); border-color: var(--ok); }
+.badge.warn { color: var(--warn); border-color: var(--warn); }
+.badge.err { color: var(--danger); border-color: var(--danger); }
+
+.error-text { color: var(--danger); }
+.log-error { color: var(--danger); }
+.log-warning { color: var(--warn); }
+.log-debug { color: var(--muted); }
+
+dialog {
+  border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text);
+  padding: 1rem; width: min(40rem, 94vw); max-height: 90vh;
+}
+dialog::backdrop { background: rgb(0 0 0 / 0.45); }
+dialog .actions { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 1rem; }

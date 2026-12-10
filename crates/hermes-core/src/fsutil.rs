@@ -1,0 +1,354 @@
+//! Atomic writes, cross-process `flock` locks and the Hermes permission policy.
+//!
+//! Mirrors `utils/files.py` (`_atomic_write`, `atomic_replace`), `hermes_cli/auth.py::_file_lock`
+//! and the `hermes_constants` / `hermes_cli.config` permission helpers (`apply_secure_dir_policy`,
+//! `_secure_file`, `drop_other_access`).
+
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+/// How [`atomic_write`] sets the final permission bits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    /// Keep an existing file's bits; a new file gets the process-umask default.
+    Preserve,
+    /// Keep an existing file's bits; a new file gets these bits.
+    PreserveOr(u32),
+    /// Always these bits (secret files: `0o600`).
+    Force(u32),
+}
+
+/// The file a rename onto `path` really replaces: a symlink's target, else `path` itself.
+pub fn publish_path(path: &Path) -> PathBuf {
+    match fs::symlink_metadata(path) {
+        Ok(m) if m.file_type().is_symlink() => {
+            fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+        }
+        _ => path.to_path_buf(),
+    }
+}
+
+/// Existing permission bits of `path` (Unix), if any.
+pub fn file_mode(path: &Path) -> Option<u32> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::metadata(path)
+            .ok()
+            .map(|m| m.permissions().mode() & 0o7777)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        None
+    }
+}
+
+/// Set permission bits (no-op off Unix).
+pub fn set_mode(path: &Path, mode: u32) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(mode))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (path, mode);
+        Ok(())
+    }
+}
+
+/// Create a unique temp file beside `target` (`.<prefix>XXXX.tmp`) with umask-default bits.
+fn temp_beside(dir: &Path, prefix: &str) -> io::Result<(File, PathBuf)> {
+    let pid = std::process::id();
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.subsec_nanos());
+    for n in 0..1000u32 {
+        let tmp = dir.join(format!("{prefix}{pid:x}{nanos:x}{n}.tmp"));
+        let mut opts = OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o666);
+        }
+        match opts.open(&tmp) {
+            Ok(f) => return Ok((f, tmp)),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        "no free temp name",
+    ))
+}
+
+/// Write `data` to `path` via temp file + fsync + rename, so readers never see a torn file.
+/// A symlinked `path` keeps its link: the real file is replaced. The temp file is removed on failure.
+pub fn atomic_write(path: &Path, data: &[u8], mode: Mode) -> io::Result<()> {
+    let real = publish_path(path);
+    let dir = real
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let stem = real.file_stem().and_then(|s| s.to_str()).unwrap_or("tmp");
+    let existing = file_mode(&real);
+    let bits = match mode {
+        Mode::Force(m) => Some(m),
+        Mode::Preserve => existing,
+        Mode::PreserveOr(m) => existing.or(Some(m)),
+    };
+    let (mut f, tmp) = temp_beside(dir, &format!(".{stem}_"))?;
+    let result = (|| {
+        f.write_all(data)?;
+        f.sync_all()?;
+        drop(f);
+        if let Some(bits) = bits {
+            set_mode(&tmp, bits)?;
+        }
+        fs::rename(&tmp, &real)
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    result
+}
+
+/// An exclusive advisory lock (`flock` on Unix, `LockFileEx` on Windows); released on drop.
+#[derive(Debug)]
+pub struct FileLock {
+    _file: File,
+}
+
+/// Take an exclusive lock on `lock_path` (created if missing), polling every 50 ms until
+/// `timeout` (at least 1 s, like upstream). Times out with `TimedOut` and `timeout_message`.
+pub fn lock_exclusive(
+    lock_path: &Path,
+    timeout: Duration,
+    timeout_message: &str,
+) -> io::Result<FileLock> {
+    let file = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .read(true)
+        .open(lock_path)?;
+    let deadline = Instant::now() + timeout.max(Duration::from_secs(1));
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(FileLock { _file: file }),
+            Err(fs::TryLockError::WouldBlock) => {
+                if Instant::now() >= deadline {
+                    return Err(io::Error::new(
+                        io::ErrorKind::TimedOut,
+                        timeout_message.to_owned(),
+                    ));
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Err(fs::TryLockError::Error(e)) => return Err(e),
+        }
+    }
+}
+
+/// Package manager owning the install (`hermes_constants.get_managed_system`): env
+/// `HERMES_MANAGED`, else `<home>/.managed`. `true/1/yes`/empty → `nixos`; `brew`, `homebrew`
+/// and `false/0/no/off` → not managed.
+pub fn managed_system(home: &Path) -> Option<String> {
+    let mut marker = std::env::var("HERMES_MANAGED")
+        .ok()
+        .map(|v| v.trim().to_lowercase())
+        .filter(|v| !v.is_empty());
+    if marker.is_none() {
+        let path = home.join(".managed");
+        if path.exists() {
+            marker = Some(
+                fs::read(&path)
+                    .map(|b| String::from_utf8_lossy(&b).trim().to_lowercase())
+                    .unwrap_or_default(),
+            );
+        }
+    }
+    let marker = marker?;
+    match marker.as_str() {
+        "brew" | "homebrew" | "false" | "0" | "no" | "off" => None,
+        "" | "true" | "1" | "yes" => Some("nixos".into()),
+        _ => Some(marker),
+    }
+}
+
+/// `Cannot <action>: this Hermes installation is managed by <system>. ...` (`format_managed_message`).
+pub fn managed_message(home: &Path, action: &str) -> String {
+    let system = managed_system(home).unwrap_or_else(|| "a package manager".into());
+    format!(
+        "Cannot {action}: this Hermes installation is managed by {system}.\nUse your package manager to upgrade or reinstall Hermes."
+    )
+}
+
+fn env_set(name: &str) -> bool {
+    std::env::var_os(name).is_some_and(|v| !v.is_empty())
+}
+
+/// Container detection (`hermes_platform.host.runtime._detect_container`).
+pub fn in_container() -> bool {
+    if env_set("KUBERNETES_SERVICE_HOST")
+        || Path::new("/.dockerenv").exists()
+        || Path::new("/run/.containerenv").exists()
+    {
+        return true;
+    }
+    let read = |p: &str| fs::read_to_string(p).unwrap_or_default();
+    let cgroup = read("/proc/1/cgroup");
+    if [
+        "docker",
+        "podman",
+        "/lxc/",
+        "kubepods",
+        "containerd",
+        "crio",
+    ]
+    .iter()
+    .any(|m| cgroup.contains(m))
+    {
+        return true;
+    }
+    read("/proc/self/mountinfo")
+        .lines()
+        .filter(|l| l.split_whitespace().nth(4) == Some("/"))
+        .any(|l| {
+            ["kubepods", "containerd", "crio"]
+                .iter()
+                .any(|m| l.contains(m))
+        })
+}
+
+/// `HERMES_CONTAINER` / `HERMES_SKIP_CHMOD` or a detected container (`_container_or_chmod_skipped`).
+pub fn container_or_chmod_skipped() -> bool {
+    env_set("HERMES_CONTAINER") || env_set("HERMES_SKIP_CHMOD") || in_container()
+}
+
+fn env_id(name: &str) -> Option<u32> {
+    std::env::var(name).ok()?.trim().parse().ok()
+}
+
+fn chown_to_hermes_uid(path: &Path) {
+    #[cfg(unix)]
+    {
+        let (uid, gid) = (env_id("HERMES_UID"), env_id("HERMES_GID"));
+        if uid.is_some() || gid.is_some() {
+            let _ = std::os::unix::fs::chown(path, uid, gid);
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+}
+
+/// Owner-only `0700` directory policy (`apply_secure_dir_policy`): skipped when managed; in a
+/// container only an explicit `HERMES_HOME_MODE` applies; `HERMES_UID/GID` chown.
+pub fn secure_dir(path: &Path, home: &Path) {
+    if managed_system(home).is_some() {
+        return;
+    }
+    let explicit = std::env::var("HERMES_HOME_MODE").unwrap_or_default();
+    let explicit = explicit.trim();
+    let no_owner = env_id("HERMES_UID").is_none() && env_id("HERMES_GID").is_none();
+    if explicit.is_empty() && no_owner && file_mode(path) == Some(0o700) {
+        return;
+    }
+    if container_or_chmod_skipped() && explicit.is_empty() {
+        chown_to_hermes_uid(path);
+        return;
+    }
+    let mode =
+        u32::from_str_radix(if explicit.is_empty() { "700" } else { explicit }, 8).unwrap_or(0o700);
+    let _ = set_mode(path, mode);
+    chown_to_hermes_uid(path);
+}
+
+/// chmod a file `0600` unless managed or in a container (`hermes_cli.config._secure_file`).
+pub fn secure_file(path: &Path, home: &Path) {
+    if managed_system(home).is_some() || container_or_chmod_skipped() {
+        return;
+    }
+    if path.exists() {
+        let _ = set_mode(path, 0o600);
+    }
+}
+
+/// Strip the world bits of a just-written config file (`config_backend.drop_other_access`).
+pub fn drop_other_access(path: &Path, home: &Path) {
+    if managed_system(home).is_some() || container_or_chmod_skipped() {
+        return;
+    }
+    if let Some(mode) = file_mode(path)
+        && mode & 0o007 != 0
+    {
+        let _ = set_mode(path, mode & !0o007);
+    }
+}
+
+/// Read a text file as `utf-8-sig` (a leading BOM is dropped).
+pub fn read_utf8_sig(path: &Path) -> io::Result<String> {
+    let bytes = fs::read(path)?;
+    let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes);
+    String::from_utf8(bytes.to_vec()).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn atomic_write_replaces_symlink_target_and_keeps_link() {
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir.path().join("real.yaml");
+        fs::write(&real, "old").unwrap();
+        #[cfg(unix)]
+        {
+            let link = dir.path().join("link.yaml");
+            std::os::unix::fs::symlink(&real, &link).unwrap();
+            atomic_write(&link, b"new", Mode::Preserve).unwrap();
+            assert!(
+                fs::symlink_metadata(&link)
+                    .unwrap()
+                    .file_type()
+                    .is_symlink()
+            );
+            assert_eq!(fs::read_to_string(&real).unwrap(), "new");
+        }
+        // no temp leftovers
+        let names: Vec<_> = fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert!(names.iter().all(|n| !n.to_string_lossy().ends_with(".tmp")));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn atomic_write_mode_policy() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("f");
+        atomic_write(&p, b"x", Mode::PreserveOr(0o600)).unwrap();
+        assert_eq!(file_mode(&p), Some(0o600));
+        set_mode(&p, 0o640).unwrap();
+        atomic_write(&p, b"y", Mode::Preserve).unwrap();
+        assert_eq!(file_mode(&p), Some(0o640));
+        atomic_write(&p, b"z", Mode::Force(0o600)).unwrap();
+        assert_eq!(file_mode(&p), Some(0o600));
+    }
+
+    #[test]
+    fn lock_times_out_while_held() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join(".env.lock");
+        let _held = lock_exclusive(&p, Duration::from_secs(1), "busy").unwrap();
+        // flock locks are per open file description: a second open in this process contends too.
+        let err = lock_exclusive(&p, Duration::from_millis(10), "Timed out waiting").unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::TimedOut);
+        assert_eq!(err.to_string(), "Timed out waiting");
+    }
+}

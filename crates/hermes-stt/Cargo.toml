@@ -6,3 +6,21 @@ license.workspace = true
 publish = false
 
 [dependencies]
+hermes-core.workspace = true
+tokio.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+libloading.workspace = true
+futures.workspace = true
+thiserror.workspace = true
+tempfile.workspace = true
+regex.workspace = true
+tracing.workspace = true
+flate2 = "1.1"
+tar = "0.4"
+
+[dev-dependencies]
+axum.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }

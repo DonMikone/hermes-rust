@@ -22,3 +22,4 @@ mkdir -p crates/hermes-tools/tests/fixtures crates/hermes-memory/tests/fixtures 
 # Slow (runs upstream approval tests to collect their commands). The Go corpus is committed as input.
 "$PY" $D/dump_approval.py crates/hermes-tools/tests/fixtures/approval_parity.json \
   --go-corpus $D/go_approval_corpus.json
+"$PY" $D/dump_tool_schemas.py crates/hermes-tools/src/schemas.json

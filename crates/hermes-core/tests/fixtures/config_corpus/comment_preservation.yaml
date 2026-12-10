@@ -1,0 +1,17 @@
+# TOP COMMENT — rationale for this whole file must survive
+_config_version: 12
+model:
+  provider: test   # pinned for eval reproducibility
+  default: some-model
+
+plugins:
+  # rationale for the enabled list
+  enabled:
+    - alpha  # kept for the demo account
+approvals:
+  mode: "off"   # quoted on purpose: PyYAML reads bare off as False
+hooks:
+  pre_tool_call:
+    # why this hook exists
+    - command: /bin/echo
+      timeout: 10

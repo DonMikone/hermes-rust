@@ -13,4 +13,5 @@ Setup: `uv venv -p 3.14 /tmp/hermes-py && (cd /tmp/hermes-upstream && UV_PROJECT
 - `dump_hooks.py <out.json>`: shell-hook result evaluation, config parsing, payloads → `hermes-agent/tests/fixtures/hooks_upstream.json`.
 - `dump_session_rules.py <out.json>`: agent-loop/compressor string constants → `hermes-agent/tests/fixtures/session_rules.json`.
 - `dump_state_db.py <out.db>`: state.db written through upstream `SessionDB` (asserts `schema_version` = 35) → `hermes-state/tests/fixtures/upstream_v35.db`.
+- `dump_tool_schemas.py <out.json>`: in-scope tool schemas + schema-rewrite constants → `hermes-tools/src/schemas.json` (embedded by the registry).
 - `dump_approval.py <out.json> --go-corpus go_approval_corpus.json`: detection verdicts for the Go corpus + commands collected from upstream approval tests (slow) → `hermes-tools/tests/fixtures/approval_parity.json`.
