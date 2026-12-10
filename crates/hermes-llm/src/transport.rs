@@ -2,7 +2,7 @@
 
 use crate::Message;
 use futures::stream::BoxStream;
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 /// Upstream `api_mode`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,10 +26,53 @@ pub struct ChatRequest {
     pub tools: Vec<Value>,
     pub max_tokens: Option<u64>,
     pub temperature: Option<f64>,
+    /// Legacy effort string; used only when `reasoning` is `None` (parsed like `agent.reasoning_effort`).
     pub reasoning_effort: Option<String>,
     /// Merged verbatim into the body (`extra_body`).
     pub extra_body: serde_json::Map<String, Value>,
+    /// Client headers applied last (user `model.default_headers`, `providers.<x>.extra_headers`).
     pub headers: Vec<(String, String)>,
+    /// Canonical provider id (`""` for a base-URL-only route).
+    pub provider: String,
+    /// Upstream `reasoning_config` (`{"enabled": bool, "effort": str}`); `None` = unset (profile default).
+    pub reasoning: Option<Value>,
+    pub session_id: Option<String>,
+    /// Rotation-stable cache scope (compression-lineage root); preferred over `session_id`.
+    pub cache_scope_id: Option<String>,
+    /// Request timeout in seconds (`HERMES_API_TIMEOUT`, default 1800).
+    pub timeout: Option<f64>,
+    /// `request_overrides`: top-level keys; `extra_body` merges into the body.
+    pub request_overrides: Map<String, Value>,
+    /// `provider_routing` → OpenRouter `provider` preferences.
+    pub provider_preferences: Option<Value>,
+    pub openrouter_min_coding_score: Option<f64>,
+    pub ollama_num_ctx: Option<u64>,
+    /// Model context window (Anthropic `max_tokens` clamp).
+    pub context_length: Option<u64>,
+    /// Effective prompt-cache tier (`5m`/`1h`); `None` disables prompt caching.
+    pub cache_ttl: Option<String>,
+    /// The tier came from `cache_ttl: auto`.
+    pub cache_ttl_auto: bool,
+    /// `prompt_caching.route_ttl_ceilings`.
+    pub cache_ttl_ceilings: Option<Value>,
+    /// Configured route's `capabilities.prompt_caching` for this model.
+    pub prompt_caching: Option<bool>,
+    /// Cache-stable system prompt prefix (two system breakpoints when it matches).
+    pub static_system_prefix: Option<String>,
+    /// Session system prompt before the per-call ephemeral tail.
+    pub session_system_prompt: Option<String>,
+    /// User-declared `providers.<x>.models.<m>.reasoning_efforts` for this route.
+    pub declared_efforts: Vec<String>,
+    /// `model.reasoning_echo`: pad replayed tool-call turns with `reasoning_content`.
+    pub reasoning_echo: bool,
+    /// Anthropic fast mode (`/fast`).
+    pub fast_mode: bool,
+    /// `agent.text_verbosity` (Responses `text.verbosity`).
+    pub text_verbosity: Option<String>,
+    /// OpenAI-style tool choice (`auto` | `required` | `none` | a tool name).
+    pub tool_choice: Option<String>,
+    /// `providers.<x>.session_affinity_header`.
+    pub session_affinity_header: Option<String>,
 }
 
 /// Normalized stream events, transport-independent.
@@ -54,14 +97,26 @@ pub enum StreamEvent {
 
 #[derive(Debug, thiserror::Error)]
 pub enum LlmError {
+    /// Non-2xx HTTP answer; `headers` feed `reset_at`/`Retry-After` extraction.
     #[error("http {status}: {body}")]
     Http {
         status: u16,
         body: String,
         retry_after: Option<f64>,
+        headers: Vec<(String, String)>,
     },
+    /// Connection, TLS, timeout or a cut stream (`ErrStreamInterrupted`; retryable).
     #[error("transport: {0}")]
     Transport(String),
+    /// Stream ended without a finish reason and without data (`EmptyStreamError`).
+    #[error("empty stream: {0}")]
+    EmptyStream(String),
+    /// Error frame inside a 2xx stream (`ProviderStreamError`).
+    #[error("provider stream error: {body}")]
+    ProviderStream { status: Option<u16>, body: String },
+    /// Request could not be built (bad route/config).
+    #[error("{0}")]
+    Request(String),
 }
 
 impl Transport {
@@ -74,11 +129,20 @@ impl Transport {
         })
     }
 
-    /// Stream one completion. Implemented per transport in Wave 1.
+    /// Upstream `api_mode` string.
+    pub fn api_mode(&self) -> &'static str {
+        match self {
+            Self::ChatCompletions => "chat_completions",
+            Self::AnthropicMessages => "anthropic_messages",
+            Self::Responses => "codex_responses",
+        }
+    }
+
+    /// Stream one completion over the shared HTTP client.
     pub async fn stream(
         &self,
-        _req: &ChatRequest,
+        req: &ChatRequest,
     ) -> Result<BoxStream<'static, Result<StreamEvent, LlmError>>, LlmError> {
-        Err(LlmError::Transport(format!("{self:?} not implemented yet")))
+        crate::client::stream(*self, req).await
     }
 }

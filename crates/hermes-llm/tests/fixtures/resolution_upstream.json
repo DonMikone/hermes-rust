@@ -1,0 +1,1252 @@
+[
+ {
+  "name": "config provider alias claude",
+  "config": "model: {default: claude-opus-5-5, provider: claude}\n",
+  "env": {
+   "ANTHROPIC_API_KEY": "ak-1234"
+  },
+  "kind": "resolve",
+  "args": {},
+  "expect": {
+   "provider": "anthropic",
+   "api_mode": "anthropic_messages",
+   "base_url": "https://api.anthropic.com",
+   "requested_provider": "claude",
+   "api_key": "ak-1234"
+  }
+ },
+ {
+  "name": "auto prefers openrouter key",
+  "config": "model: anthropic/claude-opus-5-5\n",
+  "env": {
+   "OPENROUTER_API_KEY": "sk-or-v1-abc",
+   "ANTHROPIC_API_KEY": "ak-1234"
+  },
+  "kind": "resolve",
+  "args": {},
+  "expect": {
+   "provider": "openrouter",
+   "api_mode": "chat_completions",
+   "base_url": "https://openrouter.ai/api/v1",
+   "requested_provider": "auto",
+   "api_key": "sk-or-v1-abc"
+  }
+ },
+ {
+  "name": "sk-or key in OPENAI_API_KEY means openrouter",
+  "config": "model: m\n",
+  "env": {
+   "OPENAI_API_KEY": "sk-or-123"
+  },
+  "kind": "resolve",
+  "args": {},
+  "expect": {
+   "provider": "openrouter",
+   "api_mode": "chat_completions",
+   "base_url": "https://openrouter.ai/api/v1",
+   "requested_provider": "auto",
+   "api_key": "sk-or-123"
+  }
+ },
+ {
+  "name": "auto falls through to first key in registry order",
+  "config": "model: deepseek-chat\n",
+  "env": {
+   "DEEPSEEK_API_KEY": "dk-1234"
+  },
+  "kind": "resolve",
+  "args": {},
+  "expect": {
+   "provider": "deepseek",
+   "api_mode": "chat_completions",
+   "base_url": "https://api.deepseek.com/v1",
+   "requested_provider": "auto",
+   "api_key": "dk-1234"
+  }
+ },
+ {
+  "name": "auto registry order zai before deepseek",
+  "config": "model: x\n",
+  "env": {
+   "DEEPSEEK_API_KEY": "dk-1234",
+   "GLM_API_KEY": "glm-1234"
+  },
+  "kind": "resolve",
+  "args": {},
+  "expect": {
+   "provider": "zai",
+   "api_mode": "chat_completions",
+   "base_url": "https://api.z.ai/api/paas/v4",
+   "requested_provider": "auto",
+   "api_key": "glm-1234"
+  }
+ },
+ {
+  "name": "named providers entry with key_env",
+  "config": "model: {default: llama3, provider: home}\nproviders:\n  home:\n    base_url: http://localhost:11434/v1\n    key_env: HOME_KEY\n",
+  "env": {
+   "HOME_KEY": "hk-1234"
+  },
+  "kind": "resolve",
+  "args": {},
+  "expect": {
+   "provider": "custom",
+   "api_mode": "chat_completions",
+   "base_url": "http://localhost:11434/v1",
+   "requested_provider": "home",
+   "api_key": "hk-1234"
+  }
+ },
+ {
+  "name": "named entry default model and transport",
+  "config": "model: {provider: proxy}\nproviders:\n  proxy:\n    base_url: https://p.example\n    api_key: k-1234\n    transport: anthropic\n    default_model: c\n",
+  "env": {},
+  "kind": "resolve",
+  "args": {},
+  "expect": {
+   "provider": "custom",
+   "api_mode": "anthropic_messages",
+   "base_url": "https://p.example",
+   "requested_provider": "proxy",
+   "model": "c",
+   "api_key": "k-1234"
+  }
+ },
+ {
+  "name": "named entry extras",
+  "config": "model: {default: m1, provider: gw}\nproviders:\n  gw:\n    base_url: https://gw.example/v1\n    api_key: gk-1234\n    extra_headers: {X-Org: acme}\n    extra_body: {user: me}\n    capabilities: {prompt_caching: true}\n    models: {m1: {prompt_caching: false}}\n",
+  "env": {},
+  "kind": "resolve",
+  "args": {},
+  "expect": {
+   "provider": "custom",
+   "api_mode": "chat_completions",
+   "base_url": "https://gw.example/v1",
+   "requested_provider": "gw",
+   "api_key": "gk-1234",
+   "extra_headers": {
+    "X-Org": "acme"
+   },
+   "extra_body": {
+    "user": "me"
+   },
+   "capabilities": {
+    "prompt_caching": true
+   }
+  }
+ },
+ {
+  "name": "named entry custom prefix spelling",
+  "config": "model: {default: m, provider: 'custom:gw'}\nproviders:\n  gw:\n    base_url: https://gw.example/v1\n    api_key: gk-1234\n",
+  "env": {},
+  "kind": "resolve",
+  "args": {},
+  "expect": {
+   "provider": "custom",
+   "api_mode": "chat_completions",
+   "base_url": "https://gw.example/v1",
+   "requested_provider": "custom:gw",
+   "api_key": "gk-1234"
+  }
+ },
+ {
+  "name": "legacy custom_providers list",
+  "config": "model: {default: m, provider: 'My Box'}\ncustom_providers:\n  - {name: My Box, base_url: 'http://10.0.0.5:8000/v1', api_key: bk-1234, model: q}\n",
+  "env": {},
+  "kind": "resolve",
+  "args": {},
+  "expect": {
+   "provider": "custom",
+   "api_mode": "chat_completions",
+   "base_url": "http://10.0.0.5:8000/v1",
+   "requested_provider": "my box",
+   "model": "q",
+   "api_key": "bk-1234"
+  }
+ },
+ {
+  "name": "named entry key_cmd",
+  "config": "model: {default: m, provider: cmdp}\nproviders:\n  cmdp:\n    base_url: https://c.example/v1\n    key_cmd: echo tok-from-cmd\n",
+  "env": {},
+  "kind": "resolve",
+  "args": {},
+  "expect": {
+   "provider": "custom",
+   "api_mode": "chat_completions",
+   "base_url": "https://c.example/v1",
+   "requested_provider": "cmdp",
+   "api_key": "tok-from-cmd"
+  }
+ },
+ {
+  "name": "custom alias with model.base_url and no key",
+  "config": "model: {default: qwen, provider: ollama, base_url: 'http://127.0.0.1:11434/v1'}\n",
+  "env": {},
+  "kind": "resolve",
+  "args": {},
+  "expect": {
+   "provider": "custom",
+   "api_mode": "chat_completions",
+   "base_url": "http://127.0.0.1:11434/v1",
+   "requested_provider": "ollama",
+   "api_key": "no-key-required"
+  }
+ },
+ {
+  "name": "ollama alias without endpoint",
+  "config": "model: {default: qwen, provider: ollama}\n",
+  "env": {
+   "OPENROUTER_API_KEY": "sk-or-v1-abc"
+  },
+  "kind": "resolve",
+  "args": {},
+  "expect": {
+   "error": {
+    "auth": true,
+    "code": "missing_base_url",
+    "message": "provider 'ollama' has no endpoint configured, so the request is not sent anywhere (it would otherwise fall back to OpenRouter). Set providers.ollama.base_url or model.base_url in config.yaml."
+   }
+  }
+ },
+ {
+  "name": "auto with local model.base_url bypasses env keys",
+  "config": "model: {default: qwen, base_url: 'http://localhost:8080/v1'}\n",
+  "env": {
+   "ANTHROPIC_API_KEY": "ak-1234"
+  },
+  "kind": "resolve",
+  "args": {},
+  "expect": {
+   "provider": "custom",
+   "api_mode": "chat_completions",
+   "base_url": "http://localhost:8080/v1",
+   "requested_provider": "auto",
+   "api_key": "no-key-required"
+  }
+ },
+ {
+  "name": "explicit base url with auto",
+  "config": "model: m\n",
+  "env": {},
+  "kind": "resolve",
+  "args": {
+   "explicit_base_url": "http://x/v1"
+  },
+  "expect": {
+   "provider": "openrouter",
+   "api_mode": "chat_completions",
+   "base_url": "http://x/v1",
+   "requested_provider": "auto",
+   "api_key": ""
+  }
+ },
+ {
+  "name": "cli overrides win",
+  "config": "model: {default: a, provider: deepseek}\n",
+  "env": {
+   "DEEPSEEK_API_KEY": "dk-1234",
+   "ANTHROPIC_API_KEY": "ak-1234"
+  },
+  "kind": "resolve",
+  "args": {
+   "requested": "anthropic",
+   "explicit_api_key": "flag-1234",
+   "target_model": "b"
+  },
+  "expect": {
+   "provider": "anthropic",
+   "api_mode": "anthropic_messages",
+   "base_url": "https://api.anthropic.com",
+   "requested_provider": "anthropic",
+   "api_key": "flag-1234"
+  }
+ },
+ {
+  "name": "lmstudio base url env",
+  "config": "model: {default: m, provider: lmstudio}\n",
+  "env": {
+   "LM_BASE_URL": "http://box:1234/api/v1"
+  },
+  "kind": "resolve",
+  "args": {},
+  "expect": {
+   "provider": "lmstudio",
+   "api_mode": "chat_completions",
+   "base_url": "http://box:1234/v1",
+   "requested_provider": "lmstudio",
+   "api_key": "dummy-lm-api-key"
+  }
+ },
+ {
+  "name": "nothing configured",
+  "config": "model: m\n",
+  "env": {},
+  "kind": "resolve",
+  "args": {},
+  "expect": {
+   "error": {
+    "auth": true,
+    "code": "no_provider_configured",
+    "message": "Hermes is not connected to any AI provider yet. Run `hermes model` to pick one, type `/login` in chat, or add a key with `hermes auth add <provider>`. (Advanced: put an API key such as OPENROUTER_API_KEY in ~/.hermes/.env.)"
+   }
+  }
+ },
+ {
+  "name": "unknown provider",
+  "config": "model: {default: m, provider: nope}\n",
+  "env": {},
+  "kind": "resolve",
+  "args": {},
+  "expect": {
+   "error": {
+    "auth": true,
+    "code": "invalid_provider",
+    "message": "Unknown provider 'nope'. Check 'hermes model' for available providers, or run 'hermes doctor' to diagnose config issues."
+   }
+  }
+ },
+ {
+  "name": "missing key anthropic",
+  "config": "model: {default: m, provider: anthropic}\n",
+  "env": {},
+  "kind": "resolve",
+  "args": {},
+  "expect": {
+   "error": {
+    "auth": true,
+    "code": null,
+    "message": "No Anthropic credentials found. Run 'hermes auth add anthropic' to sign in, or set ANTHROPIC_TOKEN / ANTHROPIC_API_KEY."
+   }
+  }
+ },
+ {
+  "name": "missing key deepseek",
+  "config": "model: {default: m, provider: deepseek}\n",
+  "env": {
+   "DEEPSEEK_API_KEY": "your_api_key_here"
+  },
+  "kind": "resolve",
+  "args": {},
+  "expect": {
+   "error": {
+    "auth": true,
+    "code": "missing_api_key",
+    "message": "No usable credentials found for provider 'deepseek'. Set DEEPSEEK_API_KEY."
+   }
+  }
+ },
+ {
+  "name": "custom without base url",
+  "config": "model: {default: m, provider: custom}\n",
+  "env": {},
+  "kind": "resolve",
+  "args": {},
+  "expect": {
+   "error": {
+    "auth": true,
+    "code": "missing_api_key",
+    "message": "provider 'custom' resolved without credentials (no endpoint or API key configured). If this is a named custom provider, use its real name (see providers: in config.yaml)."
+   }
+  }
+ },
+ {
+  "name": "disabled provider",
+  "config": "model: {default: m, provider: deepseek}\nproviders:\n  deepseek: {enabled: false}\n",
+  "env": {
+   "DEEPSEEK_API_KEY": "dk-1234"
+  },
+  "kind": "resolve",
+  "args": {},
+  "expect": {
+   "error": {
+    "auth": false,
+    "code": null,
+    "message": "provider 'deepseek' is disabled in config (providers.deepseek.enabled: false)"
+   }
+  }
+ },
+ {
+  "name": "provider tuning block keeps builtin",
+  "config": "model: {default: m, provider: deepseek}\nproviders:\n  deepseek: {request_timeout_seconds: 9}\n",
+  "env": {
+   "DEEPSEEK_API_KEY": "dk-1234"
+  },
+  "kind": "resolve",
+  "args": {},
+  "expect": {
+   "provider": "deepseek",
+   "api_mode": "chat_completions",
+   "base_url": "https://api.deepseek.com/v1",
+   "requested_provider": "deepseek",
+   "api_key": "dk-1234"
+  }
+ },
+ {
+  "name": "providers entry named like builtin with base_url",
+  "config": "model: {default: m, provider: deepseek}\nproviders:\n  deepseek: {base_url: 'https://relay.example/v1', api_key: rk-1234}\n",
+  "env": {
+   "DEEPSEEK_API_KEY": "dk-1234"
+  },
+  "kind": "resolve",
+  "args": {},
+  "expect": {
+   "provider": "custom",
+   "api_mode": "chat_completions",
+   "base_url": "https://relay.example/v1",
+   "requested_provider": "deepseek",
+   "api_key": "rk-1234"
+  }
+ },
+ {
+  "name": "openai direct alias",
+  "config": "model: {default: gpt-5, provider: openai}\n",
+  "env": {
+   "OPENAI_API_KEY": "sk-proj-abcdef"
+  },
+  "kind": "resolve",
+  "args": {},
+  "expect": {
+   "provider": "custom",
+   "api_mode": "codex_responses",
+   "base_url": "https://api.openai.com/v1",
+   "requested_provider": "custom",
+   "api_key": "sk-proj-abcdef"
+  }
+ },
+ {
+  "name": "auto with real openai key",
+  "config": "model: gpt-5\n",
+  "env": {
+   "OPENAI_API_KEY": "sk-proj-abcdef"
+  },
+  "kind": "resolve",
+  "args": {},
+  "expect": {
+   "provider": "openai-api",
+   "api_mode": "codex_responses",
+   "base_url": "https://api.openai.com/v1",
+   "requested_provider": "auto",
+   "api_key": "sk-proj-abcdef"
+  }
+ },
+ {
+  "name": "kimi coding key routes to kimi code",
+  "config": "model: {default: k3, provider: kimi}\n",
+  "env": {
+   "KIMI_API_KEY": "sk-kimi-abcdef"
+  },
+  "kind": "resolve",
+  "args": {},
+  "expect": {
+   "provider": "kimi-coding",
+   "api_mode": "anthropic_messages",
+   "base_url": "https://api.kimi.com/coding",
+   "requested_provider": "kimi",
+   "api_key": "sk-kimi-abcdef"
+  }
+ },
+ {
+  "name": "kimi moonshot key",
+  "config": "model: {default: kimi-k2, provider: kimi-coding}\n",
+  "env": {
+   "KIMI_API_KEY": "sk-abcdef1234"
+  },
+  "kind": "resolve",
+  "args": {},
+  "expect": {
+   "provider": "kimi-coding",
+   "api_mode": "chat_completions",
+   "base_url": "https://api.moonshot.ai/v1",
+   "requested_provider": "kimi-coding",
+   "api_key": "sk-abcdef1234"
+  }
+ },
+ {
+  "name": "opencode go claude model",
+  "config": "model: {default: claude-sonnet-5, provider: opencode-go}\n",
+  "env": {
+   "OPENCODE_GO_API_KEY": "oc-1234"
+  },
+  "kind": "resolve",
+  "args": {},
+  "expect": {
+   "provider": "opencode-go",
+   "api_mode": "anthropic_messages",
+   "base_url": "https://opencode.ai/zen/go",
+   "requested_provider": "opencode-go",
+   "api_key": "oc-1234"
+  }
+ },
+ {
+  "name": "opencode zen glm model",
+  "config": "model: {default: glm-5, provider: opencode-zen}\n",
+  "env": {
+   "OPENCODE_ZEN_API_KEY": "oc-1234"
+  },
+  "kind": "resolve",
+  "args": {},
+  "expect": {
+   "provider": "opencode-zen",
+   "api_mode": "chat_completions",
+   "base_url": "https://opencode.ai/zen/v1",
+   "requested_provider": "opencode-zen",
+   "api_key": "oc-1234"
+  }
+ },
+ {
+  "name": "minimax openai-compatible override",
+  "config": "model: {default: MiniMax-M3, provider: minimax, base_url: 'https://api.minimax.io/v1'}\n",
+  "env": {
+   "MINIMAX_API_KEY": "mm-1234"
+  },
+  "kind": "resolve",
+  "args": {},
+  "expect": {
+   "provider": "minimax",
+   "api_mode": "chat_completions",
+   "base_url": "https://api.minimax.io/v1",
+   "requested_provider": "minimax",
+   "api_key": "mm-1234"
+  }
+ },
+ {
+  "name": "minimax default",
+  "config": "model: {default: MiniMax-M3, provider: minimax}\n",
+  "env": {
+   "MINIMAX_API_KEY": "mm-1234"
+  },
+  "kind": "resolve",
+  "args": {},
+  "expect": {
+   "provider": "minimax",
+   "api_mode": "anthropic_messages",
+   "base_url": "https://api.minimax.io/anthropic",
+   "requested_provider": "minimax",
+   "api_key": "mm-1234"
+  }
+ },
+ {
+  "name": "zai config base url",
+  "config": "model: {default: glm-5, provider: zai, base_url: 'https://open.bigmodel.cn/api/paas/v4/'}\n",
+  "env": {
+   "GLM_API_KEY": "glm-1234"
+  },
+  "kind": "resolve",
+  "args": {},
+  "expect": {
+   "provider": "zai",
+   "api_mode": "chat_completions",
+   "base_url": "https://open.bigmodel.cn/api/paas/v4",
+   "requested_provider": "zai",
+   "api_key": "glm-1234"
+  }
+ },
+ {
+  "name": "xai responses",
+  "config": "model: {default: grok-4, provider: xai}\n",
+  "env": {
+   "XAI_API_KEY": "xai-1234"
+  },
+  "kind": "resolve",
+  "args": {},
+  "expect": {
+   "provider": "xai",
+   "api_mode": "codex_responses",
+   "base_url": "https://api.x.ai/v1",
+   "requested_provider": "xai",
+   "api_key": "xai-1234"
+  }
+ },
+ {
+  "name": "model api_mode on custom",
+  "config": "model: {default: c, provider: custom, base_url: 'http://127.0.0.1:4000', api_mode: anthropic}\n",
+  "env": {},
+  "kind": "resolve",
+  "args": {},
+  "expect": {
+   "provider": "custom",
+   "api_mode": "anthropic_messages",
+   "base_url": "http://127.0.0.1:4000",
+   "requested_provider": "custom",
+   "api_key": "no-key-required"
+  }
+ },
+ {
+  "name": "custom base url env",
+  "config": "model: {default: c, provider: custom}\n",
+  "env": {
+   "CUSTOM_BASE_URL": "http://127.0.0.1:9000/v1"
+  },
+  "kind": "resolve",
+  "args": {},
+  "expect": {
+   "provider": "custom",
+   "api_mode": "chat_completions",
+   "base_url": "http://127.0.0.1:9000/v1",
+   "requested_provider": "custom",
+   "api_key": "no-key-required"
+  }
+ },
+ {
+  "name": "custom model api_key literal",
+  "config": "model: {default: c, provider: custom, base_url: 'http://127.0.0.1:4000/v1', api_key: lk-1234}\n",
+  "env": {},
+  "kind": "resolve",
+  "args": {},
+  "expect": {
+   "provider": "custom",
+   "api_mode": "chat_completions",
+   "base_url": "http://127.0.0.1:4000/v1",
+   "requested_provider": "custom",
+   "api_key": "lk-1234"
+  }
+ },
+ {
+  "name": "custom model key_env",
+  "config": "model: {default: c, provider: custom, base_url: 'http://127.0.0.1:4000/v1', key_env: MY_KEY}\n",
+  "env": {
+   "MY_KEY": "mk-1234"
+  },
+  "kind": "resolve",
+  "args": {},
+  "expect": {
+   "provider": "custom",
+   "api_mode": "chat_completions",
+   "base_url": "http://127.0.0.1:4000/v1",
+   "requested_provider": "custom",
+   "api_key": "mk-1234"
+  }
+ },
+ {
+  "name": "openrouter mirror",
+  "config": "model: {default: m, provider: openrouter, base_url: 'https://or-mirror.example/api/v1'}\n",
+  "env": {
+   "OPENROUTER_API_KEY": "sk-or-v1-abc"
+  },
+  "kind": "resolve",
+  "args": {},
+  "expect": {
+   "provider": "openrouter",
+   "api_mode": "chat_completions",
+   "base_url": "https://or-mirror.example/api/v1",
+   "requested_provider": "openrouter",
+   "api_key": "sk-or-v1-abc"
+  }
+ },
+ {
+  "name": "openrouter explicit provider no key",
+  "config": "model: {default: m, provider: openrouter}\n",
+  "env": {},
+  "kind": "resolve",
+  "args": {},
+  "expect": {
+   "provider": "openrouter",
+   "api_mode": "chat_completions",
+   "base_url": "https://openrouter.ai/api/v1",
+   "requested_provider": "openrouter",
+   "api_key": ""
+  }
+ },
+ {
+  "name": "env inference provider",
+  "config": "model: m\n",
+  "env": {
+   "HERMES_INFERENCE_PROVIDER": "deepseek",
+   "DEEPSEEK_API_KEY": "dk-1234"
+  },
+  "kind": "resolve",
+  "args": {},
+  "expect": {
+   "provider": "deepseek",
+   "api_mode": "chat_completions",
+   "base_url": "https://api.deepseek.com/v1",
+   "requested_provider": "deepseek",
+   "api_key": "dk-1234"
+  }
+ },
+ {
+  "name": "anthropic stale foreign base url",
+  "config": "model: {default: c, provider: anthropic, base_url: 'https://openrouter.ai/api/v1'}\n",
+  "env": {
+   "ANTHROPIC_API_KEY": "ak-1234"
+  },
+  "kind": "resolve",
+  "args": {},
+  "expect": {
+   "provider": "anthropic",
+   "api_mode": "anthropic_messages",
+   "base_url": "https://api.anthropic.com",
+   "requested_provider": "anthropic",
+   "api_key": "ak-1234"
+  }
+ },
+ {
+  "name": "anthropic proxy base url",
+  "config": "model: {default: c, provider: anthropic, base_url: 'https://gw.example/anthropic'}\n",
+  "env": {
+   "ANTHROPIC_API_KEY": "ak-1234"
+  },
+  "kind": "resolve",
+  "args": {},
+  "expect": {
+   "provider": "anthropic",
+   "api_mode": "anthropic_messages",
+   "base_url": "https://gw.example/anthropic",
+   "requested_provider": "anthropic",
+   "api_key": "ak-1234"
+  }
+ },
+ {
+  "name": "alibaba coding plan shared key",
+  "config": "model: {default: qwen3-coder, provider: alibaba-coding-plan}\n",
+  "env": {
+   "DASHSCOPE_API_KEY": "ds-1234"
+  },
+  "kind": "resolve",
+  "args": {},
+  "expect": {
+   "provider": "alibaba-coding-plan",
+   "api_mode": "chat_completions",
+   "base_url": "https://coding-intl.dashscope.aliyuncs.com/v1",
+   "requested_provider": "alibaba-coding-plan",
+   "api_key": "ds-1234"
+  }
+ },
+ {
+  "name": "model.key_env for registry provider",
+  "config": "model: {default: m, provider: deepseek, key_env: MY_DS}\n",
+  "env": {
+   "MY_DS": "mine-1234",
+   "DEEPSEEK_API_KEY": "dk-1234"
+  },
+  "kind": "resolve",
+  "args": {},
+  "expect": {
+   "provider": "deepseek",
+   "api_mode": "chat_completions",
+   "base_url": "https://api.deepseek.com/v1",
+   "requested_provider": "deepseek",
+   "api_key": "dk-1234"
+  }
+ },
+ {
+  "name": "explicit deepseek base url",
+  "config": "model: {default: m, provider: deepseek}\n",
+  "env": {
+   "DEEPSEEK_API_KEY": "dk-1234"
+  },
+  "kind": "resolve",
+  "args": {
+   "explicit_base_url": "https://ds-proxy.example/v1/"
+  },
+  "expect": {
+   "provider": "deepseek",
+   "api_mode": "chat_completions",
+   "base_url": "https://ds-proxy.example/v1",
+   "requested_provider": "deepseek",
+   "api_key": "dk-1234"
+  }
+ },
+ {
+  "name": "explicit custom base url direct alias",
+  "config": "model: m\n",
+  "env": {
+   "OLLAMA_API_KEY": "ol-1234"
+  },
+  "kind": "resolve",
+  "args": {
+   "requested": "custom",
+   "explicit_base_url": "https://ollama.com/v1"
+  },
+  "expect": {
+   "provider": "custom",
+   "api_mode": "chat_completions",
+   "base_url": "https://ollama.com/v1",
+   "requested_provider": "custom",
+   "api_key": "ol-1234"
+  }
+ },
+ {
+  "name": "nous not logged in",
+  "config": "model: {default: m, provider: nous}\n",
+  "env": {},
+  "kind": "resolve",
+  "args": {},
+  "expect": {
+   "error": {
+    "auth": true,
+    "code": "nous_auth_missing",
+    "message": "Hermes is not logged into Nous Portal."
+   }
+  }
+ },
+ {
+  "name": "codex not logged in",
+  "config": "model: {default: m, provider: openai-codex}\n",
+  "env": {},
+  "kind": "resolve",
+  "args": {},
+  "expect": {
+   "error": {
+    "auth": true,
+    "code": "codex_auth_missing",
+    "message": "No Codex credentials stored. Run `hermes auth add openai-codex --type oauth` to authenticate."
+   }
+  }
+ },
+ {
+  "name": "actual local",
+  "config": "model: {default: m, provider: actual, base_url: 'http://127.0.0.1:7777'}\n",
+  "env": {},
+  "kind": "resolve",
+  "args": {},
+  "expect": {
+   "provider": "actual",
+   "api_mode": "chat_completions",
+   "base_url": "http://127.0.0.1:7777/v1",
+   "requested_provider": "actual",
+   "api_key": "dummy-actual-local-api-key"
+  }
+ },
+ {
+  "name": "with fallback primary missing key",
+  "config": "model: {default: m, provider: deepseek}\nfallback_providers:\n  - {provider: zai, model: glm-5}\n  - {provider: anthropic, model: claude-x}\n",
+  "env": {
+   "ANTHROPIC_API_KEY": "ak-1234"
+  },
+  "kind": "with_fallback",
+  "args": {},
+  "expect": {
+   "provider": "anthropic",
+   "api_mode": "anthropic_messages",
+   "base_url": "https://api.anthropic.com",
+   "requested_provider": "anthropic",
+   "api_key": "ak-1234",
+   "fallback_entry": {
+    "provider": "anthropic",
+    "model": "claude-x"
+   }
+  }
+ },
+ {
+  "name": "with fallback named entry identity",
+  "config": "model: {default: m, provider: deepseek}\nproviders:\n  box: {base_url: 'http://10.1.1.1:8000/v1', api_key: bx-1234}\nfallback_providers:\n  - {provider: box, model: q}\n",
+  "env": {},
+  "kind": "with_fallback",
+  "args": {},
+  "expect": {
+   "provider": "box",
+   "api_mode": "chat_completions",
+   "base_url": "http://10.1.1.1:8000/v1",
+   "requested_provider": "box",
+   "model": "q",
+   "api_key": "bx-1234",
+   "fallback_entry": {
+    "provider": "box",
+    "model": "q"
+   }
+  }
+ },
+ {
+  "name": "with fallback all fail keeps primary error",
+  "config": "model: {default: m, provider: deepseek}\nfallback_providers:\n  - {provider: zai, model: glm-5}\n",
+  "env": {},
+  "kind": "with_fallback",
+  "args": {},
+  "expect": {
+   "error": {
+    "auth": true,
+    "code": "missing_api_key",
+    "message": "No usable credentials found for provider 'deepseek'. Set DEEPSEEK_API_KEY."
+   }
+  }
+ },
+ {
+  "name": "with fallback unknown primary propagates",
+  "config": "model: {default: m, provider: nope}\nfallback_providers:\n  - {provider: anthropic, model: c}\n",
+  "env": {
+   "ANTHROPIC_API_KEY": "ak-1234"
+  },
+  "kind": "with_fallback",
+  "args": {},
+  "expect": {
+   "provider": "anthropic",
+   "api_mode": "anthropic_messages",
+   "base_url": "https://api.anthropic.com",
+   "requested_provider": "anthropic",
+   "api_key": "ak-1234",
+   "fallback_entry": {
+    "provider": "anthropic",
+    "model": "c"
+   }
+  }
+ },
+ {
+  "name": "chain",
+  "config": "fallback_providers:\n  - {provider: anthropic, model: claude-x}\n  - {provider: Claude, model: CLAUDE-X}\n  - {provider: zen, model: m}\n  - {provider: opencode-zen, model: M}\n  - {provider: x}\n  - openrouter\n  - {provider: c, model: l, base_url: 'http://h/v1/'}\n  - {provider: c, model: l, base_url: 'http://H/v1'}\nfallback_model: {provider: anthropic, model: claude-x}\n",
+  "env": {},
+  "kind": "chain",
+  "args": {},
+  "expect": {
+   "chain": [
+    {
+     "provider": "anthropic",
+     "model": "claude-x"
+    },
+    {
+     "provider": "zen",
+     "model": "m"
+    },
+    {
+     "provider": "c",
+     "model": "l",
+     "base_url": "http://h/v1"
+    }
+   ],
+   "dropped": [
+    "fallback_providers[4]: missing 'model'",
+    "fallback_providers[5]: a string, not a {provider, model} mapping"
+   ]
+  }
+ },
+ {
+  "name": "chain single dict",
+  "config": "fallback_providers: {provider: a, model: b}\nfallback_model: [{provider: c, model: d}, '']\n",
+  "env": {},
+  "kind": "chain",
+  "args": {},
+  "expect": {
+   "chain": [
+    {
+     "provider": "a",
+     "model": "b"
+    },
+    {
+     "provider": "c",
+     "model": "d"
+    }
+   ],
+   "dropped": []
+  }
+ },
+ {
+  "name": "aux default compression",
+  "config": "model: {default: m, provider: deepseek}\n",
+  "env": {},
+  "kind": "aux",
+  "args": {
+   "task": "compression"
+  },
+  "expect": {
+   "provider": "auto",
+   "model": null,
+   "base_url": null,
+   "api_key": null,
+   "api_mode": null,
+   "timeout": 300.0,
+   "extra_body": {},
+   "transient_retries": 2
+  }
+ },
+ {
+  "name": "aux compression timeout above floor",
+  "config": "auxiliary: {compression: {timeout: 900}}\n",
+  "env": {},
+  "kind": "aux",
+  "args": {
+   "task": "compression"
+  },
+  "expect": {
+   "provider": "auto",
+   "model": null,
+   "base_url": null,
+   "api_key": null,
+   "api_mode": null,
+   "timeout": 900.0,
+   "extra_body": {},
+   "transient_retries": 2
+  }
+ },
+ {
+  "name": "aux explicit provider and model",
+  "config": "auxiliary: {title_generation: {provider: openrouter, model: 'google/x', timeout: 12}}\n",
+  "env": {},
+  "kind": "aux",
+  "args": {
+   "task": "title_generation"
+  },
+  "expect": {
+   "provider": "openrouter",
+   "model": "google/x",
+   "base_url": null,
+   "api_key": null,
+   "api_mode": null,
+   "timeout": 12.0,
+   "extra_body": {},
+   "transient_retries": 2
+  }
+ },
+ {
+  "name": "aux model auto is unset",
+  "config": "auxiliary: {approval: {provider: auto, model: auto}}\n",
+  "env": {},
+  "kind": "aux",
+  "args": {
+   "task": "approval"
+  },
+  "expect": {
+   "provider": "auto",
+   "model": null,
+   "base_url": null,
+   "api_key": null,
+   "api_mode": null,
+   "timeout": 30.0,
+   "extra_body": {},
+   "transient_retries": 2
+  }
+ },
+ {
+  "name": "aux bare base_url is custom",
+  "config": "auxiliary: {approval: {base_url: 'http://127.0.0.1:9/v1', model: tiny, key_env: AUX_KEY}}\n",
+  "env": {
+   "AUX_KEY": "xk-1234"
+  },
+  "kind": "aux",
+  "args": {
+   "task": "approval"
+  },
+  "expect": {
+   "provider": "custom",
+   "model": "tiny",
+   "base_url": "http://127.0.0.1:9/v1",
+   "api_key": "xk-1234",
+   "api_mode": null,
+   "timeout": 30.0,
+   "extra_body": {},
+   "transient_retries": 2
+  }
+ },
+ {
+  "name": "aux base_url with provider keeps provider",
+  "config": "auxiliary: {approval: {provider: deepseek, base_url: 'https://p.example/v1'}}\n",
+  "env": {},
+  "kind": "aux",
+  "args": {
+   "task": "approval"
+  },
+  "expect": {
+   "provider": "deepseek",
+   "model": null,
+   "base_url": "https://p.example/v1",
+   "api_key": null,
+   "api_mode": null,
+   "timeout": 30.0,
+   "extra_body": {},
+   "transient_retries": 2
+  }
+ },
+ {
+  "name": "aux openai alias",
+  "config": "auxiliary: {session_search: {provider: openai, model: gpt-5-mini}}\n",
+  "env": {},
+  "kind": "aux",
+  "args": {
+   "task": "session_search"
+  },
+  "expect": {
+   "provider": "custom",
+   "model": "gpt-5-mini",
+   "base_url": "https://api.openai.com/v1",
+   "api_key": null,
+   "api_mode": null,
+   "timeout": 30.0,
+   "extra_body": {},
+   "transient_retries": 2
+  }
+ },
+ {
+  "name": "aux local alias with base url and key",
+  "config": "auxiliary: {web_extract: {provider: ollama, base_url: 'http://h:11434/v1', api_key: k-1234}}\n",
+  "env": {},
+  "kind": "aux",
+  "args": {
+   "task": "web_extract"
+  },
+  "expect": {
+   "provider": "ollama",
+   "model": null,
+   "base_url": "http://h:11434/v1",
+   "api_key": "k-1234",
+   "api_mode": null,
+   "timeout": 30.0,
+   "extra_body": {},
+   "transient_retries": 2
+  }
+ },
+ {
+  "name": "aux reasoning effort folds",
+  "config": "auxiliary: {compression: {reasoning_effort: high, extra_body: {x: 1}}}\n",
+  "env": {},
+  "kind": "aux",
+  "args": {
+   "task": "compression"
+  },
+  "expect": {
+   "provider": "auto",
+   "model": null,
+   "base_url": null,
+   "api_key": null,
+   "api_mode": null,
+   "timeout": 300.0,
+   "extra_body": {
+    "x": 1,
+    "reasoning": {
+     "enabled": true,
+     "effort": "high"
+    }
+   },
+   "transient_retries": 2
+  }
+ },
+ {
+  "name": "aux reasoning effort none",
+  "config": "auxiliary: {title_generation: {reasoning_effort: none}}\n",
+  "env": {},
+  "kind": "aux",
+  "args": {
+   "task": "title_generation"
+  },
+  "expect": {
+   "provider": "auto",
+   "model": null,
+   "base_url": null,
+   "api_key": null,
+   "api_mode": null,
+   "timeout": 30.0,
+   "extra_body": {
+    "reasoning": {
+     "enabled": false
+    }
+   },
+   "transient_retries": 2
+  }
+ },
+ {
+  "name": "aux explicit reasoning wins",
+  "config": "auxiliary: {compression: {reasoning_effort: high, extra_body: {reasoning: {effort: low}}}}\n",
+  "env": {},
+  "kind": "aux",
+  "args": {
+   "task": "compression"
+  },
+  "expect": {
+   "provider": "auto",
+   "model": null,
+   "base_url": null,
+   "api_key": null,
+   "api_mode": null,
+   "timeout": 300.0,
+   "extra_body": {
+    "reasoning": {
+     "effort": "low"
+    }
+   },
+   "transient_retries": 2
+  }
+ },
+ {
+  "name": "aux invalid reasoning effort",
+  "config": "auxiliary: {compression: {reasoning_effort: turbo}}\n",
+  "env": {},
+  "kind": "aux",
+  "args": {
+   "task": "compression"
+  },
+  "expect": {
+   "provider": "auto",
+   "model": null,
+   "base_url": null,
+   "api_key": null,
+   "api_mode": null,
+   "timeout": 300.0,
+   "extra_body": {},
+   "transient_retries": 2
+  }
+ },
+ {
+  "name": "aux api_mode alias",
+  "config": "auxiliary: {mcp: {provider: custom, base_url: 'http://h/v1', api_key: kk-1234, api_mode: responses}}\n",
+  "env": {},
+  "kind": "aux",
+  "args": {
+   "task": "mcp"
+  },
+  "expect": {
+   "provider": "custom",
+   "model": null,
+   "base_url": "http://h/v1",
+   "api_key": "kk-1234",
+   "api_mode": "codex_responses",
+   "timeout": 30.0,
+   "extra_body": {},
+   "transient_retries": 2
+  }
+ },
+ {
+  "name": "aux transient retries clamp",
+  "config": "auxiliary: {transient_retries: 99}\n",
+  "env": {},
+  "kind": "aux",
+  "args": {
+   "task": "background_review"
+  },
+  "expect": {
+   "provider": "auto",
+   "model": null,
+   "base_url": null,
+   "api_key": null,
+   "api_mode": null,
+   "timeout": 120.0,
+   "extra_body": {},
+   "transient_retries": 6
+  }
+ },
+ {
+  "name": "aux transient retries zero",
+  "config": "auxiliary: {transient_retries: 0}\n",
+  "env": {},
+  "kind": "aux",
+  "args": {
+   "task": "memory_query_rewrite"
+  },
+  "expect": {
+   "provider": "auto",
+   "model": null,
+   "base_url": null,
+   "api_key": null,
+   "api_mode": null,
+   "timeout": 8.0,
+   "extra_body": {},
+   "transient_retries": 0
+  }
+ },
+ {
+  "name": "aux unknown task default timeout",
+  "config": "",
+  "env": {},
+  "kind": "aux",
+  "args": {
+   "task": "skills_review"
+  },
+  "expect": {
+   "provider": "auto",
+   "model": null,
+   "base_url": null,
+   "api_key": null,
+   "api_mode": null,
+   "timeout": 30.0,
+   "extra_body": {},
+   "transient_retries": 2
+  }
+ }
+]

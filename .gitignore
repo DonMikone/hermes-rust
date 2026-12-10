@@ -2,3 +2,4 @@
 node_modules/
 /webui/dist
 .DS_Store
+__pycache__/
