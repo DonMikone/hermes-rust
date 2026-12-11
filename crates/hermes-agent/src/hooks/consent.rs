@@ -219,30 +219,22 @@ pub fn script_is_executable(command: &str) -> bool {
     let Ok(argv) = split_command_line(command) else {
         return false;
     };
-    let mode = if argv.first() == Some(&path) {
-        libc_mode::X_OK
-    } else {
-        libc_mode::R_OK
-    };
-    access(&expanded, mode)
+    access(&expanded, argv.first() == Some(&path))
 }
 
-mod libc_mode {
-    pub const R_OK: i32 = 4;
-    pub const X_OK: i32 = 1;
-}
-
+/// `os.access(path, X_OK if exec else R_OK)`.
 #[cfg(unix)]
-fn access(path: &str, mode: i32) -> bool {
+fn access(path: &str, exec: bool) -> bool {
     let Ok(c) = std::ffi::CString::new(path) else {
         return false;
     };
+    let mode = if exec { libc::X_OK } else { libc::R_OK };
     // SAFETY: valid NUL-terminated path.
     unsafe { libc::access(c.as_ptr(), mode) == 0 }
 }
 
 #[cfg(not(unix))]
-fn access(path: &str, _mode: i32) -> bool {
+fn access(path: &str, _exec: bool) -> bool {
     std::fs::File::open(path).is_ok()
 }
 

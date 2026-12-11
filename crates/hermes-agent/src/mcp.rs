@@ -66,10 +66,9 @@ pub fn sampling_hook(config: Arc<Config>, home: PathBuf) -> SamplingFn {
                 timeout: Some(r.timeout),
                 ..Default::default()
             };
-            let resp =
-                crate::runtime::aux_call(&config, &secrets, &home, r.task, &o, None, &req)
-                    .await
-                    .map_err(|e| e.to_string())?;
+            let resp = crate::runtime::aux_call(&config, &secrets, &home, r.task, &o, None, &req)
+                .await
+                .map_err(|e| e.to_string())?;
             let tool_calls = resp
                 .message
                 .tool_calls

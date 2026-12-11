@@ -131,7 +131,6 @@ pub struct Scheduler<H: CronHooks> {
     hooks: Arc<H>,
     pool: Mutex<(Option<usize>, Option<Arc<Semaphore>>)>,
     last_reap: Mutex<Option<Instant>>,
-    heartbeat: Duration,
 }
 
 /// `_acquire_tick_lock`: non-blocking flock of `<cron>/.tick.lock`; `None` on contention.
@@ -181,7 +180,6 @@ impl<H: CronHooks> Scheduler<H> {
             hooks,
             pool: Mutex::new((None, None)),
             last_reap: Mutex::new(None),
-            heartbeat: RUN_CLAIM_HEARTBEAT,
         })
     }
 
@@ -225,10 +223,7 @@ impl<H: CronHooks> Scheduler<H> {
             };
             if !me.hooks.can_dispatch() {
                 tracing::debug!("Cron dispatch paused while gateway drains existing work");
-                let epoch = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map_or(0.0, |d| d.as_secs_f64());
-                store.note_dispatch_held(epoch);
+                store.note_dispatch_held(crate::store::epoch_now());
                 return Ok(Some((lock, Vec::new())));
             }
             me.maybe_reap();
@@ -479,11 +474,10 @@ impl<H: CronHooks> Scheduler<H> {
         lost: Arc<AtomicBool>,
     ) -> tokio::task::JoinHandle<()> {
         let store = self.store.clone();
-        let every = self.heartbeat;
         tokio::spawn(async move {
             let mut confirmed = Instant::now();
             loop {
-                tokio::time::sleep(every).await;
+                tokio::time::sleep(RUN_CLAIM_HEARTBEAT).await;
                 let (j, o) = (id.clone(), owner.clone());
                 match blocking(&store, move |s| s.heartbeat_fire_claim(&j, &o)).await {
                     Ok(true) => confirmed = Instant::now(),

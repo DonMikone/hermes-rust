@@ -620,40 +620,7 @@ fn grep_fallback(
 
 /// Python `fnmatch.fnmatchcase`.
 pub fn fnmatch(name: &str, pat: &str) -> bool {
-    let mut re = String::from("(?s)^");
-    let mut chars = pat.chars().peekable();
-    while let Some(c) = chars.next() {
-        match c {
-            '*' => re.push_str(".*"),
-            '?' => re.push('.'),
-            '[' => {
-                let mut class = String::new();
-                let mut closed = false;
-                for d in chars.by_ref() {
-                    if d == ']' && !class.is_empty() {
-                        closed = true;
-                        break;
-                    }
-                    class.push(d);
-                }
-                if closed {
-                    let neg = class.starts_with('!');
-                    let body = if neg { &class[1..] } else { &class[..] };
-                    re.push('[');
-                    if neg {
-                        re.push('^');
-                    }
-                    re.push_str(&body.replace('\\', "\\\\").replace('[', "\\["));
-                    re.push(']');
-                } else {
-                    re.push_str(&regex::escape(&format!("[{class}")));
-                }
-            }
-            other => re.push_str(&regex::escape(&other.to_string())),
-        }
-    }
-    re.push('$');
-    Regex::new(&re).is_ok_and(|r| r.is_match(name))
+    crate::approval::detection::fnmatch::fnmatchcase(name, pat)
 }
 
 fn mtime_of(p: &Path) -> std::time::SystemTime {

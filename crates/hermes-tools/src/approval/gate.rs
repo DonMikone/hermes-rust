@@ -1286,9 +1286,8 @@ pub async fn request_tool_approval(
         reason.to_string()
     };
     let rule_key = if rule_key.is_empty() {
-        let h = Sha256::digest(description.as_bytes());
-        let hex: String = h.iter().map(|b| format!("{b:02x}")).collect();
-        format!("{tool_name}:{}", &hex[..12])
+        let h = crate::files::tracking::hex(&Sha256::digest(description.as_bytes()));
+        format!("{tool_name}:{}", &h[..12])
     } else {
         rule_key.to_string()
     };

@@ -623,10 +623,7 @@ pub async fn search(ctx: &ToolCtx, p: Provider, query: &str, limit: i64) -> Valu
 }
 
 fn str_of(v: &Value, k: &str) -> String {
-    v.get(k)
-        .map(pyjson::py_str)
-        .filter(|_| v.get(k).is_some())
-        .unwrap_or_default()
+    v.get(k).map(pyjson::py_str).unwrap_or_default()
 }
 
 fn score(v: &Value) -> f64 {

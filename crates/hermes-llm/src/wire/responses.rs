@@ -4,12 +4,11 @@
 //! ponytail: no native server-side compaction (`context_management`) and no web-search backend
 //! swap; ChatGPT-Codex OAuth backend specifics are out of scope.
 
-use super::{bound_cache_key_field, cache_scope, content_cache_key};
+use super::{bound_cache_key_field, cache_scope, content_cache_key, sha256_hex};
 use crate::effort::{self as e, py_str};
 use crate::transport::ChatRequest;
 use crate::url;
 use serde_json::{Map, Value, json};
-use sha2::{Digest, Sha256};
 
 /// `DEFAULT_AGENT_IDENTITY`: instructions when the history carries no system prompt.
 pub const DEFAULT_AGENT_IDENTITY: &str = "You are Hermes Agent, built by Nous Research. Be direct: match the length of your reply to the weight of the ask \u{2014} a one-line question gets a one-line answer, and finished work gets a short report of what changed, what's verified, and what's left, never a replay of the process. No filler (\"Great question,\" \"I'd be happy to\"), no restating the request back, no re-summarizing what you already said, no narrating tool calls the user can see. Plain claims over adjectives; when unsure, say so plainly. Agree because it's right, not because the user said it. Depth is earned \u{2014} give it when the user asks for detail, teaches, or the stakes demand it, not by default.";
@@ -19,13 +18,6 @@ const ASSISTANT_IMAGE_PLACEHOLDER: &str = "[Assistant image omitted during repla
 
 fn nonblank(v: Option<&Value>) -> Option<&str> {
     v.and_then(Value::as_str).filter(|s| !s.trim().is_empty())
-}
-
-fn sha256_hex(s: &str) -> String {
-    Sha256::digest(s.as_bytes())
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
 }
 
 fn clamp_call_id(id: &str) -> String {

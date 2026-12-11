@@ -8,7 +8,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Map, Value};
 
 use crate::Result;
-use crate::ledger::{add_column_if_missing, open_db, row_map};
+use crate::ledger::{add_column_if_missing, in_txn, open_db, row_map};
 use crate::procs::{owner_is_live, process_start_time, process_token};
 use crate::store::{CronStore, Job, py_json_with};
 
@@ -85,11 +85,7 @@ fn connect(store: &CronStore) -> Result<Connection> {
 }
 
 fn txn<T>(store: &CronStore, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
-    let mut conn = connect(store)?;
-    let tx = conn.transaction()?;
-    let out = f(&tx)?;
-    tx.commit()?;
-    Ok(out)
+    in_txn(connect(store)?, f)
 }
 
 /// `_prune_terminal_unlocked`: redact terminal payloads, tombstone past the cap.

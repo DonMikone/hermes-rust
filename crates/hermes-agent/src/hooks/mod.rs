@@ -135,8 +135,6 @@ const BOUNDED_HOOKS: &[&str] = &[
     "post_compaction",
     "pre_tool_call",
 ];
-/// Always on the caller (`_HOOK_CALLER_THREAD_HOOKS`).
-const CALLER_THREAD_HOOKS: &[&str] = &["subagent_stop"];
 const HOOK_CALLBACK_TIMEOUT_SECS: f64 = 30.0;
 const MAX_HOOK_CALLBACK_TIMEOUT_SECS: f64 = 600.0;
 const HOOK_TIMEOUT_SUPPRESSION: Duration = Duration::from_secs(60);
@@ -611,9 +609,7 @@ impl Hooks {
         let is_tool_event = TOOL_EVENTS.contains(&event);
         let cwd = payload::cwd();
         let mut stdin: Option<Arc<str>> = None;
-        let bounded = cb_timeout > 0.0
-            && !CALLER_THREAD_HOOKS.contains(&event)
-            && BOUNDED_HOOKS.contains(&event);
+        let bounded = cb_timeout > 0.0 && BOUNDED_HOOKS.contains(&event);
         let fail_closed = event == "pre_tool_call";
         let mut results = Vec::new();
         for h in shell {

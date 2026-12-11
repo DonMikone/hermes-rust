@@ -569,7 +569,7 @@ pub(crate) fn build_http_client(
     match ssl_verify {
         Some(Value::Bool(false)) => builder = builder.danger_accept_invalid_certs(true),
         Some(Value::String(path)) if !path.is_empty() => {
-            let pem = std::fs::read(shellexpand_home(path)).map_err(|e| McpError::NotFound {
+            let pem = std::fs::read(expand_user(path)).map_err(|e| McpError::NotFound {
                 path: path.clone(),
                 message: format!("ssl_verify CA bundle {path}: {e}"),
             })?;
@@ -601,10 +601,6 @@ pub(crate) fn build_http_client(
     builder
         .build()
         .map_err(|e| McpError::Other(format!("HTTP client: {e}")))
-}
-
-fn shellexpand_home(path: &str) -> String {
-    expand_user(path)
 }
 
 pub(crate) fn is_loopback_host(host: &str) -> bool {

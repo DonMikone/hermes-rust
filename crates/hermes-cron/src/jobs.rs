@@ -35,14 +35,7 @@ const PAYLOAD_FIELDS: [&str; 5] = ["prompt", "script", "skill", "skills", "no_ag
 
 /// Python truthiness of an optional JSON value.
 pub fn truthy(v: Option<&Value>) -> bool {
-    match v {
-        None | Some(Value::Null) => false,
-        Some(Value::Bool(b)) => *b,
-        Some(Value::Number(n)) => n.as_f64() != Some(0.0),
-        Some(Value::String(s)) => !s.is_empty(),
-        Some(Value::Array(a)) => !a.is_empty(),
-        Some(Value::Object(o)) => !o.is_empty(),
-    }
+    v.is_some_and(hermes_core::config::truthy)
 }
 
 /// Python `str(value)` for a scalar.
@@ -89,7 +82,7 @@ pub fn label(job: &Job) -> String {
     }
 }
 
-fn job_id(job: &Job) -> String {
+pub(crate) fn job_id(job: &Job) -> String {
     text(job, "id")
 }
 

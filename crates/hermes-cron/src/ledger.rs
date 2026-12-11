@@ -192,12 +192,18 @@ fn connect(store: &CronStore) -> Result<Connection> {
 }
 
 /// Run `f` inside one transaction (`with transaction(conn)`), committing on success.
-fn txn<T>(store: &CronStore, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
-    let mut conn = connect(store)?;
+pub(crate) fn in_txn<T>(
+    mut conn: Connection,
+    f: impl FnOnce(&Connection) -> Result<T>,
+) -> Result<T> {
     let tx = conn.transaction()?;
     let out = f(&tx)?;
     tx.commit()?;
     Ok(out)
+}
+
+fn txn<T>(store: &CronStore, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+    in_txn(connect(store)?, f)
 }
 
 fn fetch(conn: &Connection, id: &str) -> Result<Option<Execution>> {
@@ -398,12 +404,6 @@ fn age_seconds(store: &CronStore, at: &str) -> f64 {
     }
 }
 
-fn epoch() -> f64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0.0, |d| d.as_secs_f64())
-}
-
 /// `_live_owner_stale_after_seconds`: `max(3 × timeout, script timeout, 7200)`; `None` when the
 /// inactivity timeout is unlimited.
 pub fn live_owner_stale_after_seconds(store: &CronStore) -> Option<f64> {
@@ -459,7 +459,8 @@ pub fn recover_interrupted_executions(store: &CronStore) -> Result<usize> {
                 .unwrap_or(0);
             let handoff_at = row.get("handoff_started_at").and_then(Value::as_f64);
             if handoff_pending != 0
-                && handoff_at.is_some_and(|t| epoch() - t < HANDOFF_ADOPTION_GRACE_SECONDS)
+                && handoff_at
+                    .is_some_and(|t| crate::store::epoch_now() - t < HANDOFF_ADOPTION_GRACE_SECONDS)
             {
                 continue;
             }

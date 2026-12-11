@@ -12,7 +12,7 @@ use futures::future::BoxFuture;
 use serde_json::{Map, Value, json};
 use tracing::{debug, error, info, warn};
 
-use crate::config::{ServerConfig, Trust, load_servers, parse_boolish, server_enabled};
+use crate::config::{ServerConfig, Trust, load_servers, server_enabled};
 use crate::elicitation::answer_input_request;
 use crate::errors::{
     McpError, call_failed_message, format_connect_error, is_auth_error, is_session_expired,
@@ -33,7 +33,7 @@ use crate::schema::{
     MCP_TOOL_NAME_PREFIX, annotation_read_only_hint, build_utility_schemas, cache_list,
     convert_tool_schema, get_cached_entry, scan_description, write_cache_entry,
 };
-use crate::server::{Readiness, Registrar, ServerEnv, ServerTask, Sleeper};
+use crate::server::{Readiness, ServerEnv, ServerTask, Sleeper};
 use crate::session::Session;
 use crate::util::{py_json, result_is_error, tool_error, truthy};
 
@@ -175,7 +175,7 @@ struct State {
     parallel_safe: HashSet<String>,
 }
 
-struct Inner {
+pub(crate) struct Inner {
     env: ServerEnv,
     concurrency: usize,
     builtin_toolset: Option<crate::config::EnvLookup>,
@@ -349,8 +349,8 @@ fn throttled(progress: ProgressFn) -> ProgressFn {
     })
 }
 
-impl Registrar for Inner {
-    fn register_server_tools(&self, server: &Arc<ServerTask>) -> Vec<String> {
+impl Inner {
+    pub(crate) fn register_server_tools(&self, server: &Arc<ServerTask>) -> Vec<String> {
         let cfg = server.config();
         let tools = server.tools.read().expect("tools").clone();
         let name = &server.name;
@@ -394,23 +394,21 @@ impl Registrar for Inner {
         registered
     }
 
-    fn deregister(&self, names: &[String]) {
+    pub(crate) fn deregister(&self, names: &[String]) {
         let mut st = self.state.lock().expect("state");
         for n in names {
             st.tools.remove(n);
         }
     }
 
-    fn reset_error(&self, server: &str) {
+    pub(crate) fn reset_error(&self, server: &str) {
         self.state.lock().expect("state").breakers.remove(server);
     }
 
-    fn events_base(&self) -> Option<String> {
+    pub(crate) fn events_base(&self) -> Option<String> {
         callback_base(&self.config.read().expect("config"))
     }
-}
 
-impl Inner {
     fn now(&self) -> f64 {
         self.epoch.elapsed().as_secs_f64() + 1_000_000.0
     }
@@ -529,11 +527,6 @@ impl McpManager {
 
     fn st(&self) -> std::sync::MutexGuard<'_, State> {
         self.inner.state.lock().expect("state")
-    }
-
-    fn registrar(&self) -> Weak<dyn Registrar> {
-        let weak: Weak<Inner> = self.inner.me.clone();
-        weak
     }
 
     fn server_configs(&self, tree: &Value) -> Vec<ServerConfig> {
@@ -681,7 +674,7 @@ impl McpManager {
     async fn discover_and_register(&self, cfg: ServerConfig) -> Result<Vec<String>, McpError> {
         let name = cfg.name.clone();
         let timeout = Duration::from_secs_f64(cfg.connect_timeout());
-        let server = ServerTask::new(self.inner.env.clone(), cfg, self.registrar());
+        let server = ServerTask::new(self.inner.env.clone(), cfg, self.inner.me.clone());
         let started = tokio::time::timeout(timeout, server.start()).await;
         let result = match started {
             Ok(r) => r,
@@ -2195,9 +2188,4 @@ fn stderr_tail_note(home: &std::path::Path, name: &str) -> String {
         "\n  child stderr tail (full log: mcp-stderr.log):\n{}",
         indented.join("\n")
     )
-}
-
-#[allow(dead_code)]
-fn parse_parallel(cfg: &Map<String, Value>) -> bool {
-    parse_boolish(cfg.get("supports_parallel_tool_calls"), false)
 }

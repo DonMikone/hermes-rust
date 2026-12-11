@@ -174,7 +174,7 @@ impl Agent {
         // Rebuild the prompt first so the committed row stores the post-compaction bytes.
         self.invalidate_system_prompt();
         self.build_system_prompt();
-        let mut compressed: Vec<Message> = outcome.messages.clone();
+        let mut compressed = outcome.messages;
         if compressed.first().is_some_and(|m| m.role == "system") {
             compressed.remove(0);
         }
@@ -227,12 +227,11 @@ impl Agent {
                     return false;
                 }
             }
-            self.flushed = self.messages.len();
         } else {
             self.messages = compressed;
-            self.flushed = self.messages.len();
             kind = "in_place";
         }
+        self.flushed = self.messages.len();
         if let Some(c) = self.compressor.as_mut() {
             c.record_completed_compaction(outcome.used_fallback, outcome.feasibility_skip);
             if let Some(store) = self.store.clone() {

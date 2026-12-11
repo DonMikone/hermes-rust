@@ -5,6 +5,7 @@
 //! point ([`with_budget`]) reports it, so the verdict is the one the exception path gives.
 
 use super::ansi_c::is_shell_comment_start;
+use super::shell_heredoc::trailing_backslashes;
 use crate::approval::pyre::Re;
 use sha2::{Digest, Sha256};
 use std::cell::RefCell;
@@ -403,10 +404,6 @@ fn backtick_end(command: &str, start: usize) -> Option<usize> {
 // --- substitution depth ----------------------------------------------------------------------
 
 static HEREDOC_RE: LazyLock<Re> = LazyLock::new(|| Re::table("parser_budget._HEREDOC_RE"));
-
-fn trailing_backslashes(s: &str) -> usize {
-    s.len() - s.trim_end_matches('\\').len()
-}
 
 fn quoted_heredoc_body_spans(
     command: &str,

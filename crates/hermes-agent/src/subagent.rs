@@ -125,9 +125,9 @@ pub fn child_system_prompt(
 
 /// `child_task_message`: context first, then the goal.
 pub fn child_task_message(goal: &str, context: Option<&str>) -> String {
-    match context.map(str::trim).filter(|c| !c.is_empty()) {
-        Some(_) => format!("CONTEXT:\n{}\n\nTASK:\n{goal}", context.unwrap()),
-        None => goal.to_string(),
+    match context {
+        Some(c) if !c.trim().is_empty() => format!("CONTEXT:\n{c}\n\nTASK:\n{goal}"),
+        _ => goal.to_string(),
     }
 }
 
@@ -167,6 +167,12 @@ fn tool_trace(messages: &[hermes_llm::Message]) -> Vec<Value> {
     trace
 }
 
+fn no_live(sid: &str) -> String {
+    tool_error(&format!(
+        "No live subagent '{sid}' in this conversation's spawn tree. It may have already finished (its result arrives as a normal completion message). Use action='list' to see live children."
+    ))
+}
+
 /// Everything a spawn needs from the parent (captured when the hook is built).
 #[derive(Clone)]
 struct Parent {
@@ -180,14 +186,7 @@ struct Parent {
 
 impl Parent {
     fn emit(&self, e: Event) {
-        if let Some(tx) = self
-            .events
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .as_ref()
-        {
-            let _ = tx.send(e);
-        }
+        crate::agent::send(&self.events, e);
     }
 
     fn child_opts(&self, role: &str) -> AgentOptions {
@@ -546,11 +545,7 @@ impl Parent {
                 .unwrap_or_else(|e| e.into_inner());
             match children.get(sid) {
                 Some(c) => (c.control.clone(), c.status == "running", c.agent.clone()),
-                None => {
-                    return Ok(tool_error(&format!(
-                        "No live subagent '{sid}' in this conversation's spawn tree. It may have already finished (its result arrives as a normal completion message). Use action='list' to see live children."
-                    )));
-                }
+                None => return Ok(no_live(sid)),
             }
         };
         match action {
@@ -574,9 +569,7 @@ impl Parent {
                 Ok(json!({"results": [{"task_index": 0, "subagent_id": sid, "status": r.status(), "summary": r.final_response.unwrap_or_default(),
                     "api_calls": r.api_calls, "duration_seconds": (started.elapsed().as_secs_f64() * 100.0).round() / 100.0}]}).to_string())
             }
-            _ if !running => Ok(tool_error(&format!(
-                "No live subagent '{sid}' in this conversation's spawn tree. It may have already finished (its result arrives as a normal completion message). Use action='list' to see live children."
-            ))),
+            _ if !running => Ok(no_live(sid)),
             "stop" => {
                 control.interrupt(None, true, None);
                 Ok(json!({"action": "stop", "subagent_id": sid, "status": "interrupt_requested",

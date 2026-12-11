@@ -32,10 +32,6 @@ const REWRITE_HINT_MAX_CHARS: usize = 400_000;
 const GUARDRAIL_REFUSAL_KEY: &str = "_guardrail_refusal";
 pub const READ_DEDUP_STATUS_MESSAGE: &str = "File unchanged since last read. The content from the earlier read_file result in this conversation is still current — refer to that instead of re-reading.";
 
-pub(crate) fn check(_: &ToolCtx) -> bool {
-    true
-}
-
 // ── Schemas ──────────────────────────────────────────────────────────────
 
 /// Whether the main model is OpenAI-family (`_is_openai_family_main`): V4A is advertised.

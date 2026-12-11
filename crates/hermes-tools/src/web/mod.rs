@@ -16,7 +16,7 @@ use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::pyjson;
-use crate::registry::{tool_error, tool_error_with};
+use crate::registry::{tool_error, tool_fail};
 use crate::spec::{ToolCtx, ToolResult};
 use providers::{Provider, env, web_cfg, web_cfg_str};
 
@@ -1068,14 +1068,7 @@ pub fn handle_search(ctx: ToolCtx, args: Value) -> BoxFuture<'static, ToolResult
             .clamp(1, 100);
         let query = match args.get("query") {
             Some(Value::String(q)) if !q.trim().is_empty() => q.clone(),
-            _ => {
-                let mut m = Map::new();
-                m.insert("success".into(), false.into());
-                return Ok(tool_error_with(
-                    "web_search needs a non-empty 'query' string.",
-                    m,
-                ));
-            }
+            _ => return Ok(tool_fail("web_search needs a non-empty 'query' string.")),
         };
         Ok(web_search(&ctx, &query, limit).await)
     })

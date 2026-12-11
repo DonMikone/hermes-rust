@@ -189,6 +189,15 @@ fn ok<T>(r: Result<Option<T>, fancy_regex::Error>) -> Option<T> {
     }
 }
 
+/// `static NAME: LazyLock<Re>` compiled from the `patterns.json` table entry `key`.
+macro_rules! table_re {
+    ($name:ident, $key:literal) => {
+        static $name: std::sync::LazyLock<$crate::approval::pyre::Re> =
+            std::sync::LazyLock::new(|| $crate::approval::pyre::Re::table($key));
+    };
+}
+pub(crate) use table_re;
+
 impl Re {
     /// Compile a Python regex source with Python flags.
     pub fn new(py: &str, flags: u32) -> Re {

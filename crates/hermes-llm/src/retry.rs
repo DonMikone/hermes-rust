@@ -13,7 +13,7 @@ pub const LIVE_RETRY_WAIT_CAP_S: f64 = 60.0;
 const ZAI_LONG_BACKOFF: [f64; 4] = [30.0, 60.0, 90.0, 120.0];
 const ZAI_SHORT_ATTEMPTS: u32 = 3;
 
-fn now() -> f64 {
+pub(crate) fn now() -> f64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs_f64())

@@ -177,9 +177,9 @@ fn preview(args: &Map<String, Value>) -> Option<String> {
 }
 
 enum Ran {
+    /// Ran to completion, timed out or was cancelled: `(result, duration)`.
     Done(String, f64),
     Blocked(String),
-    Cancelled(String, f64),
 }
 
 impl Exec<'_> {
@@ -271,10 +271,8 @@ impl Exec<'_> {
         };
         let (raw, duration, blocked) = match ran {
             Ran::Done(r, d) => (r, d, false),
-            Ran::Cancelled(r, d) => (r, d, false),
             Ran::Blocked(r) => (r, 0.0, true),
         };
-        let is_error = result_is_error(&raw);
         let persisted = if blocked {
             raw.clone()
         } else {
@@ -305,7 +303,6 @@ impl Exec<'_> {
         }
         let msg = tool_message(&call.name, wrap_untrusted(&call.name, persisted), &call.id);
         if !blocked {
-            let _ = is_error;
             self.emit(Event::ToolComplete {
                 tool_id: call.id.clone(),
                 name: call.name.clone(),
@@ -333,20 +330,20 @@ impl Exec<'_> {
         started: Instant,
         deadline: Option<Instant>,
     ) -> Ran {
-        let args_obj = args.as_object().cloned().unwrap_or_default();
         self.emit(Event::ToolStart {
             tool_id: call.id.clone(),
             name: call.name.clone(),
             args: Some(args.clone()),
-            preview: preview(&args_obj),
+            preview: args.as_object().and_then(preview),
         });
         if self.hooks.has("on_tool_start") {
             self.hooks
                 .fire_boxed("on_tool_start", self.hook_kwargs(call, &args))
                 .await;
         }
-        let ctx = self.ctx.clone();
-        let fut = self.registry.dispatch(ctx, &call.name, args.clone());
+        let fut = self
+            .registry
+            .dispatch(self.ctx.clone(), &call.name, args.clone());
         let timed = async {
             match deadline {
                 Some(d) => tokio::time::timeout_at(d.into(), fut).await.ok(),
@@ -378,7 +375,7 @@ impl Exec<'_> {
                     call.name
                 );
                 (
-                    Ran::Cancelled(msg, duration),
+                    Ran::Done(msg, duration),
                     "cancelled",
                     "tool_interrupted".into(),
                     format!("Tool execution cancelled: {reason}").into(),
@@ -403,10 +400,8 @@ impl Exec<'_> {
         };
         if self.hooks.has("post_tool_call") {
             let mut kw = self.hook_kwargs(call, &args);
-            let result = match &ran {
-                Ran::Done(r, _) | Ran::Cancelled(r, _) | Ran::Blocked(r) => r.clone(),
-            };
-            kw.insert("result".into(), result.into());
+            let (Ran::Done(result, _) | Ran::Blocked(result)) = &ran;
+            kw.insert("result".into(), result.clone().into());
             kw.insert("duration_ms".into(), ((duration * 1000.0) as u64).into());
             kw.insert("status".into(), status.into());
             kw.insert("error_type".into(), err_type);

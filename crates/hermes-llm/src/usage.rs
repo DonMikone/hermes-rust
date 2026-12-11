@@ -71,7 +71,7 @@ impl std::ops::Add for &CanonicalUsage {
 fn field(u: &Value, path: &[&str]) -> u64 {
     let mut cur = u;
     for hop in path {
-        if !truthy(cur) {
+        if !hermes_core::config::truthy(cur) {
             return 0;
         }
         match cur.get(hop) {
@@ -93,12 +93,6 @@ fn field(u: &Value, path: &[&str]) -> u64 {
         Value::Bool(b) => *b as u64,
         _ => 0,
     }
-}
-
-fn truthy(v: &Value) -> bool {
-    !matches!(v, Value::Null | Value::Bool(false))
-        && v.as_object().is_none_or(|o| !o.is_empty())
-        && v != &Value::from(0)
 }
 
 fn first_nonzero(u: &Value, paths: &[&[&str]]) -> u64 {
@@ -142,7 +136,7 @@ pub fn cache_write_tiers(u: &Value) -> Vec<(String, u64)> {
 
 /// `normalize_usage`: raw usage (Anthropic, Responses or Chat shape) → canonical buckets.
 pub fn normalize_usage(u: &Value, provider: &str, api_mode: &str) -> CanonicalUsage {
-    if !truthy(u) {
+    if !hermes_core::config::truthy(u) {
         return CanonicalUsage::default();
     }
     let p = provider.trim().to_lowercase();
@@ -856,7 +850,7 @@ pub fn pricing_entry_from_metadata(
     let mut rate = |key: &str, aliases: &[&str], per_million: bool| -> Option<i128> {
         let mut raw = pricing.get(key).cloned().unwrap_or(Value::Null);
         for a in aliases {
-            if !truthy(&raw) || raw == "" || raw == "0" {
+            if !hermes_core::config::truthy(&raw) || raw == "" || raw == "0" {
                 raw = pricing.get(*a).cloned().unwrap_or(raw);
             }
         }

@@ -1331,8 +1331,10 @@ pub async fn run_gateway(
         verbs: std::mem::take(&mut verbs),
     })
     .await?;
-    let service_tasks: Vec<tokio::task::JoinHandle<()>> =
-        std::mem::take(&mut opts.services).into_iter().map(|start| start(&rt)).collect();
+    let service_tasks: Vec<tokio::task::JoinHandle<()>> = std::mem::take(&mut opts.services)
+        .into_iter()
+        .map(|start| start(&rt))
+        .collect();
     let messaging = Messaging::new(&rt, opts.gateway.clone(), &adapters, &opts.config);
     let (tx, mut rx) = mpsc::unbounded_channel::<Inbound>();
     for a in &adapters {

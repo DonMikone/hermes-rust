@@ -233,13 +233,7 @@ impl Default for Settings {
 fn cfg_flag(v: Option<&Value>, default: bool) -> bool {
     let s = match v {
         None => return default,
-        Some(Value::Bool(b)) => {
-            if *b {
-                "true".into()
-            } else {
-                "false".into()
-            }
-        }
+        Some(Value::Bool(b)) => return *b,
         Some(v) => hermes_tools::pyjson::py_str(v),
     };
     matches!(s.to_lowercase().as_str(), "true" | "1" | "yes")
@@ -298,15 +292,13 @@ impl Settings {
             .and_then(|a| num(a.get("timeout")))
             .unwrap_or(hermes_llm::auxiliary::DEFAULT_AUX_TIMEOUT);
         let aux_budget = aux_timeout.max(hermes_llm::auxiliary::COMPRESSION_TIMEOUT_FLOOR);
-        let mut idle = num(c.get("context_timeout_seconds")).unwrap_or(120.0);
+        let idle = num(c.get("context_timeout_seconds")).unwrap_or(120.0);
         let mut ceiling = num(c.get("context_total_ceiling_seconds"))
             .filter(|f| *f > 0.0)
             .unwrap_or(600.0);
         if idle > 0.0 {
             ceiling = ceiling.max(idle).max(aux_budget);
-            idle = idle.max(aux_budget.min(ceiling));
         }
-        let _ = idle;
         Settings {
             enabled: cfg_flag(c.get("enabled"), true),
             threshold: num(c.get("threshold")).unwrap_or(d.threshold),
@@ -599,6 +591,7 @@ struct HandoffScan {
 // ── the compressor ────────────────────────────────────────────────────────────────────────
 
 /// Per-session compression state (`ContextCompressor`).
+#[derive(Default)]
 pub struct Compressor {
     pub settings: Settings,
     model: ModelInfo,
@@ -643,34 +636,7 @@ impl Compressor {
     pub fn new(settings: Settings, model: ModelInfo) -> Self {
         let mut c = Compressor {
             settings,
-            model: ModelInfo::default(),
-            threshold_percent: 0.0,
-            threshold_tokens: 0,
-            tail_token_budget: 0,
-            max_summary_tokens: 0,
-            compression_count: 0,
-            previous_summary: None,
-            summary_has_user_turn: None,
-            summary_model_fallen_back: false,
-            last_summary_error: None,
-            consecutive_timeout_failures: 0,
-            consecutive_truncation_failures: 0,
-            consecutive_overload_aborts: 0,
-            overload_degraded: false,
-            terminal: HashSet::new(),
-            summary_failure_cooldown_until: 0.0,
-            structural_no_op_backoff_until: 0.0,
-            structural_no_op_len: 0,
-            ineffective_compression_count: 0,
-            anti_thrash_recovery_deadline: 0.0,
-            fallback_compression_streak: 0,
-            fallback_probe_at: 0.0,
-            verify_compaction_cleared_threshold: false,
-            last_prompt_tokens: 0,
-            awaiting_real_usage: false,
-            durable: None,
-            session_id: String::new(),
-            pin_task_turn: false,
+            ..Default::default()
         };
         c.update_model(model);
         c
@@ -2218,10 +2184,7 @@ pub fn msg_budget_tokens(m: &Message, charge_thinking: bool) -> usize {
             parts
                 .iter()
                 .map(|p| match p {
-                    Value::Object(o) if is_image_part(p) => {
-                        let _ = o;
-                        IMAGE_TOKEN_COST * CHARS_PER_TOKEN
-                    }
+                    Value::Object(_) if is_image_part(p) => IMAGE_TOKEN_COST * CHARS_PER_TOKEN,
                     Value::Object(o) => o.get("text").and_then(Value::as_str).map_or(0, clen),
                     other => clen(&hermes_tools::pyjson::py_str(other)),
                 })
@@ -2418,7 +2381,7 @@ fn reappend_inflight_user_task(compressed: &mut Vec<Message>, inflight: Option<M
     tracing::info!(
         "Re-appending the in-flight user task after the compaction handoff so it stays actionable (#100818)"
     );
-    let last_visible = last_template_visible_role(compressed).map(str::to_string);
+    let mut last_visible = last_template_visible_role(compressed).map(str::to_string);
     let mut replay = if carrier_restates_inflight(&inflight) {
         let mut r = Message {
             role: "user".into(),
@@ -2448,7 +2411,6 @@ fn reappend_inflight_user_task(compressed: &mut Vec<Message>, inflight: Option<M
         other => append_text(other, &format!("{INFLIGHT_TASK_REPLAY_HEADER}\n"), true),
     });
     replay.extra.remove("api_content");
-    let mut last_visible = last_visible;
     if let Some(uid) = replay
         .extra
         .get("message_uid")

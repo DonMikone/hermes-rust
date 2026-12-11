@@ -271,7 +271,7 @@ fn feeds_only_inert_owner(
     })
 }
 
-fn trailing_backslashes(s: &str) -> usize {
+pub(super) fn trailing_backslashes(s: &str) -> usize {
     s.len() - s.trim_end_matches('\\').len()
 }
 

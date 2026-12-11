@@ -108,25 +108,9 @@ pub fn load_usage(env: &Env) -> Map<String, Value> {
     load_strict(env).unwrap_or_default()
 }
 
-fn sorted(v: &Value) -> Value {
-    match v {
-        Value::Object(m) => {
-            let mut keys: Vec<&String> = m.keys().collect();
-            keys.sort();
-            Value::Object(
-                keys.into_iter()
-                    .map(|k| (k.clone(), sorted(&m[k])))
-                    .collect(),
-            )
-        }
-        Value::Array(a) => Value::Array(a.iter().map(sorted).collect()),
-        o => o.clone(),
-    }
-}
-
 fn save_usage(env: &Env, data: &Map<String, Value>) -> bool {
-    let text =
-        serde_json::to_string_pretty(&sorted(&Value::Object(data.clone()))).unwrap_or_default();
+    let text = serde_json::to_string_pretty(&crate::results::sorted(&Value::Object(data.clone())))
+        .unwrap_or_default();
     hermes_core::fsutil::atomic_write(
         &usage_file(env),
         text.as_bytes(),

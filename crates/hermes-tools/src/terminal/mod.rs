@@ -37,15 +37,9 @@ pub fn strip_ansi(text: &str) -> String {
     ANSI_RE.replace_all(text, "").into_owned()
 }
 
-/// POSIX single-quote a word for the shell.
+/// POSIX single-quote a word for the shell (`shlex.quote`).
 pub fn shell_quote(s: &str) -> String {
-    if !s.is_empty()
-        && s.chars()
-            .all(|c| c.is_ascii_alphanumeric() || "@%+=:,./-_".contains(c))
-    {
-        return s.to_owned();
-    }
-    format!("'{}'", s.replace('\'', "'\"'\"'"))
+    crate::approval::detection::shlex::quote(s)
 }
 
 /// `_error_json`.
@@ -733,7 +727,7 @@ fn finalize(
             "out-{}-{}-{:x}.log",
             chrono::Utc::now().timestamp(),
             std::process::id(),
-            rand_u16()
+            uuid::Uuid::new_v4().as_u128() as u16
         ));
         let full = guards::redact_terminal_output(&strip_ansi(&output), command, &ctx.home, false);
         if std::fs::create_dir_all(&dir).is_ok()
@@ -811,10 +805,6 @@ fn finalize(
         m.insert("sudo_auth_failed".into(), true.into());
     }
     pyjson::to_string(&Value::Object(m))
-}
-
-fn rand_u16() -> u16 {
-    uuid::Uuid::new_v4().as_bytes()[0] as u16 | ((uuid::Uuid::new_v4().as_bytes()[1] as u16) << 8)
 }
 
 #[cfg(test)]

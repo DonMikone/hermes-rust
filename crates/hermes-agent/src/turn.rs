@@ -477,9 +477,8 @@ impl Agent {
 
         // ── iterations ──
         while st.api_calls < self.max_iterations && budget.remaining() > 0 {
-            match self.iterate(&mut st, &mut budget).await {
-                Flow::Continue => continue,
-                Flow::Break => break,
+            if let Flow::Break = self.iterate(&mut st, &mut budget).await {
+                break;
             }
         }
         self.finalize(st, budget, should_review_memory, false).await
@@ -598,20 +597,14 @@ impl Agent {
     /// One outer-loop iteration.
     async fn iterate(&mut self, st: &mut Loop, budget: &mut IterationBudget) -> Flow {
         // begin_iteration
-        let mut last_streamed = String::new();
         if let Some(r) = self.control.drain_redirect() {
             self.deliver_steer_at_tool_tail();
-            self.apply_redirect(&r, &std::mem::take(&mut last_streamed));
+            self.apply_redirect(&r, "");
             st.user_text = format!("{}\n\nUser correction during the turn: {r}", st.user_text);
             self.flush().await;
         }
         if self.control.is_interrupted() {
-            st.interrupted = true;
-            st.exit_reason = match self.control.issuer() {
-                Some(i) => format!("interrupted_by_system({i})"),
-                None => "interrupted_by_user".into(),
-            };
-            return Flow::Break;
+            return self.interrupted_at_boundary(st);
         }
         st.api_calls += 1;
         if !budget.consume() {
@@ -717,7 +710,6 @@ impl Agent {
                     return Flow::Break;
                 }
                 Err(CallErr::Llm { err, streamed }) => {
-                    last_streamed = streamed;
                     retry_count += 1;
                     match self
                         .handle_api_error(
@@ -727,7 +719,7 @@ impl Agent {
                             &req,
                             &mut retry_count,
                             max_retries,
-                            &last_streamed,
+                            &streamed,
                         )
                         .await
                     {
@@ -738,7 +730,7 @@ impl Agent {
             }
         };
         st.restart_count = 0;
-        self.account_usage(st, reply.usage.clone()).await;
+        self.account_usage(reply.usage.clone()).await;
         self.handle_reply(st, budget, reply).await
     }
 
@@ -966,13 +958,12 @@ impl Agent {
     }
 
     fn try_fallback(&mut self, c: &ClassifiedError) -> Option<hermes_llm::fallback::Switch> {
-        let reset_at = c.error_context.get("reset_at").cloned();
         self.provider.try_activate_fallback(
-            &self.opts.config.clone(),
-            &self.secrets.clone(),
-            &self.opts.home.clone(),
+            &self.opts.config,
+            &self.secrets,
+            &self.opts.home,
             Some(c.reason),
-            reset_at.as_ref(),
+            c.error_context.get("reset_at"),
         )
     }
 
@@ -1012,10 +1003,9 @@ impl Agent {
         streamed: &str,
     ) -> Option<Flow> {
         let c = self.classify(err);
-        let known: Vec<&str> = vec![req.api_key.as_str()];
         self.provider
             .fallback
-            .record_trigger(c.reason, &err.to_string(), &known);
+            .record_trigger(c.reason, &err.to_string(), &[req.api_key.as_str()]);
         if self.hooks.has("api_request_error") {
             let mut kw = self.turn_kwargs(&st.turn_id);
             kw.insert("api_call_count".into(), st.api_calls.into());
@@ -1236,7 +1226,7 @@ impl Agent {
     }
 
     /// Fold one call's usage into the session totals, the store and a `session.usage` tick.
-    async fn account_usage(&mut self, _st: &mut Loop, usage: Option<Value>) {
+    async fn account_usage(&mut self, usage: Option<Value>) {
         self.usage.api_calls += 1;
         let Some(raw) = usage.as_ref() else {
             self.emit(Event::SessionUsage(self.usage_payload()));
@@ -1420,17 +1410,12 @@ impl Agent {
         }
         // Ceiling: drop the trail, keep the stitched partial.
         let start = st.user_idx + 1;
-        let mut kept = Vec::with_capacity(self.messages.len());
-        for (i, m) in std::mem::take(&mut self.messages).into_iter().enumerate() {
-            if i >= start && is_continuation_trail(&m) {
-                continue;
-            }
-            kept.push(m);
-        }
-        self.messages = kept;
-        if self.flushed > self.messages.len() {
-            self.flushed = self.messages.len();
-        }
+        let mut i = 0;
+        self.messages.retain(|m| {
+            i += 1;
+            i <= start || !is_continuation_trail(m)
+        });
+        self.flushed = self.flushed.min(self.messages.len());
         let partial = strip_think_blocks(&join_truncated_parts(&st.truncated_parts))
             .trim()
             .to_string();
@@ -1523,24 +1508,19 @@ impl Agent {
         let Some(events) = events else {
             return Flow::Break;
         };
-        let registry = self.registry.clone();
-        let hooks = self.hooks.clone();
-        let control = self.control.clone();
-        let mcp = self.opts.mcp.clone();
-        let whitelist = self.opts.tool_whitelist.clone();
         let api_request_id = format!("{}:api:{}", st.turn_id, st.api_calls);
         let conversation_id = self.cache_scope();
         let exec = Exec {
-            registry: &registry,
+            registry: &self.registry,
             ctx,
-            hooks: &hooks,
+            hooks: &self.hooks,
             events: &events,
-            control: &control,
+            control: &self.control,
             turn_id: &st.turn_id,
             api_request_id: &api_request_id,
             conversation_id: &conversation_id,
-            mcp: mcp.as_deref(),
-            whitelist: whitelist.as_ref(),
+            mcp: self.opts.mcp.as_deref(),
+            whitelist: self.opts.tool_whitelist.as_ref(),
             context_length: self.context_length,
             batch_timeout: crate::tools_exec::concurrent_batch_timeout(&self.opts.config),
             image_parallel_limit: self
@@ -1550,11 +1530,9 @@ impl Agent {
                 .and_then(Value::as_u64)
                 .unwrap_or(4) as usize,
         };
-        let cwd = self.opts.cwd.clone();
-        let mut messages = std::mem::take(&mut self.messages);
-        let report = exec.run_batch(&calls, &cwd, &mut messages).await;
-        drop(exec);
-        self.messages = messages;
+        let report = exec
+            .run_batch(&calls, &self.opts.cwd, &mut self.messages)
+            .await;
         if report.used_memory {
             self.turns_since_memory = 0;
         }
@@ -1594,14 +1572,19 @@ impl Agent {
             }
         }
         if self.control.is_interrupted() {
-            st.interrupted = true;
-            st.exit_reason = match self.control.issuer() {
-                Some(i) => format!("interrupted_by_system({i})"),
-                None => "interrupted_by_user".into(),
-            };
-            return Flow::Break;
+            return self.interrupted_at_boundary(st);
         }
         Flow::Continue
+    }
+
+    /// An interrupt seen at an iteration boundary ends the turn.
+    fn interrupted_at_boundary(&self, st: &mut Loop) -> Flow {
+        st.interrupted = true;
+        st.exit_reason = match self.control.issuer() {
+            Some(i) => format!("interrupted_by_system({i})"),
+            None => "interrupted_by_user".into(),
+        };
+        Flow::Break
     }
 
     /// `finish_text_response`.
@@ -1881,7 +1864,7 @@ impl Agent {
             let req = self.build_request(st, false);
             match self.call_model(&req, st).await {
                 Ok(r) => {
-                    let _ = Box::pin(self.account_usage(st, r.usage.clone())).await;
+                    Box::pin(self.account_usage(r.usage.clone())).await;
                     let text = r.message.text();
                     if text.trim().is_empty() {
                         continue;

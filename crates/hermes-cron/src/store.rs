@@ -609,7 +609,7 @@ impl CronStore {
     }
 }
 
-fn epoch_now() -> f64 {
+pub(crate) fn epoch_now() -> f64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0.0, |d| d.as_secs_f64())
@@ -728,17 +728,13 @@ pub struct JobsTxn<'a> {
     stamp: Option<Stamp>,
 }
 
-enum Parsed {
-    Ok(Value, bool),
-}
-
 /// Strict JSON, else Python `strict=False` (raw control characters inside strings) plus the
 /// `NaN`/`Infinity` tokens Python accepts.
-fn parse_jobs_text(raw: &str) -> std::result::Result<Parsed, String> {
+fn parse_jobs_text(raw: &str) -> std::result::Result<(Value, bool), String> {
     match serde_json::from_str::<Value>(raw) {
-        Ok(v) => Ok(Parsed::Ok(v, false)),
+        Ok(v) => Ok((v, false)),
         Err(first) => serde_json::from_str::<Value>(&lenient(raw))
-            .map(|v| Parsed::Ok(v, true))
+            .map(|v| (v, true))
             .map_err(|_| first.to_string()),
     }
 }
@@ -797,10 +793,6 @@ fn read_jobs_file(path: &Path) -> Result<String> {
         .map_err(|e| CronError::Store(format!("Cron database corrupted and unrepairable: {e}")))
 }
 
-fn type_name(v: &Value) -> &'static str {
-    crate::schedule::py_type_name(v)
-}
-
 impl JobsTxn<'_> {
     pub fn store(&self) -> &CronStore {
         self.store
@@ -817,7 +809,7 @@ impl JobsTxn<'_> {
             return Ok(Vec::new());
         }
         let raw = read_jobs_file(&path)?;
-        let Parsed::Ok(data, strict_retry) = parse_jobs_text(&raw).map_err(|e| {
+        let (data, strict_retry) = parse_jobs_text(&raw).map_err(|e| {
             tracing::error!("Failed to auto-repair jobs.json: {e}");
             CronError::Store(format!("Cron database corrupted and unrepairable: {e}"))
         })?;
@@ -860,7 +852,7 @@ impl JobsTxn<'_> {
                 other => {
                     notes.push(format!(
                         "Replacing invalid jobs.json 'jobs' field ({}) with an empty list",
-                        type_name(&other)
+                        crate::schedule::py_type_name(&other)
                     ));
                     repair = Some("invalid jobs field replaced with list".into());
                     unmergeable = true;
@@ -874,14 +866,14 @@ impl JobsTxn<'_> {
             other => {
                 return Err(CronError::Store(format!(
                     "Cron database corrupted: expected {{'jobs': [...]}}, got {}",
-                    type_name(&other)
+                    crate::schedule::py_type_name(&other)
                 )));
             }
         };
         let junk: Vec<&'static str> = entries
             .iter()
             .filter(|j| !j.is_object())
-            .map(type_name)
+            .map(crate::schedule::py_type_name)
             .collect();
         if !junk.is_empty() {
             let mut kinds: Vec<&str> = junk.clone();
@@ -959,12 +951,12 @@ impl JobsTxn<'_> {
             return Ok(None);
         };
         Ok(match parse_jobs_text(&raw) {
-            Ok(Parsed::Ok(Value::Object(mut m), _)) => match m.remove("jobs") {
+            Ok((Value::Object(mut m), _)) => match m.remove("jobs") {
                 None => Some(Vec::new()),
                 Some(Value::Array(a)) => Some(a),
                 Some(_) => None,
             },
-            Ok(Parsed::Ok(Value::Array(a), _)) => Some(a),
+            Ok((Value::Array(a), _)) => Some(a),
             _ => None,
         })
     }
@@ -1070,7 +1062,7 @@ mod tests {
     #[test]
     fn lenient_parse_handles_control_chars_and_nan() {
         let raw = "{\"jobs\": [{\"id\": \"a\", \"prompt\": \"line\u{1}x\", \"repeat\": {\"completed\": Infinity}}]}";
-        let Parsed::Ok(v, retried) = parse_jobs_text(raw).unwrap();
+        let (v, retried) = parse_jobs_text(raw).unwrap();
         assert!(retried);
         assert_eq!(v["jobs"][0]["prompt"], "line\u{1}x");
         assert!(v["jobs"][0]["repeat"]["completed"].is_null());

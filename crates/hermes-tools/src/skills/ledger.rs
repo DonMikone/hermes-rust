@@ -71,52 +71,18 @@ fn store_blob(env: &Env, data: &[u8]) -> std::io::Result<String> {
     let dest = blobs_dir(env).join(&digest);
     if !dest.exists() {
         fs::create_dir_all(blobs_dir(env))?;
-        let tmp = dest.with_file_name(format!(".tmp-{}-{digest}", uuid8()));
+        let tmp = dest.with_file_name(format!(".tmp-{}-{digest}", &new_id()[..8]));
         fs::write(&tmp, data)?;
         fs::rename(&tmp, &dest)?;
     }
     Ok(digest)
 }
 
-fn uuid8() -> String {
-    hex(&Sha256::digest(
-        format!("{:?}{}", std::time::SystemTime::now(), std::process::id()).as_bytes(),
-    ))[..8]
-        .to_owned()
-}
-
-pub fn hex(b: &[u8]) -> String {
-    b.iter().map(|x| format!("{x:02x}")).collect()
-}
+pub use crate::files::tracking::hex;
 
 /// A fresh 12-hex id (`uuid4().hex[:12]`).
 pub fn new_id() -> String {
-    let mut buf = [0u8; 16];
-    if getrandom(&mut buf).is_err() {
-        return uuid8() + &uuid8()[..4];
-    }
-    hex(&buf)[..12].to_owned()
-}
-
-fn getrandom(buf: &mut [u8]) -> std::io::Result<()> {
-    use std::io::Read;
-    #[cfg(unix)]
-    {
-        fs::File::open("/dev/urandom")?.read_exact(buf)
-    }
-    #[cfg(not(unix))]
-    {
-        let s = Sha256::digest(
-            format!(
-                "{:?}{:?}",
-                std::time::SystemTime::now(),
-                std::thread::current().id()
-            )
-            .as_bytes(),
-        );
-        buf.copy_from_slice(&s[..buf.len()]);
-        Ok(())
-    }
+    uuid::Uuid::new_v4().simple().to_string()[..12].to_owned()
 }
 
 pub fn read_blob(env: &Env, sha: &str) -> Option<Vec<u8>> {

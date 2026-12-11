@@ -20,15 +20,12 @@ pub mod util;
 use futures::FutureExt;
 use serde_json::{Value, json};
 
+use crate::registry::always as check;
 use crate::spec::{ToolCtx, ToolResult, ToolSpec};
 pub use catalog::reset_skill_view_dedup;
 pub use index::{IndexOptions, build_skills_system_prompt};
 pub use manage::{apply_skill_pending, skill_pending_diff};
 pub use util::Env;
-
-fn check(_: &ToolCtx) -> bool {
-    true
-}
 
 async fn blocking(ctx: ToolCtx, f: impl FnOnce(&Env) -> String + Send + 'static) -> ToolResult {
     let env = Env::from_ctx(&ctx);

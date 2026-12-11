@@ -4,10 +4,11 @@
 //! ponytail: no plugin/MoA stages, no Nous anonymous welcome-tier stage (Portal login is out of
 //! scope) and no Gemini-native prompt-block marker; those stages never fire for hermes-rs routes.
 
-use crate::retry;
+use crate::retry::{self, now};
 use crate::transport::LlmError;
 use crate::url;
 use fancy_regex::Regex as FRegex;
+use hermes_core::config::truthy;
 use regex::Regex;
 use serde_json::{Map, Value, json};
 use std::sync::LazyLock;
@@ -1253,17 +1254,6 @@ fn code_from_payload(payload: &Map<String, Value>, top_keys: &[&str], peek: bool
     if text == "400" { String::new() } else { text }
 }
 
-fn truthy(v: &Value) -> bool {
-    match v {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64() != Some(0.0),
-        Value::String(s) => !s.is_empty(),
-        Value::Array(a) => !a.is_empty(),
-        Value::Object(o) => !o.is_empty(),
-    }
-}
-
 fn openrouter_wrapped_message(eo: &Map<String, Value>) -> String {
     eo.get("metadata")
         .and_then(|m| m.get("raw"))
@@ -1358,13 +1348,6 @@ fn has_usage_limit_transient_signal(c: &Ctx) -> bool {
     RESET_HEADERS
         .iter()
         .any(|h| c.header(h).is_some_and(|v| !v.is_empty()))
-}
-
-fn now() -> f64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs_f64())
-        .unwrap_or(0.0)
 }
 
 fn rate_limit_reset_seconds(c: &Ctx) -> Option<f64> {

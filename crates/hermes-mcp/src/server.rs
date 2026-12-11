@@ -19,6 +19,7 @@ use crate::errors::{
 };
 use crate::events::EventStore;
 use crate::hooks::{CallContext, Hooks};
+use crate::manager::Inner;
 use crate::oauth::{OAuthProvider, OAuthUi};
 use crate::session::{InitResult, Session, SessionEvent};
 use crate::transport::{
@@ -57,14 +58,6 @@ pub(crate) struct ServerEnv {
     pub config_loader: Option<Arc<dyn Fn() -> Option<Value> + Send + Sync>>,
     pub events: EventStore,
     pub osv_check: bool,
-}
-
-/// Callbacks into the manager (tool registration lives there).
-pub(crate) trait Registrar: Send + Sync {
-    fn register_server_tools(&self, server: &Arc<ServerTask>) -> Vec<String>;
-    fn deregister(&self, names: &[String]);
-    fn reset_error(&self, server: &str);
-    fn events_base(&self) -> Option<String>;
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -143,12 +136,12 @@ pub(crate) struct ServerTask {
     lifecycle_started_at: Mutex<Instant>,
     last_tool_call_at: Mutex<Instant>,
     task: Mutex<Option<tokio::task::JoinHandle<()>>>,
-    registrar: Weak<dyn Registrar>,
+    registrar: Weak<Inner>,
     preflight_done: AtomicBool,
 }
 
 impl ServerTask {
-    pub fn new(env: ServerEnv, cfg: ServerConfig, registrar: Weak<dyn Registrar>) -> Arc<Self> {
+    pub fn new(env: ServerEnv, cfg: ServerConfig, registrar: Weak<Inner>) -> Arc<Self> {
         let sampling_cfg = cfg.sub("sampling");
         let elicitation_cfg = cfg.sub("elicitation");
         let sampling = crate::config::parse_boolish(sampling_cfg.get("enabled"), true).then(|| {
@@ -247,7 +240,7 @@ impl ServerTask {
             .is_none_or(|i| i.advertises(family))
     }
 
-    fn registrar(&self) -> Option<Arc<dyn Registrar>> {
+    fn registrar(&self) -> Option<Arc<Inner>> {
         self.registrar.upgrade()
     }
 

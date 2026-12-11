@@ -10,8 +10,9 @@ use std::sync::{LazyLock, Mutex};
 
 use super::usage::{self, SkillLock, skill_file_lock};
 use super::util::*;
-use super::{guard, ledger, linter};
+use super::{arg_str as opt_str, guard, ledger, linter};
 use crate::pyjson;
+use crate::registry::tool_fail as tool_err;
 
 pub const MAX_NAME_LENGTH: usize = 64;
 pub const MAX_DESCRIPTION_LENGTH: usize = 1024;
@@ -41,12 +42,6 @@ fn refusal_with(msg: &str, k: &str, v: Value) -> Res {
     m
 }
 
-fn tool_err(msg: &str) -> String {
-    let mut m = Map::new();
-    m.insert("success".into(), Value::Bool(false));
-    crate::registry::tool_error_with(msg, m)
-}
-
 fn dumps(m: &Res) -> String {
     pyjson::to_string(&Value::Object(m.clone()))
 }
@@ -66,14 +61,6 @@ pub struct Op {
     pub absorbed_into: Option<String>,
     /// `category` was given but is not a string (`_validate_category` refuses it).
     pub category_not_str: bool,
-}
-
-fn opt_str(v: &Value, k: &str) -> Option<String> {
-    match v.get(k)? {
-        Value::Null => None,
-        Value::String(s) => Some(s.clone()),
-        other => Some(py_str(other)),
-    }
 }
 
 impl Op {

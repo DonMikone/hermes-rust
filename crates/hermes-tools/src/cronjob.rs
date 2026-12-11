@@ -11,19 +11,13 @@ use hermes_cron::{CronError, CronStore};
 use serde_json::{Map, Value, json};
 
 use crate::pyjson;
-use crate::registry::{tool_error_with, upstream_schema};
+use crate::registry::{tool_fail as fail, upstream_schema};
 use crate::spec::{ToolCtx, ToolResult};
 
 type Job = Map<String, Value>;
 
 fn dumps(v: Value) -> String {
     pyjson::dumps_indent(&v, 2, true)
-}
-
-fn fail(msg: &str) -> String {
-    let mut m = Map::new();
-    m.insert("success".into(), false.into());
-    tool_error_with(msg, m)
 }
 
 fn display_home(home: &Path) -> String {

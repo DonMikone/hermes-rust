@@ -13,7 +13,7 @@ use serde_json::{Map, Value, json};
 
 use crate::pyjson;
 use crate::redact::redact_derived_text;
-use crate::registry::tool_error_with;
+use crate::registry::tool_fail as fail;
 use crate::spec::{ToolCtx, ToolResult};
 
 type Rec = Map<String, Value>;
@@ -38,12 +38,6 @@ const BOUNDARY_END_REASONS: [&str; 7] = [
     "new_session",
 ];
 const COMPACTION_PREFIXES: [&str; 2] = ["[CONTEXT COMPACTION", "[CONTEXT SUMMARY]:"];
-
-fn fail(msg: &str) -> String {
-    let mut m = Map::new();
-    m.insert("success".into(), false.into());
-    tool_error_with(msg, m)
-}
 
 fn ok(payload: Vec<(&str, Value)>) -> String {
     let mut m = Map::new();

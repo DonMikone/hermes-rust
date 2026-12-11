@@ -5,14 +5,10 @@
 use super::env;
 use super::shell_heredoc::strip_inert_heredoc_bodies;
 use super::shlex;
-use crate::approval::pyre::Re;
+use crate::approval::pyre::{Re, table_re};
+use crate::fuzzy_match::splitlines;
 use std::sync::LazyLock;
 
-macro_rules! table_re {
-    ($name:ident, $key:literal) => {
-        static $name: LazyLock<Re> = LazyLock::new(|| Re::table($key));
-    };
-}
 table_re!(LIFECYCLE_RE, "lifecycle_guard._GATEWAY_LIFECYCLE_PATTERN");
 table_re!(
     PROFILE_FLAG_RE,
@@ -203,41 +199,6 @@ fn split_logical_lines(text: &str) -> Vec<String> {
         lines.push(cur);
     }
     lines
-}
-
-/// Python `str.splitlines()`.
-fn splitlines(s: &str) -> Vec<&str> {
-    let mut out = Vec::new();
-    let mut start = 0;
-    let mut it = s.char_indices().peekable();
-    while let Some((i, c)) = it.next() {
-        if matches!(
-            c,
-            '\n' | '\r'
-                | '\x0b'
-                | '\x0c'
-                | '\x1c'
-                | '\x1d'
-                | '\x1e'
-                | '\u{85}'
-                | '\u{2028}'
-                | '\u{2029}'
-        ) {
-            out.push(&s[start..i]);
-            let mut end = i + c.len_utf8();
-            if c == '\r'
-                && let Some(&(_, '\n')) = it.peek()
-            {
-                it.next();
-                end += 1;
-            }
-            start = end;
-        }
-    }
-    if start < s.len() {
-        out.push(&s[start..]);
-    }
-    out
 }
 
 fn shlex_tokens(line: &str) -> Option<Vec<String>> {

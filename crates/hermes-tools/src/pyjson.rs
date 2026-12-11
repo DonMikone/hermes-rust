@@ -81,37 +81,17 @@ pub fn py_str(value: &Value) -> String {
 
 /// Python truthiness of a JSON value.
 pub fn truthy(value: Option<&Value>) -> bool {
-    match value {
-        None | Some(Value::Null) | Some(Value::Bool(false)) => false,
-        Some(Value::String(s)) => !s.is_empty(),
-        Some(Value::Array(a)) => !a.is_empty(),
-        Some(Value::Object(o)) => !o.is_empty(),
-        Some(Value::Number(n)) => n.as_f64() != Some(0.0),
-        Some(Value::Bool(true)) => true,
-    }
+    value.is_some_and(hermes_core::config::truthy)
 }
 
 /// Python `repr(float)` (`1.0`, `1e+16`, `inf`→`Infinity` like json.dumps).
 pub fn py_float(f: f64) -> String {
-    if f.is_nan() {
-        return "NaN".into();
+    match hermes_core::yaml11::py_float(f) {
+        s if s == "nan" => "NaN".into(),
+        s if s == "inf" => "Infinity".into(),
+        s if s == "-inf" => "-Infinity".into(),
+        s => s,
     }
-    if f.is_infinite() {
-        return if f > 0.0 {
-            "Infinity".into()
-        } else {
-            "-Infinity".into()
-        };
-    }
-    let abs = f.abs();
-    if abs != 0.0 && !(1e-4..1e16).contains(&abs) {
-        let s = format!("{f:e}");
-        let (mant, exp) = s.split_once('e').unwrap_or((&s, "0"));
-        let exp: i32 = exp.parse().unwrap_or(0);
-        return format!("{mant}e{}{:02}", if exp < 0 { '-' } else { '+' }, exp.abs());
-    }
-    let s = f.to_string();
-    if s.contains('.') { s } else { format!("{s}.0") }
 }
 
 /// `json.dumps(v, ensure_ascii=False)`: the default for tool results.

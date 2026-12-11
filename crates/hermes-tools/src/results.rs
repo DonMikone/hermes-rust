@@ -173,7 +173,8 @@ impl Pageable {
     }
 }
 
-fn sorted(v: &Value) -> Value {
+/// `sort_keys=True`: keys in code-point order, recursively.
+pub(crate) fn sorted(v: &Value) -> Value {
     match v {
         Value::Object(m) => {
             let mut keys: Vec<&String> = m.keys().collect();

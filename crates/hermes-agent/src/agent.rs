@@ -206,6 +206,13 @@ impl SessionUsage {
     }
 }
 
+/// Send `e` to the turn's event sink, if one is attached.
+pub(crate) fn send(events: &Mutex<Option<EventSink>>, e: Event) {
+    if let Some(tx) = events.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        let _ = tx.send(e);
+    }
+}
+
 /// `new_session_id`: `YYYYMMDD_HHMMSS_<6 hex>` (box-local time).
 pub fn new_session_id() -> String {
     let stamp = chrono::Local::now().format("%Y%m%d_%H%M%S");
@@ -413,14 +420,7 @@ impl Agent {
     }
 
     pub(crate) fn emit(&self, e: Event) {
-        if let Some(tx) = self
-            .events
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .as_ref()
-        {
-            let _ = tx.send(e);
-        }
+        send(&self.events, e);
     }
 
     pub(crate) fn status(&self, kind: &str, text: impl Into<String>) {
@@ -462,32 +462,26 @@ impl Agent {
             self.opts.disabled_toolsets.as_deref(),
             true,
         );
-        if let Some(mem) = &self.memory {
-            let schema = mem
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .memory
-                .schema();
-            for d in defs.iter_mut() {
-                if d.pointer("/function/name").and_then(Value::as_str) == Some("memory") {
-                    d["function"] = schema.clone();
-                }
+        let schema = self
+            .memory
+            .as_ref()
+            .map(|m| m.lock().unwrap_or_else(|e| e.into_inner()).memory.schema());
+        let no_delegate =
+            self.opts.delegate_depth >= crate::subagent::max_spawn_depth(&self.opts.config);
+        defs.retain_mut(|d| {
+            let Some(name) = d.pointer("/function/name").and_then(Value::as_str) else {
+                return true;
+            };
+            let keep = match name {
+                "memory" => schema.is_some(),
+                "delegate_task" => !no_delegate,
+                _ => true,
+            } && !self.opts.blocked_tools.iter().any(|b| b == name);
+            if keep && name == "memory" {
+                d["function"] = schema.clone().unwrap_or_default();
             }
-        } else {
-            defs.retain(|d| d.pointer("/function/name").and_then(Value::as_str) != Some("memory"));
-        }
-        if self.opts.delegate_depth >= crate::subagent::max_spawn_depth(&self.opts.config) {
-            defs.retain(|d| {
-                d.pointer("/function/name").and_then(Value::as_str) != Some("delegate_task")
-            });
-        }
-        if !self.opts.blocked_tools.is_empty() {
-            defs.retain(|d| {
-                d.pointer("/function/name")
-                    .and_then(Value::as_str)
-                    .is_none_or(|n| !self.opts.blocked_tools.iter().any(|b| b == n))
-            });
-        }
+            keep
+        });
         self.valid_tools = defs
             .iter()
             .filter_map(|d| {
@@ -714,9 +708,7 @@ impl Agent {
             self.flushed = self.messages.len();
             return true;
         };
-        if self.flushed > self.messages.len() {
-            self.flushed = self.messages.len();
-        }
+        self.flushed = self.flushed.min(self.messages.len());
         self.ensure_session_row().await;
         let rows: Vec<_> = self.messages[self.flushed..]
             .iter()

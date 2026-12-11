@@ -16,7 +16,7 @@ use super::windows_hardline::whatif_preview_is_real;
 use super::wmic::WmicShadowDelete;
 use super::wrappers::{hardline_detection_variants, is_query_option, literal_heredoc_bodies};
 use super::{fnmatch, lifecycle, shlex};
-use crate::approval::pyre::{IS, Re, entry};
+use crate::approval::pyre::{IS, Re, entry, table_re};
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 use unicode_normalization::UnicodeNormalization;
@@ -181,12 +181,6 @@ impl Matcher {
             Matcher::DownloadRun => DOWNLOAD_RUN.search(text),
         }
     }
-}
-
-macro_rules! table_re {
-    ($name:ident, $key:literal) => {
-        static $name: LazyLock<Re> = LazyLock::new(|| Re::table($key));
-    };
 }
 
 table_re!(PIPE_FETCH_RE, "patterns._PIPE_FETCH_RE");

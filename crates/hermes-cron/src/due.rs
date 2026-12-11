@@ -12,8 +12,8 @@ use crate::Result;
 use crate::clock::{Dt, PyDateTime, Zone, elapsed_seconds, fromisoformat, isoformat, parse_aware};
 use crate::jobs::{
     FIRE_CLAIM_TTL_SECONDS, SKIP_MISSED_RESUMED_AT, apply_skill_fields, claim_is_live,
-    is_recoverable_error_job, is_terminal_job, label, oneshot_run_claim_ttl_seconds, schedule_kind,
-    text, truthy, write_missed, write_wedged,
+    is_recoverable_error_job, is_terminal_job, job_id, label, oneshot_run_claim_ttl_seconds,
+    schedule_kind, text, truthy, write_missed, write_wedged,
 };
 use crate::ledger::{self, completed_occurrence, scheduled_instant};
 use crate::policy::{quota_hold, retry};
@@ -79,10 +79,6 @@ impl Scan<'_> {
     }
 }
 
-fn id_of(job: &Job) -> String {
-    text(job, "id")
-}
-
 /// `_normalize_due_scan_records`: repair ids, schedules and timestamps the scan keys off.
 fn normalize_records(raw: &mut [Job], zone: Zone) -> bool {
     let mut changed = false;
@@ -139,7 +135,7 @@ fn sweep_completed(scan: &mut Scan<'_>) -> bool {
                 label(rj),
                 text(rj, "last_run_at")
             );
-            removed.push(id_of(rj));
+            removed.push(job_id(rj));
         }
         !prune
     });
@@ -155,7 +151,7 @@ fn unclaimed_pending_slot(job: &Job, scan: &Scan<'_>) -> Option<String> {
     if !crate::jobs::is_recurring(job) || fromisoformat(slot).is_err() {
         return None;
     }
-    if scan.store.is_job_running(&id_of(job)) {
+    if scan.store.is_job_running(&job_id(job)) {
         return None;
     }
     let mine =
@@ -178,12 +174,12 @@ fn restore_unclaimed_slot(job: &mut Job, scan: &mut Scan<'_>) -> Option<String> 
     tracing::warn!(
         "Job '{}' ({}): occurrence {slot} was taken off the schedule but never claimed (scheduler stopped before dispatch); restoring it as the due instant (was {}).",
         label(job),
-        id_of(job),
+        job_id(job),
         text(job, "next_run_at")
     );
     job.insert("next_run_at".into(), Value::String(slot.clone()));
     job.shift_remove("pending_slot");
-    let id = id_of(job);
+    let id = job_id(job);
     if let Some(rj) = scan.find(&id) {
         rj.shift_remove("pending_slot");
     }
@@ -229,12 +225,12 @@ fn recover_missing_next_run(job: &mut Job, scan: &mut Scan<'_>) -> Option<String
     for (k, v) in &fields {
         job.insert((*k).to_owned(), v.clone());
     }
-    scan.persist(&id_of(job), &fields);
+    scan.persist(&job_id(job), &fields);
     Some(next)
 }
 
 fn self_disable_half_paused(job: &Job, scan: &mut Scan<'_>) {
-    let id = id_of(job);
+    let id = job_id(job);
     tracing::error!(
         "Job '{}' ({id}) has pause markers while enabled=true; self-disabling so it cannot fire (pause must be authoritative).",
         label(job)
@@ -277,7 +273,7 @@ fn is_stale_error_recurring(job: &Job, scan: &Scan<'_>) -> bool {
         return false;
     }
     let store = scan.store;
-    if quota_hold::hold_active(job, &scan.now, store) || store.is_job_running(&id_of(job)) {
+    if quota_hold::hold_active(job, &scan.now, store) || store.is_job_running(&job_id(job)) {
         return false;
     }
     if claim_is_live(
@@ -329,7 +325,7 @@ fn rearm_stale_error(job: &mut Job, d: &DueJob, scan: &mut Scan<'_>) -> Dt {
     let Some(next_dt) = next_dt.filter(|n| !next.is_empty() && *n < d.dt) else {
         return d.dt;
     };
-    let id = id_of(job);
+    let id = job_id(job);
     tracing::warn!(
         "cron.persisted_error.recovered job='{}' id={id} — recurring job wedged in stale last_status=error without re-firing for a full cadence; re-arming next_run_at to {next} so it re-dispatches without force-run/resume",
         label(job)
@@ -354,7 +350,7 @@ fn reanchor_stale_cron(job: &Job, d: &DueJob, scan: &mut Scan<'_>) -> bool {
             tracing::info!(
                 "cron.off_lattice_fire job='{}' id={} at={}",
                 label(job),
-                id_of(job),
+                job_id(job),
                 d.next_run
             );
             return false;
@@ -368,7 +364,7 @@ fn reanchor_stale_cron(job: &Job, d: &DueJob, scan: &mut Scan<'_>) -> bool {
             new.as_deref().unwrap_or("None")
         );
         if let Some(n) = new {
-            scan.persist(&id_of(job), &[("next_run_at", Value::String(n))]);
+            scan.persist(&job_id(job), &[("next_run_at", Value::String(n))]);
         }
         return true;
     }
@@ -376,7 +372,7 @@ fn reanchor_stale_cron(job: &Job, d: &DueJob, scan: &mut Scan<'_>) -> bool {
         tracing::warn!(
             "cron.timezone_migration.catch_up job='{}' id={} stored={} normalized={} — firing the due run instead of re-anchoring past it.",
             label(job),
-            id_of(job),
+            job_id(job),
             d.next_run,
             isoformat(&d.dt)
         );
@@ -438,7 +434,7 @@ fn book_missed(
         detail
     };
     scan.on_saved.push(OnSaved::Missed {
-        job_id: id_of(job),
+        job_id: job_id(job),
         count,
         first: first.to_owned(),
         detail,
@@ -453,7 +449,7 @@ fn fast_forward_missed(job: &Job, d: &DueJob, grace: i64, scan: &mut Scan<'_>) -
     let Some(new) = recompute_next(job, scan) else {
         return false;
     };
-    scan.persist(&id_of(job), &[("next_run_at", Value::String(new.clone()))]);
+    scan.persist(&job_id(job), &[("next_run_at", Value::String(new.clone()))]);
     let missed = count_missed_slots(job, &d.next_run, scan);
     let capped = missed >= MAX_COUNTED_SLOTS;
     let new_future = parse_aware(&new, scan.zone()).is_some_and(|n| n > scan.now);
@@ -574,7 +570,7 @@ fn retire_expired_oneshot(job: &Job, d: &DueJob, scan: &mut Scan<'_>) -> bool {
     }
     if !(truthy(claim) || truthy(job.get("fire_claim"))) {
         write_missed(scan.store, job, &d.next_run);
-        scan.retire(&id_of(job));
+        scan.retire(&job_id(job));
         book_missed(
             scan,
             job,
@@ -599,7 +595,7 @@ fn oneshot_dispatch_limit_reached(job: &Job, scan: &mut Scan<'_>) -> bool {
         return false;
     };
     let name = label(job);
-    if scan.store.is_job_running(&id_of(job)) {
+    if scan.store.is_job_running(&job_id(job)) {
         tracing::info!(
             "Job '{name}': dispatch limit reached ({completed}/{times}) but its run is still in flight in this process — keeping entry"
         );
@@ -615,7 +611,7 @@ fn oneshot_dispatch_limit_reached(job: &Job, scan: &mut Scan<'_>) -> bool {
             "Job '{name}': one-shot dispatch limit reached ({completed}/{times}) — removing stale due entry"
         );
     }
-    scan.retire(&id_of(job));
+    scan.retire(&job_id(job));
     write_wedged(scan.store, job);
     true
 }
@@ -660,7 +656,7 @@ fn evaluate(job: &mut Job, scan: &mut Scan<'_>, run_claim_ttl: f64) -> bool {
     let kind = schedule_kind(job).map(str::to_owned);
     let recurring = matches!(kind.as_deref(), Some("cron" | "interval"));
     let manual = job.get("manual_run_at").and_then(Value::as_str) == Some(next_run.as_str());
-    let id = id_of(job);
+    let id = job_id(job);
 
     if !manual && completed_occurrence(scan.store, job, Some(&next_run)) {
         if recurring && let Some(n) = recompute_next(job, scan) {
@@ -753,7 +749,7 @@ impl CronStore {
         let run_claim_ttl = oneshot_run_claim_ttl_seconds(self);
         if sweep_completed(&mut scan) {
             scan.needs_save = true;
-            jobs.retain(|j| !scan.removed.contains(&id_of(j)));
+            jobs.retain(|j| !scan.removed.contains(&job_id(j)));
         }
         let mut due = Vec::new();
         for mut job in jobs {

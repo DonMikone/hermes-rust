@@ -3,16 +3,11 @@
 use super::patterns::SHELL_NAMES;
 use super::pystr::split_ws;
 use super::shell_heredoc::mask_heredoc_bodies_for_shell_scan;
-use crate::approval::pyre::{Re, frag};
+use crate::approval::pyre::{Re, frag, table_re};
 use fancy_regex::Captures;
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
-macro_rules! table_re {
-    ($name:ident, $key:literal) => {
-        static $name: LazyLock<Re> = LazyLock::new(|| Re::table($key));
-    };
-}
 table_re!(FETCH_RE, "fetch_exec._FETCH_RE");
 table_re!(SEGMENT_END_RE, "fetch_exec._SEGMENT_END_RE");
 table_re!(TARGET_RE, "fetch_exec._TARGET_RE");

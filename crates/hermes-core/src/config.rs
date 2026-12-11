@@ -2560,6 +2560,8 @@ pub fn python_json_dumps(v: &Value) -> String {
                     '\n' => out.push_str("\\n"),
                     '\r' => out.push_str("\\r"),
                     '\t' => out.push_str("\\t"),
+                    '\u{8}' => out.push_str("\\b"),
+                    '\u{c}' => out.push_str("\\f"),
                     c if (c as u32) < 0x20 || (c as u32) > 0x7e => {
                         let mut buf = [0u16; 2];
                         for u in c.encode_utf16(&mut buf) {
@@ -3488,5 +3490,18 @@ mod tests {
         ] {
             assert!(!is_redacted_credential_value(real), "{real}");
         }
+    }
+}
+
+#[cfg(test)]
+mod python_json_tests {
+    #[test]
+    fn escapes_match_python_json_dumps() {
+        // python -c 'import json; print(json.dumps("a\b\f\x7f\x01é"))'
+        let v = serde_json::Value::String("a\u{8}\u{c}\u{7f}\u{1}é".into());
+        assert_eq!(
+            super::python_json_dumps(&v),
+            "\"a\\b\\f\\u007f\\u0001\\u00e9\""
+        );
     }
 }

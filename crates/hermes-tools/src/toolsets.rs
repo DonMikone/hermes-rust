@@ -794,23 +794,15 @@ fn resolve_inner(
     if !visited.insert(name.to_owned()) {
         return vec![];
     }
+    // No plugin platforms in the Rust port: `_plugin_platform_bundle` is always empty.
     let Some(t) = get_toolset(reg, name, include_registry) else {
-        return if include_registry {
-            plugin_platform_bundle(name)
-        } else {
-            vec![]
-        };
+        return vec![];
     };
     let mut tools: BTreeSet<String> = t.tools.into_iter().collect();
     for inc in &t.includes {
         tools.extend(resolve_inner(reg, inc, visited, include_registry));
     }
     tools.into_iter().collect()
-}
-
-/// `_plugin_platform_bundle`: no plugin platforms in the Rust port.
-fn plugin_platform_bundle(_name: &str) -> Vec<String> {
-    vec![]
 }
 
 /// `bundle_non_core_tools`.

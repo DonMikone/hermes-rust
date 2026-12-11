@@ -454,7 +454,7 @@ impl Warmer {
         run.deadline_at = now + run.ttl_s;
         run.next_warm_at = now + delay;
         run.refresh_deadline_at = run.next_warm_at + (run.ttl_s - delay) / 2.0;
-        if !matches!(self.used, n if n < WARM_BUDGET) && run.tool_warms == 0 {
+        if self.used >= WARM_BUDGET && run.tool_warms == 0 {
             self.ended = true;
             self.run = None;
             return Err("warm budget spent");

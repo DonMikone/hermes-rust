@@ -1,5 +1,6 @@
 //! `hooks:` config parsing (`agent/shell_hooks.py::_parse_hooks` / `_parse_single_entry`).
 
+use hermes_tools::pyjson::py_type_name;
 use serde_json::Value;
 use tracing::warn;
 
@@ -99,18 +100,6 @@ pub(crate) fn py_int(v: &Value) -> Option<i64> {
     }
 }
 
-fn type_name(v: &Value) -> &'static str {
-    match v {
-        Value::Null => "NoneType",
-        Value::Bool(_) => "bool",
-        Value::Number(n) if n.is_f64() => "float",
-        Value::Number(_) => "int",
-        Value::String(_) => "str",
-        Value::Array(_) => "list",
-        Value::Object(_) => "dict",
-    }
-}
-
 /// `(specs, complete)`: `complete` is false when an entry was dropped as malformed; an absent or
 /// empty `hooks:` is complete.
 pub fn parse_hooks(hooks_cfg: Option<&Value>) -> (Vec<ShellHookSpec>, bool) {
@@ -133,7 +122,7 @@ pub fn parse_hooks(hooks_cfg: Option<&Value>) -> (Vec<ShellHookSpec>, bool) {
             continue;
         }
         if !VALID_HOOKS.contains(&event.as_str()) {
-            match close_match(event, VALID_HOOKS) {
+            match hermes_core::config::get_close_match(event, VALID_HOOKS.iter().copied(), 0.6) {
                 Some(s) => {
                     warn!("unknown hook event {event:?} in hooks: config — did you mean {s:?}?")
                 }
@@ -151,7 +140,7 @@ pub fn parse_hooks(hooks_cfg: Option<&Value>) -> (Vec<ShellHookSpec>, bool) {
             other => {
                 warn!(
                     "hooks.{event} must be a list of hook definitions; got {}",
-                    type_name(other)
+                    py_type_name(other)
                 );
                 complete = false;
                 continue;
@@ -173,7 +162,7 @@ pub fn parse_single_entry(event: &str, index: usize, raw: &Value) -> Option<Shel
     let Value::Object(raw) = raw else {
         warn!(
             "{p} must be a mapping with a 'command' key; got {}",
-            type_name(raw)
+            py_type_name(raw)
         );
         return None;
     };
@@ -246,46 +235,4 @@ pub fn parse_single_entry(event: &str, index: usize, raw: &Value) -> Option<Shel
         timeout: timeout as u64,
         fail_closed,
     })
-}
-
-/// `difflib.get_close_matches(word, possibilities, n=1, cutoff=0.6)`.
-pub(crate) fn close_match<'a>(word: &str, possibilities: &[&'a str]) -> Option<&'a str> {
-    let a: Vec<char> = word.chars().collect();
-    let mut best: Option<(f64, &str)> = None;
-    for p in possibilities {
-        let b: Vec<char> = p.chars().collect();
-        let r = ratio(&a, &b);
-        // Ties keep the later candidate (heapq.nlargest on (score, x) compares x).
-        if r >= 0.6 && best.is_none_or(|(s, x)| r > s || (r == s && *p > x)) {
-            best = Some((r, p));
-        }
-    }
-    best.map(|(_, p)| p)
-}
-
-/// `SequenceMatcher(None, a, b).ratio()` (no autojunk below 200 items).
-fn ratio(a: &[char], b: &[char]) -> f64 {
-    fn matches(a: &[char], b: &[char]) -> usize {
-        let (mut bi, mut bj, mut bk) = (0, 0, 0);
-        for i in 0..a.len() {
-            for j in 0..b.len() {
-                let mut k = 0;
-                while i + k < a.len() && j + k < b.len() && a[i + k] == b[j + k] {
-                    k += 1;
-                }
-                if k > bk {
-                    (bi, bj, bk) = (i, j, k);
-                }
-            }
-        }
-        if bk == 0 {
-            return 0;
-        }
-        bk + matches(&a[..bi], &b[..bj]) + matches(&a[bi + bk..], &b[bj + bk..])
-    }
-    let total = a.len() + b.len();
-    if total == 0 {
-        return 1.0;
-    }
-    2.0 * matches(a, b) as f64 / total as f64
 }

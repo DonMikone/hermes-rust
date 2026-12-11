@@ -5,7 +5,7 @@
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Map, Value};
 
-use crate::ledger::{open_db, row_map};
+use crate::ledger::{in_txn, open_db, row_map};
 use crate::store::CronStore;
 use crate::{CronError, Result};
 
@@ -30,11 +30,7 @@ fn path(store: &CronStore) -> std::path::PathBuf {
 }
 
 fn txn<T>(store: &CronStore, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
-    let mut conn = open_db(&path(store), 5000, false, init_schema)?;
-    let tx = conn.transaction()?;
-    let out = f(&tx)?;
-    tx.commit()?;
-    Ok(out)
+    in_txn(open_db(&path(store), 5000, false, init_schema)?, f)
 }
 
 fn validate(job_id: &str, key: &str, value: &str) -> Result<()> {

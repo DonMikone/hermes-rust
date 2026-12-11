@@ -70,6 +70,13 @@ pub fn tool_error_with(message: &str, extra: Map<String, Value>) -> String {
     pyjson::to_string(&Value::Object(m))
 }
 
+/// `tool_error(message, success=False)`.
+pub(crate) fn tool_fail(message: &str) -> String {
+    let mut m = Map::new();
+    m.insert("success".into(), false.into());
+    tool_error_with(message, m)
+}
+
 /// `_bound_json_error_result`: trim an oversized `error` field at the dispatch boundary.
 pub fn bound_json_error_result(result: String) -> String {
     if result.chars().count() <= MAX_TOOL_ERROR_CHARS || !result.contains("\"error\"") {
@@ -111,7 +118,7 @@ pub fn sanitize_tool_error(msg: &str) -> String {
     format!("[TOOL_ERROR] {s}")
 }
 
-fn always(_: &ToolCtx) -> bool {
+pub(crate) fn always(_: &ToolCtx) -> bool {
     true
 }
 
@@ -136,15 +143,12 @@ macro_rules! spec {
 /// Built-in tools in upstream registration order (`_TOOL_MODULES`).
 static BUILTINS: LazyLock<Vec<ToolSpec>> = LazyLock::new(|| {
     vec![
-        ToolSpec {
-            max_result_size_chars: None,
-            ..spec!(
-                "clarify",
-                "clarify",
-                crate::clarify::handle,
-                crate::clarify::check
-            )
-        },
+        spec!(
+            "clarify",
+            "clarify",
+            crate::clarify::handle,
+            crate::clarify::check
+        ),
         ToolSpec {
             schema: crate::cronjob::schema,
             ..spec!(
@@ -173,45 +177,25 @@ static BUILTINS: LazyLock<Vec<ToolSpec>> = LazyLock::new(|| {
         },
         ToolSpec {
             max_result_size_chars: Some(f64::INFINITY),
-            ..spec!(
-                "read_file",
-                "file",
-                crate::files::handle_read_file,
-                crate::files::check
-            )
+            ..spec!("read_file", "file", crate::files::handle_read_file)
         },
         ToolSpec {
             max_result_size_chars: Some(100_000.0),
             compat_args: &["cross_profile"],
             self_checked_args: &["path", "content"],
-            ..spec!(
-                "write_file",
-                "file",
-                crate::files::handle_write_file,
-                crate::files::check
-            )
+            ..spec!("write_file", "file", crate::files::handle_write_file)
         },
         ToolSpec {
             schema: crate::files::patch_schema,
             max_result_size_chars: Some(100_000.0),
             compat_args: &["mode", "patch", "cross_profile"],
-            ..spec!(
-                "patch",
-                "file",
-                crate::files::handle_patch,
-                crate::files::check
-            )
+            ..spec!("patch", "file", crate::files::handle_patch)
         },
         ToolSpec {
             schema: crate::files::search_files_schema,
             max_result_size_chars: Some(100_000.0),
             self_checked_args: &["pattern"],
-            ..spec!(
-                "search_files",
-                "file",
-                crate::files::handle_search_files,
-                crate::files::check
-            )
+            ..spec!("search_files", "file", crate::files::handle_search_files)
         },
         ToolSpec {
             schema: crate::memory_tool::schema,
