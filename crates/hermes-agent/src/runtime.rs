@@ -52,6 +52,34 @@ pub async fn aux_call(
     hermes_llm::auxiliary::call(&ctx, task, o, main, req).await
 }
 
+/// `resolve_runtime_provider` with `home`'s config and secrets as the context.
+pub fn resolve_route(
+    config: &Config,
+    secrets: &Secrets,
+    home: &Path,
+    req: &Request,
+) -> Result<Runtime, ResolveError> {
+    let env = |k: &str| secrets.get(k);
+    let home_display = home.display().to_string();
+    let ctx = Ctx {
+        config,
+        env: &env,
+        home_display: &home_display,
+    };
+    resolve::resolve_runtime_provider(&ctx, req)
+}
+
+/// `auxiliary.<task>.<key>`, trimmed (`""` when unset).
+pub fn task_setting(config: &Config, task: &str, key: &str) -> String {
+    config
+        .get(&format!("auxiliary.{task}.{key}"))
+        .filter(|v| !v.is_null())
+        .map(hermes_core::config::py_display)
+        .unwrap_or_default()
+        .trim()
+        .to_string()
+}
+
 /// The served route plus how to reach it.
 #[derive(Debug, Clone)]
 pub struct Active {

@@ -7,6 +7,7 @@
 //! - [`reset_skill_view_dedup`]: call on context compression.
 //! - [`apply_skill_pending`] / [`skill_pending_diff`]: `/skills approve|diff` replay of staged writes.
 
+pub mod bundles;
 pub mod catalog;
 pub mod guard;
 mod guard_patterns;

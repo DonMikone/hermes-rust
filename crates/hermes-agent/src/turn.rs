@@ -320,9 +320,33 @@ impl Agent {
         Box::pin(self.run_turn_inner(input, events))
     }
 
+    /// [`Agent::run_turn`] handing each event to `on_event` as it streams; returns once the turn
+    /// ended and every event it queued was handed over. The agent keeps its event sink after the
+    /// turn (post-turn review summaries, titles), so a consumer must not wait for the channel to
+    /// close.
+    pub async fn run_turn_streaming(
+        &mut self,
+        input: TurnInput,
+        mut on_event: impl FnMut(Event) + Send,
+    ) -> TurnResult {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut turn = self.run_turn(input, tx);
+        let r = loop {
+            tokio::select! {
+                r = &mut turn => break r,
+                Some(ev) = rx.recv() => on_event(ev),
+            }
+        };
+        while let Ok(ev) = rx.try_recv() {
+            on_event(ev);
+        }
+        r
+    }
+
     async fn run_turn_inner(&mut self, input: TurnInput, events: EventSink) -> TurnResult {
         *self.events.lock().unwrap_or_else(|e| e.into_inner()) = Some(events);
         self.warmer.cancel();
+        self.checkpoints.new_turn();
         let mut st = Loop {
             turn_id: uuid::Uuid::new_v4().simple().to_string(),
             exit_reason: "unknown".into(),

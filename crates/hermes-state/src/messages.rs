@@ -1384,6 +1384,146 @@ impl Store {
     }
 }
 
+/// One `/branch` (`session.branch`): the child row and its copied transcript.
+#[derive(Clone, Debug, Default)]
+pub struct BranchSpec {
+    /// Stored parent session.
+    pub parent: String,
+    /// New child id.
+    pub child: String,
+    /// Child title.
+    pub title: String,
+    /// `user` (explicit name) or `derived` (next title in the lineage).
+    pub title_source: String,
+    /// Surface of the child row.
+    pub source: String,
+    pub cwd: Option<String>,
+    pub model: Option<String>,
+    /// Keep only the first N visible rows.
+    pub count: Option<usize>,
+}
+
+/// `_BRANCH_COPY_FIELDS`: reasoning and timeline-marker tags plus the parent's timestamps.
+const BRANCH_COPY_FIELDS: &[&str] = &[
+    "reasoning",
+    "reasoning_content",
+    "reasoning_details",
+    "codex_reasoning_items",
+    "codex_message_items",
+    "display_kind",
+    "display_metadata",
+    "timestamp",
+];
+
+/// `_coerce_message_text`: a string, or the joined text parts.
+fn visible_text(content: Option<&Value>) -> String {
+    match content {
+        Some(Value::String(s)) => s.clone(),
+        Some(Value::Array(parts)) => parts
+            .iter()
+            .filter_map(|p| p.get("text").and_then(Value::as_str))
+            .collect::<Vec<_>>()
+            .join(" "),
+        _ => String::new(),
+    }
+}
+
+impl Store {
+    /// `_persist_branch` over `_visible_branch_history`: a child row (`_branched_from`, the parent's
+    /// system prompt, `_fork_after_row_id`) holding copies of the parent's visible user/assistant rows
+    /// (compression ancestors included). Returns the copied row count; [`Error::NotFound`] when the
+    /// parent has nothing to branch. A child whose transcript or title failed is deleted again.
+    // ponytail: reads the durable display projection only (no live-history reconcile); the
+    // owner flushes every turn before it ends, so an idle session's rows are complete.
+    pub fn branch_session(&self, spec: &BranchSpec) -> Result<usize> {
+        let rows = self.get_messages(
+            &spec.parent,
+            &GetMessages {
+                include_ancestors: true,
+                ..Default::default()
+            },
+        )?;
+        let mut history: Vec<Record> = rows
+            .iter()
+            .filter(|m| {
+                matches!(rec_str(m, "role"), Some("user" | "assistant"))
+                    && !visible_text(m.get("content")).trim().is_empty()
+            })
+            .map(|m| {
+                let mut row = Record::new();
+                row.insert("role".into(), m.get("role").cloned().unwrap_or_default());
+                row.insert(
+                    "content".into(),
+                    m.get("content").cloned().unwrap_or_default(),
+                );
+                for f in BRANCH_COPY_FIELDS {
+                    if let Some(v) = m.get(*f).filter(|v| !v.is_null()) {
+                        row.insert((*f).into(), v.clone());
+                    }
+                }
+                row
+            })
+            .collect();
+        if let Some(n) = spec.count.filter(|n| *n > 0) {
+            history.truncate(n);
+        }
+        if history.is_empty() {
+            return Err(Error::NotFound);
+        }
+        let prompt = self
+            .get_session(&spec.parent)?
+            .and_then(|p| {
+                p.get("system_prompt")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+            })
+            .filter(|p| !p.is_empty());
+        let mut cfg = Record::new();
+        cfg.insert("_branched_from".into(), spec.parent.clone().into());
+        self.create_session(&crate::NewSession {
+            id: spec.child.clone(),
+            source: spec.source.clone(),
+            model: spec.model.clone(),
+            model_config: Some(cfg),
+            system_prompt: prompt,
+            parent_session_id: Some(spec.parent.clone()),
+            cwd: spec.cwd.clone(),
+            ..Default::default()
+        })?;
+        let copied = (|| {
+            self.append_messages_batch(&spec.child, &mut history, None)?;
+            let last = history
+                .iter()
+                .filter_map(|m| m.get("_row_id").and_then(Value::as_i64))
+                .max()
+                .unwrap_or(0);
+            let mut patch = Record::new();
+            patch.insert("_fork_after_row_id".into(), last.into());
+            self.patch_session_model_config(&spec.child, &patch)?;
+            if spec.title_source == crate::titles::TITLE_SOURCE_USER {
+                self.set_session_title(&spec.child, Some(&spec.title))?;
+            } else {
+                self.set_auto_title(&spec.child, &spec.title, &spec.title_source)?;
+            }
+            Ok(history.len())
+        })();
+        if copied.is_err() {
+            let _ = self.delete_session(&spec.child, true);
+        }
+        copied
+    }
+
+    /// Compare-and-set a `state_meta` row: writes `new` only while the stored value is still `old`.
+    pub fn replace_meta(&self, key: &str, old: &str, new: &str) -> Result<bool> {
+        self.write(|c| {
+            Ok(c.execute(
+                "UPDATE state_meta SET value = ? WHERE key = ? AND value = ?",
+                [new, key, old],
+            )? > 0)
+        })
+    }
+}
+
 /// `_active_transcript_counts`: active rows and their tool calls (list length, 1 for another truthy value).
 pub(crate) fn active_transcript_counts(c: &Connection, session_id: &str) -> Result<(i64, i64)> {
     let mut stmt =

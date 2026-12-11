@@ -70,3 +70,15 @@ and `/deny [all]` semantics: `// upstream drift`).
 |---|---|
 | Multiplexed `start_owner` (named profile locked + own control identity, parked skipped, `served_profiles`, release on drop), `/p/<profile>/api/ws` ticket/prefix agreement, per-call `profile` routing / `profile_mismatch`, agent built in the profile's home | `tests/multiplex.rs::multiplexed_owner_serves_named_profiles_under_p_prefix` |
 | Route parsing / matching, unserved-profile rejection, served set | `multiplex::tests::*` |
+
+## Slash features at the owner (SlashFeatures)
+
+| Upstream test / area | Rust test | Notes |
+|---|---|---|
+| `tests/gateway/test_session_tui_ops_rollback_voice.py`, `tests/hermes_cli/test_gateway_rollback.py` (owner side): `rollback.list/diff/restore/session_diff`, whole-tree restore rewinds the newest turn | `tests/slash_features.rs::rollback_lists_diffs_and_restores_checkpoints` | no ANSI `rendered`, no `undo_hint` (ponytail) |
+| `session.branch` / `session.branch_whole` incl. idempotency key, `prompt.btw`, `/review` completion re-entry, `/bundles` + `/<bundle>`, `/autoprune` + `notification.clear` | `tests/slash_features.rs::branch_btw_review_bundles_autoprune` | |
+| `tests/gateway/test_goal_continuation_drain.py`, `test_goal_max_turns_config.py`, `test_goal_status_notice.py`, `test_loop_command.py`, `test_loop_queued_turn.py` (TUI-owner parts) | `tests/slash_features.rs::goal_judges_after_each_turn_and_loop_wakes_up` | judge fails open against a refused endpoint until the budget pauses |
+| `tests/gateway/test_goal_gate_access.py`, `test_local_goal_gate_owner_admin.py`, `test_goal_kickoff_media.py`, `test_goal_resume_restart.py`, `test_goal_verdict_send.py`, `test_review_command.py`, `test_local_review_*.py` | not translated | messaging-platform admin gating / media kickoff / restart resume of the Python runner |
+| `tests/hermes_cli/test_prune_advisor.py` (run_command parts) | `prune_advisor::tests::{decisions_persist_and_answer_the_question, low_disk_thresholds}` | reclaim estimate / interactive offer not ported (no consumer) |
+| `_fit_frame` (`gateway/session_tui_ops.py`) | `authority::features::tests::frames_cut_at_whole_lines` | own edge test |
+| Real agent through the owner: a turn returns at completion; post-turn events (the model `session.title`) still reach the session stream and `session.info` | `tests/real_agent_events.rs::late_session_title_arrives_after_the_turn` | own regression test (scripted OpenAI-compatible mock) |

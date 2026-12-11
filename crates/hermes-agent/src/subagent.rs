@@ -301,35 +301,28 @@ impl Parent {
             kw.insert("child_goal".into(), goal.clone().into());
             agent.hooks.fire_boxed("subagent_start", kw).await;
         }
-        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        let fwd = {
-            let me = self.clone();
-            let base = p.clone();
-            tokio::spawn(async move {
-                while let Some(ev) = rx.recv().await {
-                    match ev {
-                        Event::ToolStart { name, preview, .. } => {
-                            me.emit(Event::SubagentTool(SubagentPayload {
-                                tool_name: Some(name),
-                                text: preview,
-                                ..base.clone()
-                            }))
-                        }
-                        Event::ReasoningDelta { text } => {
-                            me.emit(Event::SubagentThinking(SubagentPayload {
-                                text: Some(text),
-                                ..base.clone()
-                            }))
-                        }
-                        _ => {}
-                    }
-                }
-            })
-        };
+        let (me, base) = (self.clone(), p.clone());
         let result = agent
-            .run_turn(child_task_message(&goal, context.as_deref()).into(), tx)
+            .run_turn_streaming(
+                child_task_message(&goal, context.as_deref()).into(),
+                |ev| match ev {
+                    Event::ToolStart { name, preview, .. } => {
+                        me.emit(Event::SubagentTool(SubagentPayload {
+                            tool_name: Some(name),
+                            text: preview,
+                            ..base.clone()
+                        }))
+                    }
+                    Event::ReasoningDelta { text } => {
+                        me.emit(Event::SubagentThinking(SubagentPayload {
+                            text: Some(text),
+                            ..base.clone()
+                        }))
+                    }
+                    _ => {}
+                },
+            )
             .await;
-        let _ = fwd.await;
         self.control.remove_child(&control);
         let summary = result.final_response.clone().unwrap_or_default();
         let (status, exit_reason) = if result.interrupted {
@@ -621,9 +614,18 @@ impl Parent {
 
 /// The `ctx.delegate` hook of `agent`.
 pub fn delegate_hook(agent: &Agent) -> JsonHook {
+    delegate_hook_routed(agent, None)
+}
+
+/// [`delegate_hook`] whose children run on `runtime` (an internal caller's own route, e.g.
+/// `/review` → `auxiliary.review`) instead of the parent's.
+pub(crate) fn delegate_hook_routed(
+    agent: &Agent,
+    runtime: Option<hermes_llm::resolve::Runtime>,
+) -> JsonHook {
     let parent = Parent {
         opts: agent.opts.clone(),
-        runtime: agent.provider.active.runtime.clone(),
+        runtime: runtime.unwrap_or_else(|| agent.provider.active.runtime.clone()),
         control: agent.control.clone(),
         events: agent.events.clone(),
         subagents: agent.subagents.clone(),

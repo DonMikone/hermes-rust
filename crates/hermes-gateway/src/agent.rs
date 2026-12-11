@@ -58,6 +58,13 @@ pub struct AgentSpec {
     /// Explicit endpoint / key for model routing (`model_routes`); the key is never logged.
     pub base_url: Option<String>,
     pub api_key: Option<String>,
+    /// The owner's shared tool state (process registry for `/agents`, todo, …).
+    pub tool_state: Option<Arc<hermes_tools::state::ToolState>>,
+    /// `session.create {checkpoints: true}` (`--checkpoints`): checkpoints on for this session.
+    pub checkpoints: Option<bool>,
+    /// The session's event stream for what the agent emits outside a turn (a late
+    /// `session.title`, `review.summary`), in the wire form of [`TurnRequest::events`].
+    pub events: Option<UnboundedSender<Value>>,
 }
 
 /// One turn's input.
@@ -94,6 +101,24 @@ pub trait SessionAgent: Send {
     fn run_turn(&mut self, req: TurnRequest) -> BoxFut<'_, TurnOutcome>;
     fn control(&self) -> Arc<dyn AgentControl>;
     fn session_id(&self) -> String;
+    /// `/compress [focus]` outside a turn; `Ok(committed)`.
+    fn compress(&mut self, _focus: Option<String>) -> BoxFut<'_, Result<bool, String>> {
+        Box::pin(async { Err("compression is not available for this agent".to_string()) })
+    }
+    /// `/refine`: spawn the background memory/skills review now.
+    fn refine(&mut self) -> Result<(), String> {
+        Err("/refine is not available for this agent".to_string())
+    }
+    /// `/review [focus]` (`agent/review_engine.py::start_review`): the dispatch result and the
+    /// future running the reviewer to its completion text (delivered back as a turn).
+    fn review(&mut self, _focus: &str) -> Result<(Value, BoxFut<'static, String>), String> {
+        Err("/review is not available for this agent".to_string())
+    }
+    /// `/btw` (`agent/side_question.py`): a detached answer over this agent's live conversation;
+    /// `None` when the agent cannot fork (the owner answers from the stored transcript then).
+    fn side_question(&self, _question: &str) -> Option<BoxFut<'static, Result<String, String>>> {
+        None
+    }
 }
 
 /// Builds agents.

@@ -118,6 +118,8 @@ pub struct ToolCtx {
     pub turn_origin: Option<String>,
     /// A `-q` run started by a Hermes turn, not a person (remote-VCS writes refused).
     pub hermes_launched: bool,
+    /// Filesystem checkpoints taken before file-mutating calls (`agent._checkpoint_mgr`).
+    pub checkpoints: Option<Arc<crate::checkpoint::CheckpointManager>>,
 }
 
 impl ToolCtx {
@@ -148,6 +150,7 @@ impl ToolCtx {
             origin: None,
             turn_origin: None,
             hermes_launched: false,
+            checkpoints: None,
         }
     }
 }

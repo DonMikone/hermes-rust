@@ -12,12 +12,14 @@ use crate::agent::{
     ClarifyResponse, SessionAgent, TurnRequest,
 };
 use crate::{Guard, hex};
+
+mod features;
 use hermes_state::now;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 use tokio::sync::{Notify, mpsc, oneshot};
@@ -166,6 +168,9 @@ struct EventLog {
 
 struct SessState {
     stored_id: String,
+    /// Launch policy from `session.create`: `toolsets`, rendered `skills` preload block.
+    launch_toolsets: Option<Vec<String>>,
+    skills_prompt: Option<String>,
     source: String,
     cwd: Option<String>,
     model: Option<String>,
@@ -184,6 +189,8 @@ struct SessState {
     control: Option<Arc<dyn AgentControl>>,
     platform: String,
     route: Option<String>,
+    /// `session.create {checkpoints: true}`: `checkpoints.enabled` forced on for this session.
+    checkpoints: bool,
 }
 
 /// One live session.
@@ -222,6 +229,10 @@ pub struct Authority {
     me: Weak<Authority>,
     /// Other served profiles' authorities (multiplexed gateway), by profile id.
     siblings: Mutex<HashMap<String, Weak<Authority>>>,
+    /// Tool state shared by every agent of this profile (process registry, …).
+    tools: Arc<hermes_tools::state::ToolState>,
+    /// The `/loop` wakeup ticker runs.
+    loop_ticker: AtomicBool,
 }
 
 fn s(p: &Map<String, Value>, k: &str) -> Option<String> {
@@ -309,6 +320,8 @@ impl Authority {
             sessions: Mutex::new(HashMap::new()),
             me: me.clone(),
             siblings: Mutex::new(HashMap::new()),
+            tools: Arc::default(),
+            loop_ticker: AtomicBool::new(false),
         })
     }
 
@@ -470,6 +483,8 @@ impl Authority {
             }),
             st: Mutex::new(SessState {
                 stored_id: id.clone(),
+                launch_toolsets: None,
+                skills_prompt: None,
                 source: source.into(),
                 cwd,
                 model,
@@ -488,12 +503,23 @@ impl Authority {
                 control: None,
                 platform: platform.into(),
                 route,
+                checkpoints: false,
             }),
             agent: tokio::sync::Mutex::new(None),
             built_with: Mutex::new(TurnOverrides::default()),
             settled: Notify::new(),
         });
+        let active_loop = self.store.as_ref().is_some_and(|st| {
+            st.get_meta(&format!("loop:{id}"))
+                .ok()
+                .flatten()
+                .and_then(|raw| hermes_agent::loops::LoopState::from_json(&raw))
+                .is_some_and(|l| l.status == "active")
+        });
         self.sessions.guard().insert(id, live.clone());
+        if active_loop {
+            self.ensure_loop_ticker();
+        }
         Ok(live)
     }
 
@@ -863,6 +889,8 @@ impl Authority {
             self.settle(&live, &adm.admission_id, "terminal", Some(out));
             live.events.guard().exec.clear();
             self.publish(&live, "session.info", json!({"running": false}));
+            self.after_turn(&live, outcome.0.as_deref(), &outcome.1)
+                .await;
         }
     }
 
@@ -885,7 +913,16 @@ impl Authority {
             }
             spec.base_url = wanted.base_url.clone();
             spec.api_key = wanted.api_key.clone();
-            spec.ephemeral_system_prompt = wanted.ephemeral_system_prompt.clone();
+            let skills = live
+                .st
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .skills_prompt
+                .clone();
+            spec.ephemeral_system_prompt = match (skills, wanted.ephemeral_system_prompt.clone()) {
+                (Some(a), Some(b)) => Some(format!("{a}\n\n{b}")),
+                (a, b) => a.or(b),
+            };
             *live.built_with.guard() = wanted;
             match (self.factory)(spec).await {
                 Ok(a) => *guard = Some(a),
@@ -940,11 +977,14 @@ impl Authority {
         let completed = forwarder.await.unwrap_or(false);
         let sid = agent.session_id();
         drop(guard);
-        {
+        let rotated = {
             let mut st = live.st.guard();
-            if !sid.is_empty() && sid != st.stored_id {
-                st.stored_id = sid;
-            }
+            (!sid.is_empty() && sid != st.stored_id)
+                .then(|| std::mem::replace(&mut st.stored_id, sid))
+        };
+        if let Some(old) = rotated {
+            let new = live.st.guard().stored_id.clone();
+            self.migrate_automation(&old, &new);
         }
         let status = if out.status.is_empty() {
             "complete".to_string()
@@ -985,12 +1025,248 @@ impl Authority {
             },
             model: st.model.clone(),
             provider: st.provider.clone(),
-            enabled_toolsets: None,
+            enabled_toolsets: st.launch_toolsets.clone(),
             approval: Some(self.approval_hook(live)),
             clarify: Some(self.clarify_hook(live)),
             ephemeral_system_prompt: None,
             base_url: None,
             api_key: None,
+            tool_state: Some(self.tools.clone()),
+            checkpoints: st.checkpoints.then_some(true),
+            events: Some(self.session_events(live)),
+        }
+    }
+
+    /// A session-level event stream for its agent: what arrives outside a turn is published on
+    /// the session (the publisher ends with the agent's last sender).
+    fn session_events(&self, live: &Arc<LiveSession>) -> mpsc::UnboundedSender<Value> {
+        let (tx, mut rx) = mpsc::unbounded_channel::<Value>();
+        let (me, lw) = (self.me.clone(), Arc::downgrade(live));
+        tokio::spawn(async move {
+            while let Some(ev) = rx.recv().await {
+                let (Some(me), Some(live)) = (me.upgrade(), lw.upgrade()) else {
+                    return;
+                };
+                let ty = ev["type"].as_str().unwrap_or("").to_string();
+                if ty.is_empty() {
+                    continue;
+                }
+                if ty == "session.title"
+                    && let Some(t) = ev["payload"]["title"].as_str()
+                {
+                    live.st.guard().title = Some(t.to_string());
+                }
+                me.publish(&live, &ty, ev.get("payload").cloned().unwrap_or(json!({})));
+            }
+        });
+        tx
+    }
+
+    /// The session's agent, built when absent (off-turn slash commands).
+    async fn idle_agent<'a>(
+        &self,
+        live: &'a Arc<LiveSession>,
+        what: &str,
+    ) -> Result<tokio::sync::MutexGuard<'a, Option<Box<dyn SessionAgent>>>, RpcError> {
+        if self.handle_running(live) {
+            let mut e = RpcError::refusal("session_busy");
+            e.message = format!("session busy — wait for the current turn to finish, then /{what}");
+            return Err(e);
+        }
+        let mut guard = live.agent.lock().await;
+        if guard.is_none() {
+            let spec = self.spec_for(live);
+            let agent = (self.factory)(spec).await.map_err(|m| {
+                let mut e = RpcError::refusal("agent_unavailable");
+                e.message = m;
+                e
+            })?;
+            *guard = Some(agent);
+            *live.built_with.guard() = TurnOverrides::default();
+        }
+        Ok(guard)
+    }
+
+    /// `session.compress` / `/compress [focus]` on an idle session.
+    pub async fn compress_session(&self, live: &Arc<LiveSession>, focus: Option<String>) -> Rpc {
+        let mut g = self.idle_agent(live, "compress").await?;
+        let ok = g
+            .as_mut()
+            .expect("agent")
+            .compress(focus)
+            .await
+            .map_err(|m| {
+                let mut e = RpcError::refusal("compress_failed");
+                e.message = m;
+                e
+            })?;
+        Ok(json!({"status": if ok { "compressed" } else { "aborted" }, "compressed": ok}))
+    }
+
+    /// `/refine`: background memory/skills review of the idle session.
+    pub async fn refine_session(&self, live: &Arc<LiveSession>) -> Rpc {
+        let mut g = self.idle_agent(live, "refine").await?;
+        g.as_mut().expect("agent").refine().map_err(|m| {
+            let mut e = RpcError::refusal("refine_failed");
+            e.message = m;
+            e
+        })?;
+        Ok(
+            json!({"output": "Reviewing this conversation in the background; lessons will be saved to memory/skills."}),
+        )
+    }
+
+    /// `agents.list`: the profile's background processes.
+    pub fn agents_list(&self) -> Value {
+        let rows: Vec<Value> = self
+            .tools
+            .processes
+            .list(None)
+            .into_iter()
+            .map(|p| {
+                json!({"session_id": p["session_id"], "command": p["command"], "status": p["status"],
+                       "uptime": p["uptime_seconds"].as_i64().unwrap_or(0)})
+            })
+            .collect();
+        json!({"processes": rows})
+    }
+
+    /// `prompt.background`: run `text` on a fresh session; the answer lands on the parent as
+    /// `background.complete {task_id, text}`.
+    pub fn background(&self, parent: &Arc<LiveSession>, principal: &str, text: &str) -> Rpc {
+        let (source, platform, cwd, model, provider) = {
+            let st = parent.st.guard();
+            (
+                st.source.clone(),
+                st.platform.clone(),
+                st.cwd.clone(),
+                st.model.clone(),
+                st.provider.clone(),
+            )
+        };
+        let child =
+            self.open_session(None, &source, &platform, cwd, model, provider, None, None)?;
+        let task_id = format!("bg_{}", &uuid::Uuid::new_v4().simple().to_string()[..12]);
+        let receipt = self.submit(&child, principal, &task_id, text, None)?;
+        let aid = receipt["admission_id"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
+        let (me, parent, tid) = (self.this(), parent.clone(), task_id.clone());
+        tokio::spawn(async move {
+            let (outcome, result) = me.wait_settled(&child, &aid).await.unwrap_or_default();
+            let answer = result["final_response"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string();
+            me.publish(
+                &parent,
+                "background.complete",
+                json!({"task_id": tid, "text": answer, "status": outcome, "session_id": child.id}),
+            );
+            me.close_session(&child.id);
+        });
+        Ok(json!({"task_id": task_id}))
+    }
+
+    /// `command.dispatch` / `slash.exec`: owner-side slash built-ins.
+    async fn slash(
+        &self,
+        viewer: &Viewer,
+        params: &Map<String, Value>,
+        name: &str,
+        arg: &str,
+    ) -> Rpc {
+        let live = s(params, "session_id").and_then(|id| self.find_session(&id));
+        let cwd = live
+            .as_ref()
+            .and_then(|l| l.st.guard().cwd.clone())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
+        if let Some(r) = crate::commands::dispatch_prompt(name, arg, &self.config, &cwd) {
+            return r.map_err(|m| RpcError {
+                code: 4004,
+                message: m,
+                data: Value::Null,
+            });
+        }
+        let need = |what: &str| {
+            live.clone().ok_or_else(|| RpcError {
+                code: 4001,
+                message: format!("no active session to {what}"),
+                data: Value::Null,
+            })
+        };
+        match name {
+            "compress" | "compact" => {
+                let l = need("compress")?;
+                let focus = Some(arg.trim().to_string()).filter(|f| !f.is_empty());
+                let r = self.compress_session(&l, focus).await?;
+                let out = if r["compressed"] == true {
+                    "🗜️ Context compressed."
+                } else {
+                    "Nothing to compress yet."
+                };
+                Ok(json!({"type": "exec", "output": out}))
+            }
+            "refine" => {
+                let l = need("refine")?;
+                let r = self.refine_session(&l).await?;
+                Ok(json!({"type": "exec", "output": r["output"]}))
+            }
+            "bg" | "background" => {
+                let l = need("run in the background")?;
+                if arg.trim().is_empty() {
+                    return Err(RpcError {
+                        code: 4004,
+                        message: "usage: /bg <prompt>".into(),
+                        data: Value::Null,
+                    });
+                }
+                let r = self.background(&l, &viewer.principal, arg)?;
+                Ok(
+                    json!({"type": "exec", "output": format!("Started background task {}", r["task_id"].as_str().unwrap_or(""))}),
+                )
+            }
+            "goal" => self.goal_command(live, arg).await,
+            "loop" => self.loop_command(live, arg),
+            "review" => self.review(live, &viewer.principal, arg).await,
+            "bundles" => Ok(
+                json!({"type": "exec", "output": hermes_tools::skills::bundles::bundles_listing(&self.home)}),
+            ),
+            "autoprune" => self.autoprune(live.as_ref(), arg),
+            "agents" | "tasks" => {
+                let rows = self.agents_list();
+                let lines: Vec<String> = rows["processes"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|p| {
+                        format!(
+                            "{} {} ({}s) {}",
+                            p["status"].as_str().unwrap_or(""),
+                            p["session_id"].as_str().unwrap_or(""),
+                            p["uptime"],
+                            p["command"].as_str().unwrap_or("")
+                        )
+                    })
+                    .collect();
+                let out = if lines.is_empty() {
+                    "No active agents or background processes.".to_string()
+                } else {
+                    lines.join("\n")
+                };
+                Ok(json!({"type": "exec", "output": out}))
+            }
+            _ => self
+                .bundle_command(live.as_ref(), name, arg)
+                .unwrap_or_else(|| {
+                    Err(RpcError {
+                        code: 4018,
+                        message: format!("not a quick/plugin/bundle/skill command: {name}"),
+                        data: Value::Null,
+                    })
+                }),
         }
     }
 
@@ -1323,9 +1599,50 @@ impl Authority {
             "ping" => Ok(json!({"ok": true})),
             "runtime.describe" => Ok(self.describe()),
             "client.hello" => self.hello(viewer, params),
+            "command.dispatch" => {
+                let name = s(params, "name").unwrap_or_default();
+                let name = name.trim_start_matches('/').to_string();
+                let arg = s(params, "arg").unwrap_or_default();
+                self.slash(viewer, params, &name, &arg).await
+            }
+            "slash.exec" => {
+                let cmd = s(params, "command").unwrap_or_default();
+                let cmd = cmd.trim().trim_start_matches('/');
+                let (name, arg) = cmd.split_once(char::is_whitespace).unwrap_or((cmd, ""));
+                self.slash(viewer, params, &name.to_lowercase(), arg.trim())
+                    .await
+            }
+            "session.compress" => {
+                let live = self.live_for(viewer, params, false)?;
+                self.compress_session(&live, s(params, "focus_topic")).await
+            }
+            "prompt.background" => {
+                let live = self.live_for(viewer, params, true)?;
+                let text = s(params, "text").ok_or_else(|| RpcError::refusal("invalid_params"))?;
+                self.background(&live, &viewer.principal, &text)
+            }
+            "agents.list" => Ok(self.agents_list()),
+            "prompt.btw" => {
+                let live = self.live_for(viewer, params, true)?;
+                self.btw(&live, &s(params, "text").unwrap_or_default())
+                    .await
+            }
+            "session.branch" | "session.branch_whole" => {
+                self.branch(viewer, params, method == "session.branch_whole")
+            }
+            "rollback.list" | "rollback.restore" | "rollback.diff" | "rollback.session_diff" => {
+                self.rollback(viewer, method, params).await
+            }
             "session.create" => {
                 closed_keys(params, CREATE_KEYS, &[])?;
                 self.require(viewer, "session:create")?;
+                if params.get("checkpoints").is_some_and(|v| !v.is_boolean()) {
+                    return Err(RpcError {
+                        code: 4001,
+                        message: "invalid_params".into(),
+                        data: json!({"reason": "invalid_params", "field": "checkpoints", "detail": "must be a boolean"}),
+                    });
+                }
                 let source = s(params, "source").unwrap_or_else(|| "cli".into());
                 if !CREATE_SOURCES.contains(&source.as_str()) {
                     return Err(RpcError::invalid_params(vec![
@@ -1347,6 +1664,56 @@ impl Authority {
                     s(params, "title"),
                     None,
                 )?;
+                // Launch policy (`CanonicalCreateParams`): `toolsets`, `skills` (rendered once
+                // into the session's system prompt), `yolo` (session approval bypass).
+                let toolsets: Option<Vec<String>> =
+                    params.get("toolsets").and_then(Value::as_array).map(|a| {
+                        a.iter()
+                            .filter_map(Value::as_str)
+                            .map(str::to_string)
+                            .collect()
+                    });
+                let skills: Vec<String> = params
+                    .get("skills")
+                    .and_then(Value::as_array)
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(Value::as_str)
+                            .map(str::to_string)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let skills_prompt = if skills.is_empty() {
+                    None
+                } else {
+                    let (prompt, loaded, missing) =
+                        crate::cron::build_preloaded_skills_prompt(&self.home, &skills);
+                    if loaded.is_empty() {
+                        self.close_session(&live.id);
+                        let mut e = RpcError::refusal("skills_not_found");
+                        e.message = format!("Skill(s) not found: {}", missing.join(", "));
+                        return Err(e);
+                    }
+                    if !missing.is_empty() {
+                        tracing::warn!(
+                            "Skipping skill(s) not found: {}. Continuing with: {}.",
+                            missing.join(", "),
+                            loaded.join(", ")
+                        );
+                    }
+                    Some(prompt)
+                };
+                let stored_id = {
+                    let mut st = live.st.lock().unwrap_or_else(|e| e.into_inner());
+                    st.launch_toolsets = toolsets;
+                    st.skills_prompt = skills_prompt;
+                    st.checkpoints =
+                        params.get("checkpoints").and_then(Value::as_bool) == Some(true);
+                    st.stored_id.clone()
+                };
+                if params.get("yolo").and_then(Value::as_bool) == Some(true) {
+                    hermes_tools::approval::yolo::apply_launch_yolo(&stored_id);
+                }
                 self.attach(viewer, &live, false)
             }
             "session.resume" => {
@@ -1417,7 +1784,19 @@ impl Authority {
                 let req = s(params, "submission_id")
                     .or_else(|| s(params, "input_id"))
                     .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-                let content = s(params, "api_text").map(Value::String);
+                let api_text = s(params, "api_text");
+                // Multimodal input (`/image`, `/paste`, `--image`): OpenAI content parts after
+                // the text part.
+                let content = match params.get("attachments").and_then(Value::as_array) {
+                    Some(parts) if !parts.is_empty() => {
+                        let mut all = vec![
+                            json!({"type": "text", "text": api_text.as_deref().unwrap_or(&text)}),
+                        ];
+                        all.extend(parts.iter().cloned());
+                        Some(Value::Array(all))
+                    }
+                    _ => api_text.map(Value::String),
+                };
                 self.submit(&live, &viewer.principal, &req, &text, content)
             }
             "prompt.receipt" => {

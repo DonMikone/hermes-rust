@@ -16,7 +16,7 @@ pub mod titles;
 mod upstream_sql;
 
 pub use compression::CompressionChild;
-pub use messages::{AnchoredView, GetMessages, MessageWindow};
+pub use messages::{AnchoredView, BranchSpec, GetMessages, MessageWindow};
 pub use search::{SearchQuery, sanitize_fts5_query};
 pub use sessions::{ListOptions, NewSession, TokenUsage};
 pub use store::{DbPragmas, JournalMode, OpenOptions, Patience, ReadOnly, SCHEMA_VERSION, Store};

@@ -767,7 +767,7 @@ impl Inner {
             .get("deliver")
             .cloned()
             .unwrap_or(Value::String("log".into()));
-        if !deliver.as_str().is_some_and(is_dispatchable) {
+        if !deliver.as_str().is_some_and(is_dispatchable_target) {
             warn!("[webhook] Dynamic route '{name}' skipped: unknown delivery target {deliver}.");
             return false;
         }
@@ -1752,8 +1752,8 @@ const BUILTIN_DELIVER_PLATFORMS: [&str; 11] = [
     "qqbot",
 ];
 
-/// `is_dispatchable_target`.
-fn is_dispatchable(target: &str) -> bool {
+/// Whether a route may deliver to `target` (`gateway/webhook_targets.py::is_dispatchable_target`).
+pub fn is_dispatchable_target(target: &str) -> bool {
     matches!(target, "log" | "github_comment") || BUILTIN_DELIVER_PLATFORMS.contains(&target)
 }
 

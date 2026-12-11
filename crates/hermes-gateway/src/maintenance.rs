@@ -37,7 +37,8 @@ pub fn dispatch(a: &Authority, method: &str, p: &Map<String, Value>) -> Option<R
         "sessions.delete_empty" => delete_empty(a),
         "sessions.import" => import(a, p),
         "cron.create" | "cron.update" | "cron.pause" | "cron.resume" | "cron.trigger"
-        | "cron.remove" => cron(a, method, p),
+        | "cron.remove" | "cron.rearm" => cron(a, method, p),
+        "cron.cancel" => cron_cancel(a, p),
         _ => return None,
     })
 }
@@ -216,11 +217,15 @@ pub fn create_job_from(p: &Map<String, Value>) -> Result<CreateJob, RpcError> {
         paused: p.get("paused").and_then(Value::as_bool).unwrap_or(false),
         paused_reason: s(p, "paused_reason"),
         pinned: p.get("pinned").and_then(Value::as_bool).unwrap_or(false),
-        ..Default::default()
+        interpreter: opt(p.get("interpreter")),
+        timezone: opt(p.get("timezone")),
+        grace_minutes: opt(p.get("grace_minutes")),
+        wrap_response: opt(p.get("wrap_response")),
     })
 }
 
-/// `cron.create|update|pause|resume|trigger|remove` → the job (remove: `{ok: true}`).
+/// `cron.create|update|pause|resume|rearm|trigger|remove` → the job (remove: `{ok: true}`;
+/// rearm: `run_at` re-arms a one-shot, absent = now).
 fn cron(a: &Authority, method: &str, p: &Map<String, Value>) -> Rpc {
     let store = CronStore::open(&a.home);
     if method == "cron.create" {
@@ -240,6 +245,10 @@ fn cron(a: &Authority, method: &str, p: &Map<String, Value>) -> Rpc {
         }
         "cron.pause" => job(store.pause_job(&id, s(p, "reason").as_deref(), false)),
         "cron.resume" => job(store.resume_job(&id)),
+        "cron.rearm" => {
+            let run_at = s(p, "run_at").unwrap_or_else(|| store.clock().now().to_rfc3339());
+            job(store.rearm_oneshot(&id, &run_at))
+        }
         "cron.trigger" => job(store.trigger_job(&id, s(p, "extra_prompt").as_deref())),
         _ => store
             .remove_job(&id, false)
@@ -248,6 +257,35 @@ fn cron(a: &Authority, method: &str, p: &Map<String, Value>) -> Rpc {
     found
         .map_err(failed)?
         .ok_or_else(|| failed(format!("Job '{id}' not found")))
+}
+
+/// `cron.cancel` (`cronjob(action="cancel")`): stop the job's live run; the schedule is untouched.
+/// Returns `{job, cancelled, execution_id, pid, detail}`.
+fn cron_cancel(a: &Authority, p: &Map<String, Value>) -> Rpc {
+    let store = CronStore::open(&a.home);
+    let r = s(p, "id").ok_or_else(|| RpcError::refusal("invalid_params"))?;
+    let job = store.resolve_job_ref(&r).map_err(failed)?.ok_or_else(|| {
+        failed(format!(
+            "Job with ID or name '{r}' not found. Use cronjob(action='list') to inspect jobs."
+        ))
+    })?;
+    let id = job
+        .get("id")
+        .and_then(Value::as_str)
+        .unwrap_or(&r)
+        .to_string();
+    let pid = hermes_cron::ledger::cancellable_execution(&store, &id)
+        .map_err(failed)?
+        .and_then(|e| e.get("pid").cloned());
+    let res = store
+        .cancel_job_run(&id, s(p, "reason").as_deref())
+        .map_err(failed)?;
+    let mut out = json!({"job": job, "cancelled": res.cancelled, "detail": res.detail});
+    if res.cancelled {
+        out["execution_id"] = json!(res.execution_id);
+        out["pid"] = pid.unwrap_or(Value::Null);
+    }
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -335,6 +373,14 @@ mod tests {
             .unwrap()["name"],
             "renamed"
         );
+        // Nothing in flight: the job is named back, nothing cancelled.
+        let c = call(&a, "cron.cancel", json!({"id": "renamed"})).unwrap();
+        assert_eq!(
+            (c["job"]["id"].as_str(), &c["cancelled"]),
+            (Some(id.as_str()), &json!(false))
+        );
+        // A recurring job cannot be re-armed as a one-shot.
+        assert!(call(&a, "cron.rearm", json!({"id": id})).is_err());
         assert_eq!(
             call(&a, "cron.remove", json!({"id": id})).unwrap(),
             json!({"ok": true})

@@ -8,6 +8,8 @@ use hermes_agent::{Agent, AgentOptions, Control, TurnInput};
 use hermes_tools::spec::{ClarifyFn, ClarifyQuestion as ToolQuestion, ClarifyReply};
 use serde_json::{Map, Value};
 use std::sync::Arc;
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
+use tokio::sync::oneshot;
 
 struct Ctl(Arc<Control>);
 
@@ -23,7 +25,58 @@ impl AgentControl for Ctl {
     }
 }
 
-struct Bridged(Agent);
+/// What the forwarder delivers to: a turn's own stream while it runs, else the session's.
+enum Route {
+    Turn(UnboundedSender<Value>),
+    /// Every event queued so far went to the turn; later ones go to the session stream.
+    Flush(oneshot::Sender<()>),
+}
+
+/// The agent's one event channel, drained for its whole life: a turn's events reach that turn's
+/// stream; what the agent emits after a turn (a late `session.title`, `review.summary`) reaches the
+/// session's stream. Ends once the agent and every task holding its sink are gone.
+async fn forward(
+    mut rx: UnboundedReceiver<hermes_agent::Event>,
+    mut routes: UnboundedReceiver<Route>,
+    session: Option<UnboundedSender<Value>>,
+) {
+    let mut turn: Option<UnboundedSender<Value>> = None;
+    let mut routes_open = true;
+    let deliver = |turn: &Option<UnboundedSender<Value>>, ev: hermes_agent::Event| {
+        if let (Some(to), Ok(v)) = (
+            turn.as_ref().or(session.as_ref()),
+            serde_json::to_value(&ev),
+        ) {
+            let _ = to.send(v);
+        }
+    };
+    loop {
+        tokio::select! {
+            biased;
+            r = routes.recv(), if routes_open => match r {
+                Some(Route::Turn(to)) => turn = Some(to),
+                Some(Route::Flush(ack)) => {
+                    while let Ok(ev) = rx.try_recv() {
+                        deliver(&turn, ev);
+                    }
+                    turn = None;
+                    let _ = ack.send(());
+                }
+                None => routes_open = false,
+            },
+            ev = rx.recv() => match ev {
+                Some(ev) => deliver(&turn, ev),
+                None => return,
+            },
+        }
+    }
+}
+
+struct Bridged {
+    agent: Agent,
+    sink: hermes_agent::EventSink,
+    routes: UnboundedSender<Route>,
+}
 
 impl SessionAgent for Bridged {
     fn run_turn(&mut self, req: TurnRequest) -> BoxFut<'_, TurnOutcome> {
@@ -36,17 +89,13 @@ impl SessionAgent for Bridged {
                 },
                 None => TurnInput::from(req.text),
             };
-            let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<hermes_agent::Event>();
-            let out = req.events;
-            let forward = tokio::spawn(async move {
-                while let Some(ev) = rx.recv().await {
-                    if let Ok(v) = serde_json::to_value(&ev) {
-                        let _ = out.send(v);
-                    }
-                }
-            });
-            let r = self.0.run_turn(input, tx).await;
-            let _ = forward.await;
+            let _ = self.routes.send(Route::Turn(req.events));
+            let r = self.agent.run_turn(input, self.sink.clone()).await;
+            // The turn's stream closes once its events are delivered; later ones go to the session.
+            let (ack, flushed) = oneshot::channel();
+            if self.routes.send(Route::Flush(ack)).is_ok() {
+                let _ = flushed.await;
+            }
             TurnOutcome {
                 final_response: r.final_response.clone(),
                 status: r.status().to_string(),
@@ -57,10 +106,28 @@ impl SessionAgent for Bridged {
         })
     }
     fn control(&self) -> Arc<dyn AgentControl> {
-        Arc::new(Ctl(self.0.control()))
+        Arc::new(Ctl(self.agent.control()))
     }
     fn session_id(&self) -> String {
-        self.0.session_id().to_string()
+        self.agent.session_id().to_string()
+    }
+    fn compress(&mut self, focus: Option<String>) -> BoxFut<'_, Result<bool, String>> {
+        Box::pin(async move { Ok(self.agent.compress(focus.as_deref()).await) })
+    }
+    fn refine(&mut self) -> Result<(), String> {
+        // ponytail: reviews memory and skills both; upstream gates skills on `skill_manage`
+        // being among the agent's tools.
+        hermes_agent::review::spawn(&self.agent, true, true);
+        Ok(())
+    }
+    fn review(&mut self, focus: &str) -> Result<(Value, BoxFut<'static, String>), String> {
+        hermes_agent::review_engine::start_review(&self.agent, focus)
+    }
+    fn side_question(&self, question: &str) -> Option<BoxFut<'static, Result<String, String>>> {
+        Some(hermes_agent::side_question::answer_side_question(
+            &self.agent,
+            question,
+        ))
     }
 }
 
@@ -105,25 +172,20 @@ pub fn factory() -> AgentFactory {
             o.unattended = spec.unattended;
             // Explicit endpoint/key → resolve the runtime like upstream `_apply_provider_runtime`.
             if spec.base_url.is_some() || spec.api_key.is_some() {
-                let secrets = hermes_agent::runtime::Secrets::load(&o.home);
-                let env = |k: &str| secrets.get(k);
-                let home_display = o.home.display().to_string();
-                let ctx = hermes_llm::resolve::Ctx {
-                    config: &o.config,
-                    env: &env,
-                    home_display: &home_display,
-                };
                 let req = hermes_llm::resolve::Request {
                     requested: spec.provider.clone().unwrap_or_default(),
                     explicit_api_key: spec.api_key.unwrap_or_default(),
                     explicit_base_url: spec.base_url.unwrap_or_default(),
                     target_model: spec.model.clone().unwrap_or_default(),
                 };
+                let secrets = hermes_agent::runtime::Secrets::load(&o.home);
                 o.runtime = Some(
-                    hermes_llm::resolve::resolve_runtime_provider(&ctx, &req)
+                    hermes_agent::runtime::resolve_route(&o.config, &secrets, &o.home, &req)
                         .map_err(|e| e.to_string())?,
                 );
             }
+            o.tool_state = spec.tool_state;
+            o.checkpoints = spec.checkpoints;
             o.model = spec.model;
             o.provider = spec.provider;
             o.enabled_toolsets = spec.enabled_toolsets;
@@ -131,7 +193,14 @@ pub fn factory() -> AgentFactory {
             o.clarify = spec.clarify.map(clarify_fn);
             o.ephemeral_system_prompt = spec.ephemeral_system_prompt;
             let agent = Agent::new(o).await.map_err(|e| e.to_string())?;
-            Ok(Box::new(Bridged(agent)) as Box<dyn SessionAgent>)
+            let (sink, rx) = tokio::sync::mpsc::unbounded_channel();
+            let (routes, routes_rx) = tokio::sync::mpsc::unbounded_channel();
+            tokio::spawn(forward(rx, routes_rx, spec.events));
+            Ok(Box::new(Bridged {
+                agent,
+                sink,
+                routes,
+            }) as Box<dyn SessionAgent>)
         })
     })
 }

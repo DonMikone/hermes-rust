@@ -109,6 +109,9 @@ pub struct AgentOptions {
     pub blocked_tools: Vec<String>,
     /// Multiplier on every retry/backoff wait (1.0 = upstream timing; tests use 0).
     pub retry_wait_scale: f64,
+    /// Session launch override of `checkpoints.enabled` (`session.create {checkpoints: true}`,
+    /// `--checkpoints`); `None` follows config.
+    pub checkpoints: Option<bool>,
 }
 
 impl AgentOptions {
@@ -157,6 +160,7 @@ impl AgentOptions {
             ephemeral_system_prompt: None,
             blocked_tools: Vec::new(),
             retry_wait_scale: 1.0,
+            checkpoints: None,
         }
     }
 }
@@ -256,6 +260,8 @@ pub struct Agent {
     pub(crate) events: Arc<Mutex<Option<EventSink>>>,
     pub(crate) context_length: Option<u64>,
     pub(crate) session_start: chrono::DateTime<chrono::FixedOffset>,
+    /// Filesystem checkpoint manager (`checkpoints.*`; not a tool).
+    pub(crate) checkpoints: Arc<hermes_tools::checkpoint::CheckpointManager>,
 }
 
 fn u64_at(config: &Config, path: &str, default: u64) -> u64 {
@@ -353,6 +359,14 @@ impl Agent {
             events: Arc::new(Mutex::new(None)),
             context_length: None,
             session_start: chrono::Local::now().fixed_offset(),
+            checkpoints: Arc::new({
+                let mut m =
+                    hermes_tools::checkpoint::CheckpointManager::from_config(&config, &opts.home);
+                if opts.checkpoints == Some(true) {
+                    m.enabled = true;
+                }
+                m
+            }),
             opts,
         };
         let ctx_len = crate::compaction::context_length(&config, agent.provider.model());
@@ -516,6 +530,7 @@ impl Agent {
         ctx.clarify = self.opts.clarify.clone();
         ctx.approval_prompt = self.opts.approval_prompt.clone();
         ctx.cron_run = self.opts.cron.clone();
+        ctx.checkpoints = Some(self.checkpoints.clone());
         if with_hooks {
             ctx.aux = Some(self.aux_fn());
             ctx.delegate = Some(crate::subagent::delegate_hook(self));

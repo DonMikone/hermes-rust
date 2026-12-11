@@ -1,0 +1,20 @@
+//! Subcommand implementations.
+
+pub mod config;
+pub mod cron;
+pub mod dashboard;
+pub mod gateway;
+pub mod hooks;
+pub mod insights;
+pub mod logs;
+pub mod mcp;
+pub mod memory;
+pub mod model;
+pub mod pairing;
+pub mod profile;
+pub mod sessions;
+pub mod skills;
+pub mod status;
+pub mod stt;
+pub mod tools;
+pub mod webhook;

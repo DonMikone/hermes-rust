@@ -944,7 +944,7 @@ pub fn session_disabled_toolsets(
 // ---------------------------------------------------------------------------------------------
 // Platform resolver
 
-fn allowed_for_platform(ts: &str, platform: &str) -> bool {
+pub fn toolset_allowed_for_platform(ts: &str, platform: &str) -> bool {
     TOOLSET_PLATFORM_RESTRICTIONS
         .iter()
         .filter(|(t, _)| *t == ts)
@@ -1043,7 +1043,7 @@ fn configurable_subset_of(
 ) -> BTreeSet<String> {
     CONFIGURABLE_TOOLSETS
         .iter()
-        .filter(|(k, _, _)| allowed_for_platform(k, platform))
+        .filter(|(k, _, _)| toolset_allowed_for_platform(k, platform))
         .filter(|(k, _, _)| {
             let ts: BTreeSet<String> = resolve_toolset(reg, k, false).into_iter().collect();
             !ts.is_empty() && ts.is_subset(tool_names)
@@ -1275,7 +1275,7 @@ pub fn get_platform_tools(
     let mut enabled = if toolset_names.iter().any(|t| explicit_known.contains(t)) {
         let mut e: BTreeSet<String> = toolset_names
             .iter()
-            .filter(|t| explicit_known.contains(*t) && allowed_for_platform(t, platform))
+            .filter(|t| explicit_known.contains(*t) && toolset_allowed_for_platform(t, platform))
             .cloned()
             .collect();
         let composite: BTreeSet<String> = toolset_names
@@ -1299,7 +1299,7 @@ pub fn get_platform_tools(
             .collect();
         let mut e = configurable_subset_of(reg, &all, platform);
         let mut off = default_off_toolsets(platform, explicitly_configured);
-        if allowed_for_platform("x_search", platform) && xai_credentials_present(home) {
+        if toolset_allowed_for_platform("x_search", platform) && xai_credentials_present(home) {
             e.insert("x_search".into());
             off.remove("x_search");
         }

@@ -4,6 +4,7 @@
 #![cfg_attr(test, allow(clippy::field_reassign_with_default))]
 
 pub mod approval;
+pub mod checkpoint;
 pub mod clarify;
 pub mod credential_files;
 pub mod cronjob;

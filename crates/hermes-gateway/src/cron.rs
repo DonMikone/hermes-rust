@@ -173,18 +173,50 @@ pub fn build_job_prompt(
 }
 
 fn find_skill(dir: &Path, name: &str) -> Option<String> {
-    let direct = dir.join(name).join("SKILL.md");
-    if let Ok(b) = std::fs::read_to_string(&direct) {
-        return Some(b);
+    find_skill_dir(dir, name).map(|(_, body)| body)
+}
+
+fn find_skill_dir(dir: &Path, name: &str) -> Option<(std::path::PathBuf, String)> {
+    let direct = dir.join(name);
+    if let Ok(b) = std::fs::read_to_string(direct.join("SKILL.md")) {
+        return Some((direct, b));
     }
     for e in std::fs::read_dir(dir).ok()?.flatten() {
         if e.path().is_dir()
-            && let Some(b) = find_skill(&e.path(), name)
+            && let Some(found) = find_skill_dir(&e.path(), name)
         {
-            return Some(b);
+            return Some(found);
         }
     }
     None
+}
+
+/// `build_preloaded_skills_prompt` (`-s/--skills` → `session.create {skills}`):
+/// `(prompt, loaded, missing)`.
+// ponytail: block = activation note + SKILL.md + skill dir; upstream's preprocessing, config
+// injection, setup notes, supporting-file list and disabled-skill gate are not ported.
+pub fn build_preloaded_skills_prompt(
+    home: &Path,
+    names: &[String],
+) -> (String, Vec<String>, Vec<String>) {
+    let (mut blocks, mut loaded, mut missing) = (Vec::new(), Vec::new(), Vec::new());
+    for name in names.iter().map(|n| n.trim()).filter(|n| !n.is_empty()) {
+        if loaded.iter().any(|l| l == name) || missing.iter().any(|m| m == name) {
+            continue;
+        }
+        match find_skill_dir(&home.join("skills"), name) {
+            Some((dir, body)) => {
+                blocks.push(format!(
+                    "[IMPORTANT: The user launched this CLI session with the \"{name}\" skill preloaded. Treat its instructions as active guidance for the duration of this session unless the user overrides them.]\n\n{}\n\n[Skill directory: {}]",
+                    body.trim(),
+                    dir.display()
+                ));
+                loaded.push(name.to_string());
+            }
+            None => missing.push(name.to_string()),
+        }
+    }
+    (blocks.join("\n\n"), loaded, missing)
 }
 
 /// The run document saved under `cron/output/<job>/<timestamp>.md`.

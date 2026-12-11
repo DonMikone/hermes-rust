@@ -10,6 +10,7 @@ use crate::hooks::{Hooks, PreToolAction};
 use crate::planner::{self, Segment};
 use futures::StreamExt;
 use hermes_llm::Message;
+use hermes_tools::checkpoint::CheckpointManager;
 use hermes_tools::{Registry, ToolCtx};
 use serde_json::{Map, Value, json};
 use std::collections::HashSet;
@@ -183,6 +184,85 @@ enum Ran {
 }
 
 impl Exec<'_> {
+    /// The enabled checkpoint manager, unless the terminal backend is a container (its paths are
+    /// not this host's).
+    fn checkpoints(&self) -> Option<Arc<CheckpointManager>> {
+        self.ctx
+            .checkpoints
+            .clone()
+            .filter(|m| m.enabled)
+            .filter(|_| CheckpointManager::unsupported_backend_reason(&self.ctx.config).is_none())
+    }
+
+    /// `_ensure_file_checkpoint` + the destructive-terminal snapshot, before the call runs.
+    async fn checkpoint_before(&self, name: &str, args: &Value) {
+        let Some(mgr) = self.checkpoints() else {
+            return;
+        };
+        if args.get("device").and_then(Value::as_str) == Some("user") {
+            return;
+        }
+        let (target, file, reason) = match name {
+            "write_file" | "patch" => {
+                let Some(p) = args
+                    .get("path")
+                    .and_then(Value::as_str)
+                    .filter(|p| !p.is_empty())
+                else {
+                    return;
+                };
+                (
+                    hermes_tools::files::resolve_for_task(&self.ctx, p),
+                    true,
+                    format!("before {name}"),
+                )
+            }
+            "terminal" => {
+                let cmd = args.get("command").and_then(Value::as_str).unwrap_or("");
+                if !hermes_tools::checkpoint::is_destructive_command(cmd) {
+                    return;
+                }
+                let cwd = args
+                    .get("workdir")
+                    .and_then(Value::as_str)
+                    .map(std::path::PathBuf::from)
+                    .unwrap_or_else(|| hermes_tools::files::base_dir(&self.ctx));
+                let head: String = cmd.chars().take(60).collect();
+                (cwd, false, format!("before terminal: {head}"))
+            }
+            _ => return,
+        };
+        let _ = tokio::task::spawn_blocking(move || {
+            let dir = if file {
+                mgr.get_working_dir_for_path(&target)
+            } else {
+                target
+            };
+            mgr.ensure_checkpoint(&dir, &reason)
+        })
+        .await;
+    }
+
+    /// Feed the agent-write ledger after a landed `write_file` / `patch` (safe `/rollback`).
+    // ponytail: records the call's `path` argument; upstream also parses V4A multi-file patches.
+    async fn record_agent_write(&self, name: &str, arguments: &str) {
+        if !matches!(name, "write_file" | "patch") {
+            return;
+        }
+        let Some(mgr) = self.checkpoints() else {
+            return;
+        };
+        let Some(path) = serde_json::from_str::<Value>(arguments)
+            .ok()
+            .and_then(|a| a.get("path").and_then(Value::as_str).map(str::to_owned))
+            .filter(|p| !p.is_empty())
+        else {
+            return;
+        };
+        let target = hermes_tools::files::resolve_for_task(&self.ctx, &path);
+        let _ = tokio::task::spawn_blocking(move || mgr.record_agent_write(&target)).await;
+    }
+
     fn emit(&self, e: Event) {
         let _ = self.events.send(e);
     }
@@ -266,6 +346,7 @@ impl Exec<'_> {
                     "skill_manage" => report.used_skill_manage = true,
                     _ => {}
                 }
+                self.checkpoint_before(&call.name, &args).await;
                 self.run_dispatch(call, args, started, deadline).await
             }
         };
@@ -273,6 +354,9 @@ impl Exec<'_> {
             Ran::Done(r, d) => (r, d, false),
             Ran::Blocked(r) => (r, 0.0, true),
         };
+        if !blocked && !result_is_error(&raw) {
+            self.record_agent_write(&call.name, &call.arguments).await;
+        }
         let persisted = if blocked {
             raw.clone()
         } else {

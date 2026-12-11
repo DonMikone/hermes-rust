@@ -112,7 +112,7 @@ pub fn expand_tilde(p: &str) -> String {
     }
 }
 
-fn is_container_backend(t: &str) -> bool {
+pub(crate) fn is_container_backend(t: &str) -> bool {
     matches!(
         t,
         "docker" | "singularity" | "modal" | "daytona" | "vercel_sandbox"
