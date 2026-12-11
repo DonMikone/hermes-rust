@@ -14,11 +14,12 @@ and `/deny [all]` semantics: `// upstream drift`).
 | `TestApprovalOnce` | messaging test (`/approve` → `gateway.approve.once_singular`, tool sees `once`) | |
 | `TestApprovalDenyReachesToolLayer` | messaging test (`/deny` → tool sees `deny`) | |
 | `TestApprovalRepromptsOnce` | `tests/ws_runtime.rs` (`already_resolved` on a second respond) | upstream: a resolved prompt is never re-asked |
-| `TestApprovalCancellationDenies` | — | gap: not separately tested; a cancelled turn's parked prompt resolves through `Authority::interrupt` |
+| `TestApprovalCancellationDenies` | messaging test (`/stop` while parked → tool sees `deny`) | interrupt settles parked prompts (`approval.settled`) |
 | `TestApproveOutsideChatDenies` | messaging test (`gateway.approve.no_pending`) | |
 | `TestAllowlistDropsUnknownChat` | messaging test + `authz::tests::*` | allowlist configured → `ignore`, no reply, no session |
 | `TestShutdownEndsSessions` | messaging test (exit 0, adapters disconnected, pid file gone) | |
-| `TestShutdownCancelsRunningTurn` | — | gap: drain calls `interrupt_all`; no test with a turn in flight at shutdown |
+| `TestShutdownCancelsRunningTurn` | messaging test (turn parked on approval, shutdown still exits 0 promptly) | drain → `interrupt_all` |
+| upstream `tests/gateway/test_profile_routing*.py`, `profiles_to_serve` tests | `multiplex::tests::*` | specificity order, bot_profile gate, parent channel, parked/standalone skip, unserved-profile rejection |
 | `TestTurnErrorIsReportedInChat` | messaging test (`⚠️ boom`) | |
 | `approval_test.go::TestApprovalPromptShapes`, `TestParseApprovalShapes` | messaging test (text fallback from `gateway.exec_approval.*`) | upstream drift: prompt text is the i18n `text_body` + `text_choice_*` |
 | `cmd/hermes-go/gateway_test.go::TestGatewayPlatformSelection` | `config::tests::env_token_enables_unless_explicitly_disabled`, `platform_blocks_merge_and_promote_extra` | |
@@ -62,3 +63,10 @@ and `/deny [all]` semantics: `// upstream drift`).
   (see final report / PARITY).
 - Remaining `tests/gateway/*` and `tests/tui_gateway/*` files exercise Python internals
   (monkeypatched module seams, asyncio task bookkeeping, logging wording); classified `internal`.
+
+## Multi-profile hosting (own tests)
+
+| Area | Test |
+|---|---|
+| Multiplexed `start_owner` (named profile locked + own control identity, parked skipped, `served_profiles`, release on drop), `/p/<profile>/api/ws` ticket/prefix agreement, per-call `profile` routing / `profile_mismatch`, agent built in the profile's home | `tests/multiplex.rs::multiplexed_owner_serves_named_profiles_under_p_prefix` |
+| Route parsing / matching, unserved-profile rejection, served set | `multiplex::tests::*` |

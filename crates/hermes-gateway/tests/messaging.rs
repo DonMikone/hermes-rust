@@ -266,6 +266,68 @@ async fn messaging_flow_matches_go_core_scenarios() {
     fake.inject("2", "fail", "11");
     fake.wait_for("2", "⚠️ boom").await;
 
+    // TestApprovalCancellationDenies: /stop while the approval is parked → the tool sees deny.
+    let prompts = |f: &Fake| {
+        f.sent
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(_, t)| t.contains("needs your OK"))
+            .count()
+    };
+    let before = prompts(&fake);
+    fake.inject("1", "rm z", "12");
+    for _ in 0..200 {
+        if prompts(&fake) > before {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    let denies = fake
+        .sent
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(_, t)| t.contains("approval=deny"))
+        .count();
+    fake.inject("1", "/stop", "13");
+    fake.wait_for("1", "⚡ Stopped. You can continue this session.")
+        .await;
+    for _ in 0..200 {
+        if fake
+            .sent
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(_, t)| t.contains("approval=deny"))
+            .count()
+            > denies
+        {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert!(
+        fake.sent
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(_, t)| t.contains("approval=deny"))
+            .count()
+            > denies
+    );
+
+    // TestShutdownCancelsRunningTurn: a turn parked on approval must not hold shutdown.
+    let before = prompts(&fake);
+    fake.inject("2", "rm w", "14");
+    for _ in 0..200 {
+        if prompts(&fake) > before {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert!(prompts(&fake) > before);
+
     // TestShutdownEndsSessions
     stop_tx.send(()).unwrap();
     let code = tokio::time::timeout(Duration::from_secs(10), run)

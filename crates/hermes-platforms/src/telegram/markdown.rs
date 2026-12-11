@@ -16,27 +16,7 @@ const EXPANDABLE_QUOTE: &str = "\x00EQ\x00";
 const CLOSER_LOOKBACK: usize = 8;
 
 fn is_mdv2_special(c: char) -> bool {
-    matches!(
-        c,
-        '_' | '*'
-            | '['
-            | ']'
-            | '('
-            | ')'
-            | '~'
-            | '`'
-            | '>'
-            | '#'
-            | '+'
-            | '-'
-            | '='
-            | '|'
-            | '{'
-            | '}'
-            | '.'
-            | '!'
-            | '\\'
-    )
+    r"_*[]()~`>#+-=|{}.!\".contains(c)
 }
 
 /// Backslash-escape every MarkdownV2 special character.
@@ -419,16 +399,16 @@ fn resolve_emphasis(text: &str, stash: &mut Stash) -> String {
         let (closes, opens) = emphasis_marks(d, &depth);
         for kind in closes {
             depth[kind.slot()] -= 1;
-            if depth[kind.slot()] == 0 {
-                if let Some(g) = group.as_mut() {
-                    g.push_str(kind.mark());
-                }
+            if depth[kind.slot()] == 0
+                && let Some(g) = group.as_mut()
+            {
+                g.push_str(kind.mark());
             }
         }
-        if depth == [0, 0] {
-            if let Some(g) = group.take() {
-                parts.push_str(&stash.put(g));
-            }
+        if depth == [0, 0]
+            && let Some(g) = group.take()
+        {
+            parts.push_str(&stash.put(g));
         }
         emit(&mut parts, &mut group, &"*".repeat(d.remaining));
         for kind in opens {
@@ -699,10 +679,10 @@ fn stash_inline_code(text: &str, stash: &mut Stash) -> String {
         let (o_start, o_end) = runs[i];
         let width = o_end - o_start;
         let mut close = next_same[i];
-        if let Some(c) = close {
-            if runs[c].0 > breaks[breaks.partition_point(|&b| b < o_end)] {
-                close = None;
-            }
+        if let Some(c) = close
+            && runs[c].0 > breaks[breaks.partition_point(|&b| b < o_end)]
+        {
+            close = None;
         }
         let Some(c) = close.filter(|_| !literal.contains(&i)) else {
             i += 1;
@@ -743,9 +723,7 @@ fn url_end(url: &str) -> usize {
     while let Some(ch) = url[..end].chars().next_back() {
         if ch == ')' && unclosed > 0 {
             unclosed -= 1;
-        } else if ch == '(' {
-            break;
-        } else if !URL_TAIL_CHARS.contains(ch) {
+        } else if ch == '(' || !URL_TAIL_CHARS.contains(ch) {
             break;
         }
         end -= ch.len_utf8();
@@ -854,10 +832,10 @@ impl<'t> UrlScan<'t> {
         let mut out = self.by_mark.remove("~~").unwrap_or_default();
         out.extend(self.by_mark.remove("||").unwrap_or_default());
         for o in self.by_mark.remove("*").unwrap_or_default() {
-            if let Mark::Star(t) = self.openers[o].mark {
-                if self.stars.delims[t].remaining != 2 {
-                    out.push(o);
-                }
+            if let Mark::Star(t) = self.openers[o].mark
+                && self.stars.delims[t].remaining != 2
+            {
+                out.push(o);
             }
         }
         out
@@ -876,10 +854,10 @@ impl<'t> UrlScan<'t> {
             }
             self.unwind(opener);
             let left = self.stars.delims[at].remaining;
-            if let Some(f) = self.openers[opener].close {
-                if left == 0 || !self.openers[opener].spent {
-                    self.fallbacks[f].0 = false;
-                }
+            if let Some(f) = self.openers[opener].close
+                && (left == 0 || !self.openers[opener].spent)
+            {
+                self.fallbacks[f].0 = false;
             }
             if left == 0 {
                 self.openers[opener].alive = false;
@@ -1064,12 +1042,12 @@ impl<'t> UrlScan<'t> {
     fn release(&mut self, openers: &[usize]) {
         for &o in openers {
             let op = &mut self.openers[o];
-            if op.alive {
-                if let Some(f) = op.close {
-                    let (active, s, e) = self.fallbacks[f];
-                    if active {
-                        self.ends.entry(s).or_insert(e);
-                    }
+            if op.alive
+                && let Some(f) = op.close
+            {
+                let (active, s, e) = self.fallbacks[f];
+                if active {
+                    self.ends.entry(s).or_insert(e);
                 }
             }
             op.alive = false;

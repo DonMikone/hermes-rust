@@ -103,11 +103,33 @@ pub fn factory() -> AgentFactory {
             o.interactive = spec.interactive;
             o.gateway_session = spec.gateway_session;
             o.unattended = spec.unattended;
+            // Explicit endpoint/key → resolve the runtime like upstream `_apply_provider_runtime`.
+            if spec.base_url.is_some() || spec.api_key.is_some() {
+                let secrets = hermes_agent::runtime::Secrets::load(&o.home);
+                let env = |k: &str| secrets.get(k);
+                let home_display = o.home.display().to_string();
+                let ctx = hermes_llm::resolve::Ctx {
+                    config: &o.config,
+                    env: &env,
+                    home_display: &home_display,
+                };
+                let req = hermes_llm::resolve::Request {
+                    requested: spec.provider.clone().unwrap_or_default(),
+                    explicit_api_key: spec.api_key.unwrap_or_default(),
+                    explicit_base_url: spec.base_url.unwrap_or_default(),
+                    target_model: spec.model.clone().unwrap_or_default(),
+                };
+                o.runtime = Some(
+                    hermes_llm::resolve::resolve_runtime_provider(&ctx, &req)
+                        .map_err(|e| e.to_string())?,
+                );
+            }
             o.model = spec.model;
             o.provider = spec.provider;
             o.enabled_toolsets = spec.enabled_toolsets;
             o.approval_prompt = spec.approval;
             o.clarify = spec.clarify.map(clarify_fn);
+            o.ephemeral_system_prompt = spec.ephemeral_system_prompt;
             let agent = Agent::new(o).await.map_err(|e| e.to_string())?;
             Ok(Box::new(Bridged(agent)) as Box<dyn SessionAgent>)
         })

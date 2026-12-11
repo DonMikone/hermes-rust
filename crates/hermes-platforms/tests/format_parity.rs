@@ -83,7 +83,7 @@ fn upstream_split_corpus() {
             got,
             want,
             "split of {:?}…",
-            &input.chars().take(40).collect::<String>()
+            input.chars().take(40).collect::<String>()
         );
     }
     for c in fx["open_entities"].as_array().unwrap() {

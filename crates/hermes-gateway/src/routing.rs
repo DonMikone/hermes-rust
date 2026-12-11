@@ -2,6 +2,7 @@
 //! session, primary copy in `state.db` `gateway_routing` (scope = resolved `sessions_dir`),
 //! mirrored to `<home>/sessions/sessions.json` unless `gateway.write_sessions_json: false`.
 
+use crate::Guard;
 use crate::session::SessionEntry;
 use hermes_state::Store;
 use serde_json::{Map, Value};
@@ -73,18 +74,13 @@ impl RoutingIndex {
 
     /// Entry for a session key.
     pub fn get(&self, key: &str) -> Option<SessionEntry> {
-        self.entries
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(key)
-            .cloned()
+        self.entries.guard().get(key).cloned()
     }
 
     /// Session key whose entry points at `session_id`.
     pub fn key_for_session(&self, session_id: &str) -> Option<String> {
         self.entries
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .guard()
             .iter()
             .find(|(_, e)| e.session_id == session_id)
             .map(|(k, _)| k.clone())
@@ -94,7 +90,7 @@ impl RoutingIndex {
     pub fn put(&self, mut entry: SessionEntry) {
         entry.updated_at = crate::status::utc_now_iso();
         let snapshot = {
-            let mut e = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+            let mut e = self.entries.guard();
             e.insert(entry.session_key.clone(), entry.clone());
             e.clone()
         };

@@ -4,9 +4,10 @@
 //! machine-local token locks and the `--replace` / stop markers.
 
 use crate::pyjson;
+use crate::{Guard, hex};
 use serde_json::{Map, Value, json};
 use std::fs::{File, OpenOptions};
-use std::io::{self, Read, Seek, Write};
+use std::io::{self, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -83,16 +84,7 @@ pub fn process_start_time(pid: i64) -> Option<i64> {
     }
     #[cfg(target_os = "macos")]
     {
-        let pid = i32::try_from(pid).ok()?;
-        let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
-        let size = std::mem::size_of::<libc::proc_bsdinfo>() as i32;
-        // SAFETY: `info` is a properly sized, writable proc_bsdinfo buffer.
-        let n = unsafe {
-            libc::proc_pidinfo(pid, libc::PROC_PIDTBSDINFO, 0, (&raw mut info).cast(), size)
-        };
-        if n != size {
-            return None;
-        }
+        let info = bsdinfo(pid)?;
         let secs = info.pbi_start_tvsec as f64 + info.pbi_start_tvusec as f64 / 1e6;
         Some((secs * 100.0).round() as i64)
     }
@@ -102,6 +94,18 @@ pub fn process_start_time(pid: i64) -> Option<i64> {
         let _ = pid;
         None
     }
+}
+
+#[cfg(target_os = "macos")]
+fn bsdinfo(pid: i64) -> Option<libc::proc_bsdinfo> {
+    let pid = i32::try_from(pid).ok()?;
+    // SAFETY: an all-zero proc_bsdinfo is a valid plain-data value.
+    let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of::<libc::proc_bsdinfo>() as i32;
+    // SAFETY: `info` is a properly sized, writable proc_bsdinfo buffer.
+    let n =
+        unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDTBSDINFO, 0, (&raw mut info).cast(), size) };
+    (n == size).then_some(info)
 }
 
 /// Is `pid` alive (zombies count as dead)?
@@ -146,16 +150,7 @@ fn process_is_zombie(pid: i64) -> bool {
     }
     #[cfg(target_os = "macos")]
     {
-        let Ok(p) = i32::try_from(pid) else {
-            return false;
-        };
-        let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
-        let size = std::mem::size_of::<libc::proc_bsdinfo>() as i32;
-        // SAFETY: sized writable buffer.
-        let n = unsafe {
-            libc::proc_pidinfo(p, libc::PROC_PIDTBSDINFO, 0, (&raw mut info).cast(), size)
-        };
-        n == size && info.pbi_status == libc::SZOMB
+        bsdinfo(pid).is_some_and(|i| i.pbi_status == libc::SZOMB)
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
@@ -455,15 +450,7 @@ pub fn read_pid_record(home: &Path) -> Option<Map<String, Value>> {
 
 /// Read `gateway.lock`'s record.
 pub fn read_lock_record(home: &Path) -> Option<Map<String, Value>> {
-    let mut s = String::new();
-    File::open(lock_path(home))
-        .ok()?
-        .read_to_string(&mut s)
-        .ok()?;
-    match serde_json::from_str(s.trim()) {
-        Ok(Value::Object(m)) => Some(m),
-        _ => None,
-    }
+    read_json_file(&lock_path(home), false)
 }
 
 /// Write `gateway.pid` with O_EXCL (a racing owner's `AlreadyExists` propagates).
@@ -605,7 +592,7 @@ impl RuntimeStatus {
         platform: Option<(&str, PlatformStatus)>,
     ) -> io::Result<()> {
         let snapshot = {
-            let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            let mut st = self.state.guard();
             for (k, v) in fields {
                 st.insert((*k).to_string(), v.clone());
             }
@@ -648,7 +635,7 @@ impl RuntimeStatus {
 
     /// Current snapshot.
     pub fn snapshot(&self) -> Map<String, Value> {
-        self.state.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        self.state.guard().clone()
     }
 }
 
@@ -671,8 +658,7 @@ pub fn lock_dir() -> PathBuf {
 
 fn scope_hash(identity: &str) -> String {
     use sha2::{Digest, Sha256};
-    let d = Sha256::digest(identity.as_bytes());
-    d.iter().take(8).map(|b| format!("{b:02x}")).collect()
+    hex(&Sha256::digest(identity.as_bytes())[..8])
 }
 
 /// `<lock_dir>/<scope>-<sha256(identity)[:16]>.lock`.

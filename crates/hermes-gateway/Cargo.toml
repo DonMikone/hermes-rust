@@ -16,6 +16,7 @@ getrandom = "0.4.4"
 hermes-agent.workspace = true
 hermes-core.workspace = true
 hermes-cron.workspace = true
+hermes-llm.workspace = true
 hermes-state.workspace = true
 hermes-stt.workspace = true
 hermes-tools.workspace = true

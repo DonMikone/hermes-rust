@@ -3,6 +3,7 @@
 //! owned by `(pid, process start time)` so a crash between finalize and platform ACK never loses
 //! (or silently duplicates) a reply. Shared byte-compatibly with a Python gateway.
 
+use crate::hex;
 use crate::platform::{classify_send_error, is_chat_level_not_found};
 use crate::status;
 use hermes_state::Store;
@@ -25,8 +26,7 @@ pub const FLOOD_RETRY_CAP_SECONDS: f64 = 900.0;
 
 /// `sha256(f"{session_key}|{message_ref}|{content}")[:24]`.
 pub fn compute_obligation_id(session_key: &str, message_ref: &str, content: &str) -> String {
-    let d = Sha256::digest(format!("{session_key}|{message_ref}|{content}").as_bytes());
-    d.iter().map(|b| format!("{b:02x}")).collect::<String>()[..24].to_string()
+    hex(&Sha256::digest(format!("{session_key}|{message_ref}|{content}").as_bytes())[..12])
 }
 
 fn raw_flood_wait(text: &str) -> Option<f64> {
@@ -174,18 +174,30 @@ fn owner_alive(pid: Option<i64>, started: Option<i64>) -> bool {
 #[derive(Clone)]
 pub struct DeliveryLedger {
     store: Arc<Store>,
+    /// The table exists (created / migrated once per ledger, like upstream's setup).
+    ready: Arc<std::sync::OnceLock<()>>,
 }
 
 impl DeliveryLedger {
     pub fn new(store: Arc<Store>) -> Self {
-        DeliveryLedger { store }
+        DeliveryLedger {
+            store,
+            ready: Arc::default(),
+        }
     }
 
     fn write<T>(&self, f: impl Fn(&Connection) -> rusqlite::Result<T>) -> hermes_state::Result<T> {
-        self.store.write(|c| {
-            ensure_table(c)?;
+        let fresh = self.ready.get().is_none();
+        let r = self.store.write(|c| {
+            if fresh {
+                ensure_table(c)?;
+            }
             Ok(f(c)?)
-        })
+        });
+        if fresh && r.is_ok() {
+            let _ = self.ready.set(());
+        }
+        r
     }
 
     /// Record a final reply as owed (`pending`), pruning old rows.

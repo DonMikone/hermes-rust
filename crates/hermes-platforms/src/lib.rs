@@ -35,25 +35,24 @@ pub fn build_adapters(home: &Path, gw: &GatewayConfig) -> Vec<Arc<dyn PlatformAd
     let gw = Arc::new(gw.clone());
     let enabled = |name: &str| gw.platforms.get(name).is_some_and(|p| p.enabled);
     let mut out: Vec<Arc<dyn PlatformAdapter>> = Vec::new();
-    if enabled("telegram") {
-        if let Some(a) = telegram::TelegramAdapter::new(home, &lang, gw.clone(), Default::default())
-        {
-            out.push(Arc::new(a));
-        }
+    if enabled("telegram")
+        && let Some(a) = telegram::TelegramAdapter::new(home, &lang, gw.clone(), Default::default())
+    {
+        out.push(Arc::new(a));
     }
-    if enabled("discord") {
-        if let Some(a) = discord::DiscordAdapter::new(home, &lang, gw.clone(), Default::default()) {
-            out.push(Arc::new(a));
-        }
+    if enabled("discord")
+        && let Some(a) = discord::DiscordAdapter::new(home, &lang, gw.clone(), Default::default())
+    {
+        out.push(Arc::new(a));
     }
-    if enabled("webhook") {
-        if let Some(w) = webhook::WebhookAdapter::new(home, gw.clone()) {
-            let w = Arc::new(w);
-            let mut all = out.clone();
-            all.push(w.clone());
-            w.set_siblings(&all);
-            out.push(w);
-        }
+    if enabled("webhook")
+        && let Some(w) = webhook::WebhookAdapter::new(home, gw.clone())
+    {
+        let w = Arc::new(w);
+        let mut all = out.clone();
+        all.push(w.clone());
+        w.set_siblings(&all);
+        out.push(w);
     }
     out
 }

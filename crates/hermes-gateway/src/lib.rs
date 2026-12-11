@@ -14,7 +14,9 @@ pub mod config;
 pub mod control;
 pub mod cron;
 pub mod ledger;
+pub mod maintenance;
 pub mod media;
+pub mod multiplex;
 pub mod owner;
 pub mod pairing;
 pub mod platform;
@@ -35,3 +37,24 @@ pub use platform::{
     MessageEvent, MessageType, Metadata, PlatformAdapter, ProcessingOutcome, SendResult,
 };
 pub use session::SessionSource;
+
+/// Poison-tolerant `Mutex` lock: a panicked holder never wedges the owner.
+trait Guard<T> {
+    fn guard(&self) -> std::sync::MutexGuard<'_, T>;
+}
+
+impl<T> Guard<T> for std::sync::Mutex<T> {
+    fn guard(&self) -> std::sync::MutexGuard<'_, T> {
+        self.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+/// Lowercase hex of `b`.
+fn hex(b: &[u8]) -> String {
+    use std::fmt::Write;
+    b.iter()
+        .fold(String::with_capacity(b.len() * 2), |mut s, x| {
+            let _ = write!(s, "{x:02x}");
+            s
+        })
+}

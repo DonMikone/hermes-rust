@@ -16,16 +16,16 @@ pub mod latex;
 pub mod markdown;
 
 use crate::format::py_strip;
-use crate::util::{Settings, SleepFn, Stop, now_secs, py_float, tokio_sleep};
+use crate::util::{Lanes, Settings, SleepFn, Stop, interact, now_secs, py_float, tokio_sleep};
 use api::{BotApi, TgError, bot_api_urls};
 use chunking::{
     separate_chunk_indicator_from_fence, split_formatted_mdv2, split_raw_carrying_emphasis,
 };
 use hermes_gateway::config::GatewayConfig;
 use hermes_gateway::platform::{
-    BoxFut, ExecApprovalPrompt, Inbound, InboundSink, Interaction, InteractionReply, MediaKind,
-    MessageEvent, MessageType, Metadata, PlatformAdapter, ProcessingOutcome, SendResult,
-    SessionSource, truncate_message, utf16_len,
+    BoxFut, ExecApprovalPrompt, Inbound, InboundSink, Interaction, MediaKind, MessageEvent,
+    MessageType, Metadata, PlatformAdapter, ProcessingOutcome, SendResult, SessionSource,
+    truncate_message, utf16_len,
 };
 use markdown::{strip_mdv2, to_markdown_v2};
 use serde_json::{Map, Value, json};
@@ -112,7 +112,7 @@ struct State {
     bot_id: i64,
     bot_username: String,
     next_prompt_id: u64,
-    /// approval id → (session_key, request_id, sent HTML).
+    /// approval id → (session_key, request_id).
     approvals: HashMap<u64, (String, Option<String>)>,
     slash_confirm: HashMap<String, String>,
     clarify: HashMap<String, (String, Option<i64>)>,
@@ -126,9 +126,11 @@ struct State {
     inflight: HashSet<String>,
     menu: Vec<(String, String)>,
     forum_registered: HashSet<i64>,
-    webhook_mode: bool,
     lock_held: bool,
 }
+
+/// `(chat id, topic id)`: one FIFO lane of updates.
+type Lane = (i64, Option<String>);
 
 pub struct TelegramAdapter {
     inner: Arc<Inner>,
@@ -153,7 +155,7 @@ struct Inner {
     sink: Mutex<Option<InboundSink>>,
     connected: AtomicBool,
     chat_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
-    lanes: Mutex<HashMap<(i64, Option<String>), tokio::sync::mpsc::UnboundedSender<Value>>>,
+    lanes: Arc<Lanes<Lane>>,
     workers: Arc<tokio::sync::Semaphore>,
 }
 
@@ -185,6 +187,16 @@ fn flood_cap_result(wait: f64) -> SendResult {
         error: Some(format!("flood_control:{}", py_float(wait))),
         retry_after: Some(wait),
         error_kind: Some("rate_limited"),
+        ..Default::default()
+    }
+}
+
+/// The adapter is not connected: retryable.
+fn not_connected() -> SendResult {
+    SendResult {
+        success: false,
+        error: Some("Not connected".into()),
+        retryable: true,
         ..Default::default()
     }
 }
@@ -303,7 +315,7 @@ impl TelegramAdapter {
                 sleep: opts.sleep,
                 s,
                 st: Mutex::new(State {
-                    next_prompt_id: seed_prompt_id(),
+                    next_prompt_id: crate::util::seed_prompt_id(),
                     ..Default::default()
                 }),
                 stop: Stop::new(),
@@ -311,18 +323,11 @@ impl TelegramAdapter {
                 sink: Mutex::new(None),
                 connected: AtomicBool::new(false),
                 chat_locks: Mutex::new(HashMap::new()),
-                lanes: Mutex::new(HashMap::new()),
+                lanes: Lanes::new(),
                 workers: Arc::new(tokio::sync::Semaphore::new(max_concurrent)),
             }),
         })
     }
-}
-
-/// Prompt ids start at a random point so a card left from before a restart never answers a new one.
-fn seed_prompt_id() -> u64 {
-    let b = uuid::Uuid::new_v4();
-    let n = u64::from_le_bytes(b.as_bytes()[..8].try_into().unwrap());
-    n % 1_000_000_000_000 + 1
 }
 
 impl Inner {
@@ -452,16 +457,16 @@ impl Inner {
                 .api
                 .call("sendMessage", &Value::Object(p), TEXT_SEND_DEADLINE)
                 .await;
-            if let Err(e) = &res {
-                if e.is_entity_parse() {
-                    warn!("[Telegram] MarkdownV2 parse failed, falling back to plain text: {e}");
-                    let mut p = base;
-                    p.insert("text".into(), strip_mdv2(chunk).into());
-                    res = self
-                        .api
-                        .call("sendMessage", &Value::Object(p), TEXT_SEND_DEADLINE)
-                        .await;
-                }
+            if let Err(e) = &res
+                && e.is_entity_parse()
+            {
+                warn!("[Telegram] MarkdownV2 parse failed, falling back to plain text: {e}");
+                let mut p = base;
+                p.insert("text".into(), strip_mdv2(chunk).into());
+                res = self
+                    .api
+                    .call("sendMessage", &Value::Object(p), TEXT_SEND_DEADLINE)
+                    .await;
             }
             let err = match res {
                 Ok(v) => return Ok(v),
@@ -538,12 +543,7 @@ impl Inner {
         meta: &Metadata,
     ) -> SendResult {
         if !self.connected.load(Ordering::SeqCst) {
-            return SendResult {
-                success: false,
-                error: Some("Not connected".into()),
-                retryable: true,
-                ..Default::default()
-            };
+            return not_connected();
         }
         if is_visually_empty(content) {
             return SendResult::ok(None);
@@ -773,7 +773,7 @@ impl Inner {
         if utf16_len(&content) > MAX_MESSAGE_LENGTH {
             if finalize {
                 return self
-                    .edit_overflow_split(chat_id, message_id, &content, true)
+                    .edit_overflow_split(chat_id, message_id, &content)
                     .await;
             }
             content = Self::truncate_preview(&content);
@@ -816,7 +816,7 @@ impl Inner {
                 if l.contains("message_too_long") || l.contains("too long") {
                     if finalize {
                         return self
-                            .edit_overflow_split(chat_id, message_id, &content, true)
+                            .edit_overflow_split(chat_id, message_id, &content)
                             .await;
                     }
                     let truncated = Self::truncate_preview(&content);
@@ -896,49 +896,33 @@ impl Inner {
         chat_id: &str,
         message_id: &str,
         content: &str,
-        finalize: bool,
     ) -> SendResult {
         let fmt_len = |c: &str| utf16_len(&to_markdown_v2(c));
-        let (_raw, mut chunks) = split_raw_carrying_emphasis(
-            content,
-            MAX_MESSAGE_LENGTH,
-            utf16_len,
-            if finalize {
-                Some(&fmt_len as &dyn Fn(&str) -> usize)
-            } else {
-                None
-            },
-        );
+        let (_raw, mut chunks) =
+            split_raw_carrying_emphasis(content, MAX_MESSAGE_LENGTH, utf16_len, Some(&fmt_len));
         if chunks.len() <= 1 {
             chunks = vec![content.to_string()];
         }
         let first = &chunks[0];
-        let res = if finalize {
-            self.edit_md_or_plain(
+        let res = self
+            .edit_md_or_plain(
                 chat_id,
                 message_id,
                 &separate_chunk_indicator_from_fence(&to_markdown_v2(first)),
                 &strip_mdv2(first),
             )
-            .await
-        } else {
-            self.edit_text(chat_id, message_id, first, false).await
-        };
-        if let Err(e) = res {
-            if !e.lower().contains("not modified") {
-                return SendResult::err(e.to_string());
-            }
+            .await;
+        if let Err(e) = res
+            && !e.lower().contains("not modified")
+        {
+            return SendResult::err(e.to_string());
         }
         let empty = Metadata::new();
         let mut thread_id = None;
         let mut prev = message_id.to_string();
         let mut continuation = Vec::new();
         for chunk in &chunks[1..] {
-            let text = if finalize {
-                separate_chunk_indicator_from_fence(&to_markdown_v2(chunk))
-            } else {
-                chunk.clone()
-            };
+            let text = separate_chunk_indicator_from_fence(&to_markdown_v2(chunk));
             match self
                 .send_chunk(chat_id, &text, prev.parse().ok(), &mut thread_id, &empty)
                 .await
@@ -1081,16 +1065,12 @@ impl Inner {
             .await;
     }
 
-    /// Hand an interaction to the gateway and wait for its verdict (dropped sender = 0).
-    async fn interact(&self, i: Interaction) -> InteractionReply {
-        let Some(sink) = self.sink() else {
-            return InteractionReply::default();
-        };
-        let (tx, rx) = tokio::sync::oneshot::channel();
-        if sink.send(Inbound::Interaction(i, tx)).is_err() {
-            return InteractionReply::default();
-        }
-        rx.await.unwrap_or_default()
+    /// Toast + card body for a clarify that expired before the tap.
+    async fn clarify_expired(&self, query_id: &str, chat_id: i64, message_id: i64) {
+        let toast = self.t("platform.telegram.prompt.expired_toast", &[]);
+        self.answer_callback(query_id, Some(&toast), false).await;
+        let body = html_escape(&self.t("platform.telegram.prompt.expired_body", &[]));
+        self.edit_html(chat_id, message_id, &body).await;
     }
 
     async fn handle_callback(&self, q: &Value) {
@@ -1161,15 +1141,17 @@ impl Inner {
                         .await;
                     return;
                 };
-                let reply = self
-                    .interact(Interaction::Approval {
+                let reply = interact(
+                    self.sink(),
+                    Interaction::Approval {
                         request_id,
                         session_key,
                         choice: choice.to_string(),
                         actor_id: user_id.clone(),
                         user_name: user_display.clone(),
-                    })
-                    .await;
+                    },
+                )
+                .await;
                 if let Some(refusal) = reply.refusal {
                     self.answer_callback(&id, Some(&refusal), true).await;
                     return;
@@ -1225,14 +1207,16 @@ impl Inner {
                         .await;
                     return;
                 }
-                let reply = self
-                    .interact(Interaction::SlashConfirm {
+                let reply = interact(
+                    self.sink(),
+                    Interaction::SlashConfirm {
                         confirm_id: confirm_id.to_string(),
                         choice: choice.to_string(),
                         actor_id: user_id.clone(),
                         user_name: user_display.clone(),
-                    })
-                    .await;
+                    },
+                )
+                .await;
                 if let Some(refusal) = reply.refusal {
                     self.answer_callback(&id, Some(&refusal), true).await;
                     return;
@@ -1306,34 +1290,24 @@ impl Inner {
                     .unwrap_or_default()
                     .to_string();
                 if *token == "other" {
-                    let reply = self
-                        .interact(Interaction::Clarify {
+                    let reply = interact(
+                        self.sink(),
+                        Interaction::Clarify {
                             clarify_id: clarify_id.to_string(),
                             response: None,
                             index: None,
                             actor_id: user_id.clone(),
                             user_name: user_display.clone(),
-                        })
-                        .await;
+                        },
+                    )
+                    .await;
                     if let Some(refusal) = reply.refusal {
                         self.answer_callback(&id, Some(&refusal), true).await;
                         return;
                     }
                     if reply.resolved == 0 {
                         self.st.lock().unwrap().clarify.remove(*clarify_id);
-                        self.answer_callback(
-                            &id,
-                            Some(&self.t("platform.telegram.prompt.expired_toast", &[])),
-                            false,
-                        )
-                        .await;
-                        self.edit_html(
-                            chat_id,
-                            message_id,
-                            &html_escape(&self.t("platform.telegram.prompt.expired_body", &[])),
-                        )
-                        .await;
-                        return;
+                        return self.clarify_expired(&id, chat_id, message_id).await;
                     }
                     self.answer_callback(
                         &id,
@@ -1362,34 +1336,24 @@ impl Inner {
                     .await;
                     return;
                 };
-                let reply = self
-                    .interact(Interaction::Clarify {
+                let reply = interact(
+                    self.sink(),
+                    Interaction::Clarify {
                         clarify_id: clarify_id.to_string(),
                         response: None,
                         index: Some(idx),
                         actor_id: user_id.clone(),
                         user_name: user_display.clone(),
-                    })
-                    .await;
+                    },
+                )
+                .await;
                 if let Some(refusal) = reply.refusal {
                     self.answer_callback(&id, Some(&refusal), true).await;
                     return;
                 }
                 self.st.lock().unwrap().clarify.remove(*clarify_id);
                 if reply.resolved == 0 {
-                    self.answer_callback(
-                        &id,
-                        Some(&self.t("platform.telegram.prompt.expired_toast", &[])),
-                        false,
-                    )
-                    .await;
-                    self.edit_html(
-                        chat_id,
-                        message_id,
-                        &html_escape(&self.t("platform.telegram.prompt.expired_body", &[])),
-                    )
-                    .await;
-                    return;
+                    return self.clarify_expired(&id, chat_id, message_id).await;
                 }
                 let shown = reply.text.unwrap_or_else(|| format!("choice {}", idx + 1));
                 self.answer_callback(
@@ -1572,10 +1536,10 @@ impl Inner {
                 );
                 match kind {
                     "mention" => {
-                        if let (Some(s), Some(x)) = (&span, &expected) {
-                            if s.trim().to_lowercase() == *x {
-                                return true;
-                            }
+                        if let (Some(s), Some(x)) = (&span, &expected)
+                            && s.trim().to_lowercase() == *x
+                        {
+                            return true;
                         }
                     }
                     "text_mention" => {
@@ -1584,12 +1548,11 @@ impl Inner {
                         }
                     }
                     "bot_command" => {
-                        if let (Some(s), Some(x)) = (&span, &expected) {
-                            if let Some(at) = s.find('@') {
-                                if s[at..].trim().to_lowercase() == *x {
-                                    return true;
-                                }
-                            }
+                        if let (Some(s), Some(x)) = (&span, &expected)
+                            && let Some(at) = s.find('@')
+                            && s[at..].trim().to_lowercase() == *x
+                        {
+                            return true;
                         }
                     }
                     _ => {}
@@ -1718,10 +1681,10 @@ impl Inner {
             .iter()
             .filter_map(|t| t.parse().ok())
             .collect();
-        if let Some(t) = msg.get("message_thread_id").and_then(Value::as_i64) {
-            if ignored.contains(&t) {
-                return false;
-            }
+        if let Some(t) = msg.get("message_thread_id").and_then(Value::as_i64)
+            && ignored.contains(&t)
+        {
+            return false;
         }
         let chat_id = msg
             .pointer("/chat/id")
@@ -2088,20 +2051,21 @@ impl Inner {
                 let is_text = (TEXT_INJECT_EXTS.contains(&ext.as_str())
                     || mime.starts_with("text/"))
                     && !event.text.trim_start().starts_with('/');
-                if is_text && bytes.len() <= MAX_TEXT_INJECT_BYTES {
-                    if let Ok(text) = String::from_utf8(bytes) {
-                        let safe: String = name
-                            .chars()
-                            .map(|c| {
-                                if c.is_alphanumeric() || "_.- ".contains(c) {
-                                    c
-                                } else {
-                                    '_'
-                                }
-                            })
-                            .collect();
-                        Self::note(event, &format!("[Content of {safe}]:\n{text}"));
-                    }
+                if is_text
+                    && bytes.len() <= MAX_TEXT_INJECT_BYTES
+                    && let Ok(text) = String::from_utf8(bytes)
+                {
+                    let safe: String = name
+                        .chars()
+                        .map(|c| {
+                            if c.is_alphanumeric() || "_.- ".contains(c) {
+                                c
+                            } else {
+                                '_'
+                            }
+                        })
+                        .collect();
+                    Self::note(event, &format!("[Content of {safe}]:\n{text}"));
                 }
             }
             _ => Self::note(event, &format!("Document '{display}' could not be cached.")),
@@ -2379,38 +2343,12 @@ impl Inner {
             })
             .and_then(|m| m.get("message_thread_id"))
             .map(crate::util::scalar_str);
-        let lane = (chat, topic);
-        let mut lanes = self.lanes.lock().unwrap();
-        if let Some(tx) = lanes.get(&lane) {
-            if tx.send(update.clone()).is_ok() {
-                return;
-            }
-        }
-        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Value>();
-        let _ = tx.send(update);
-        lanes.insert(lane.clone(), tx);
         let me = self.clone();
-        tokio::spawn(async move {
-            loop {
-                let next = match rx.try_recv() {
-                    Ok(u) => u,
-                    Err(_) => {
-                        // Idle: retire the lane unless a sender raced a new update in.
-                        let mut lanes = me.lanes.lock().unwrap();
-                        match rx.try_recv() {
-                            Ok(u) => {
-                                drop(lanes);
-                                u
-                            }
-                            Err(_) => {
-                                lanes.remove(&lane);
-                                return;
-                            }
-                        }
-                    }
-                };
+        self.lanes.push((chat, topic), update, move |u| {
+            let me = me.clone();
+            async move {
                 let _permit = me.workers.clone().acquire_owned().await;
-                me.process_update(next).await;
+                me.process_update(u).await;
             }
         });
     }
@@ -2543,7 +2481,6 @@ impl Inner {
             .call("setWebhook", &p, TEXT_SEND_DEADLINE)
             .await
             .map_err(|e| anyhow::anyhow!("setWebhook failed: {e}"))?;
-        self.st.lock().unwrap().webhook_mode = true;
         info!("[Telegram] Webhook server listening on {bind}{path}");
         Ok(())
     }
@@ -2596,11 +2533,12 @@ impl Inner {
             .env("TELEGRAM_WEBHOOK_URL")
             .map(|u| u.trim().to_string())
             .filter(|u| !u.is_empty());
-        if let Some(url) = webhook_url {
+        let mode = if let Some(url) = webhook_url {
             if let Err(e) = self.start_webhook(&url, drop_pending).await {
                 self.release_lock();
                 return Err(e);
             }
+            "webhook"
         } else {
             let p = json!({"drop_pending_updates": drop_pending});
             if let Err(e) = self.api.call("deleteWebhook", &p, TEXT_SEND_DEADLINE).await {
@@ -2608,16 +2546,10 @@ impl Inner {
             }
             let handle = tokio::spawn(self.clone().poll_loop());
             self.tasks.lock().unwrap().push(handle);
-        }
+            "polling"
+        };
         self.connected.store(true, Ordering::SeqCst);
-        warn!(
-            "[Telegram] Connected to Telegram ({} mode)",
-            if self.st.lock().unwrap().webhook_mode {
-                "webhook"
-            } else {
-                "polling"
-            }
-        );
+        warn!("[Telegram] Connected to Telegram ({mode} mode)");
         Ok(())
     }
 
@@ -2649,12 +2581,7 @@ impl Inner {
         meta: &Metadata,
     ) -> SendResult {
         if !self.connected.load(Ordering::SeqCst) {
-            return SendResult {
-                success: false,
-                error: Some("Not connected".into()),
-                retryable: true,
-                ..Default::default()
-            };
+            return not_connected();
         }
         let ext = ext_of(path_or_url);
         let (method, field) = match kind {

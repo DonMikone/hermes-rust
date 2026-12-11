@@ -215,11 +215,6 @@ pub fn build_session_key(
             && !(thread_id.is_some() && !thread_sessions_per_user)
             && !source.shared_session
     };
-    let participant = if isolate_user || !is_dm {
-        source.participant()
-    } else {
-        None
-    };
     let mut parts = vec![
         session_key_namespace(profile),
         source.platform.clone(),
@@ -233,19 +228,13 @@ pub fn build_session_key(
     if !chat_id.is_empty() {
         parts.push(chat_id.clone());
     }
-    let user_part: Vec<String> = if isolate_user {
-        participant.map(|p| vec![p.to_string()]).unwrap_or_default()
+    let user_part = isolate_user.then(|| source.participant()).flatten();
+    let (first, second) = if is_dm {
+        (user_part, thread_id)
     } else {
-        vec![]
+        (thread_id, user_part)
     };
-    let thread_part: Vec<String> = thread_id.map(|t| vec![t.to_string()]).unwrap_or_default();
-    if is_dm {
-        parts.extend(user_part);
-        parts.extend(thread_part);
-    } else {
-        parts.extend(thread_part);
-        parts.extend(user_part);
-    }
+    parts.extend(first.into_iter().chain(second).map(str::to_string));
     parts.join(":")
 }
 

@@ -122,20 +122,13 @@ pub fn is_user_authorized(home: &Path, gw: &GatewayConfig, src: &SessionSource) 
     let platform_list = gw
         .env_var(&platform_env(&src.platform, "ALLOWED_USERS"))
         .unwrap_or_default();
-    let group_users = if is_group_or_forum {
-        group_user_env(&src.platform)
+    let group_env = |env: Option<&str>| {
+        env.filter(|_| is_group_or_forum)
             .and_then(|e| gw.env_var(e))
             .unwrap_or_default()
-    } else {
-        String::new()
     };
-    let group_chats = if is_group_or_forum {
-        group_chat_env(&src.platform)
-            .and_then(|e| gw.env_var(e))
-            .unwrap_or_default()
-    } else {
-        String::new()
-    };
+    let group_users = group_env(group_user_env(&src.platform));
+    let group_chats = group_env(group_chat_env(&src.platform));
     let global = gw.env_var("GATEWAY_ALLOWED_USERS").unwrap_or_default();
     if platform_list.is_empty()
         && group_users.is_empty()

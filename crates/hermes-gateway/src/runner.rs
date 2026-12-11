@@ -4,6 +4,7 @@
 //! the session authority; each session's events come back through the stream consumer, approval
 //! cards and the ledgered final send.
 
+use crate::Guard;
 use crate::agent::AgentFactory;
 use crate::authority::{Authority, LiveSession, Viewer};
 use crate::authz;
@@ -119,19 +120,19 @@ pub async fn replace_running_owner(home: &std::path::Path) {
         return;
     }
     status::write_takeover_marker(home, pid, home);
-    let _ = status::terminate_pid(pid, false, None);
-    for _ in 0..100 {
-        if !status::is_runtime_lock_active(home) {
-            return;
+    for (force, polls) in [(false, 100), (true, 50)] {
+        let start_time = if force {
+            status::process_start_time(pid)
+        } else {
+            None
+        };
+        let _ = status::terminate_pid(pid, force, start_time);
+        for _ in 0..polls {
+            if !status::is_runtime_lock_active(home) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
         }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    let _ = status::terminate_pid(pid, true, status::process_start_time(pid));
-    for _ in 0..50 {
-        if !status::is_runtime_lock_active(home) {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
     }
 }
 
@@ -158,14 +159,56 @@ pub struct Messaging {
     awaiting_clarify: Mutex<HashMap<String, (String, String)>>,
     lang: String,
     pub busy_mode: String,
+    /// Multiplexed profiles other than the launch one: routing index per profile.
+    indexes: HashMap<String, RoutingIndex>,
+    /// Session key → served profile (set when a message is routed).
+    key_profile: Mutex<HashMap<String, String>>,
+    profile_routes: Vec<crate::multiplex::ProfileRoute>,
+    multiplexed: bool,
 }
 
-fn thread_meta(src: &crate::session::SessionSource) -> Metadata {
-    let mut m = Metadata::new();
-    if let Some(t) = &src.thread_id {
-        m.insert("thread_id".into(), json!(t));
+impl Messaging {
+    /// Routing index for a session key (its routed profile's, else the launch profile's).
+    fn index(&self, key: &str) -> &RoutingIndex {
+        let p = self.key_profile.guard().get(key).cloned();
+        match p.and_then(|p| self.indexes.get(&p)) {
+            Some(i) => i,
+            None => self
+                .indexes
+                .values()
+                .find(|i| i.get(key).is_some())
+                .unwrap_or(&self.routing),
+        }
     }
-    m
+
+    /// Authority serving a session key's profile.
+    fn auth_key(&self, key: &str) -> Arc<Authority> {
+        let p = self.key_profile.guard().get(key).cloned();
+        p.and_then(|p| self.authority.for_profile(&p))
+            .unwrap_or_else(|| self.authority.clone())
+    }
+}
+
+fn thread_meta(thread_id: Option<&str>) -> Metadata {
+    thread_id
+        .map(|t| Metadata::from_iter([("thread_id".to_string(), json!(t))]))
+        .unwrap_or_default()
+}
+
+/// `<platform>:<user_id>` admission principal.
+fn principal(ev: &MessageEvent) -> String {
+    let user = ev.source.user_id.as_deref().unwrap_or_default();
+    format!("{}:{user}", ev.source.platform)
+}
+
+fn str_list(v: &Value) -> Vec<String> {
+    v.as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|x| x.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 impl Messaging {
@@ -188,6 +231,26 @@ impl Messaging {
             .to_string();
         Arc::new(Messaging {
             home: rt.home.clone(),
+            indexes: rt
+                .authority
+                .served_profiles()
+                .into_iter()
+                .skip(1)
+                .filter_map(|p| {
+                    let a = rt.authority.for_profile(&p)?;
+                    let idx = RoutingIndex::load(
+                        a.store.clone(),
+                        a.home.join("sessions"),
+                        gw.write_sessions_json,
+                    );
+                    Some((p, idx))
+                })
+                .collect(),
+            key_profile: Mutex::new(HashMap::new()),
+            profile_routes: crate::multiplex::parse_profile_routes(
+                config.get("gateway.profile_routes"),
+            ),
+            multiplexed: rt.authority.served_profiles().len() > 1,
             routing: RoutingIndex::load(
                 rt.store.clone(),
                 gw.sessions_dir.clone(),
@@ -225,7 +288,12 @@ impl Messaging {
     async fn say(&self, ev: &MessageEvent, text: &str) {
         if let Some(a) = self.adapter(&ev.source.platform) {
             let r = a
-                .send(&ev.source.chat_id, text, None, &thread_meta(&ev.source))
+                .send(
+                    &ev.source.chat_id,
+                    text,
+                    None,
+                    &thread_meta(ev.source.thread_id.as_deref()),
+                )
                 .await;
             if !r.success {
                 tracing::warn!(
@@ -407,46 +475,18 @@ impl Messaging {
         let existing = if fresh {
             None
         } else {
-            self.routing.get(key).filter(|e| !e.flag("suspended"))
+            self.index(key).get(key).filter(|e| !e.flag("suspended"))
         };
-        let platform = ev.source.platform.clone();
-        let live = match &existing {
-            Some(e) => self
-                .authority
-                .open_session(
-                    Some(&e.session_id),
-                    &platform,
-                    &platform,
-                    None,
-                    None,
-                    None,
-                    None,
-                    Some(key.into()),
-                )
-                .or_else(|_| {
-                    self.authority.open_session(
-                        None,
-                        &platform,
-                        &platform,
-                        None,
-                        None,
-                        None,
-                        None,
-                        Some(key.into()),
-                    )
-                }),
-            None => self.authority.open_session(
-                None,
-                &platform,
-                &platform,
-                None,
-                None,
-                None,
-                None,
-                Some(key.into()),
-            ),
-        }
-        .ok()?;
+        let platform = ev.source.platform.as_str();
+        let authority = self.auth_key(key);
+        let open = |id: Option<&str>| {
+            let route = Some(key.to_string());
+            authority.open_session(id, platform, platform, None, None, None, None, route)
+        };
+        let live = existing
+            .as_ref()
+            .and_then(|e| open(Some(&e.session_id)).ok())
+            .or_else(|| open(None).ok())?;
         if existing.as_ref().is_none_or(|e| e.session_id != live.id) {
             let mut entry = SessionEntry::new(key, &live.id, Some(ev.source.clone()));
             if let Some(prev) = &existing {
@@ -455,7 +495,7 @@ impl Messaging {
                     .insert("prev_session_id".into(), json!(prev.session_id));
                 entry.rest.insert("is_fresh_reset".into(), json!(fresh));
             }
-            self.routing.put(entry);
+            self.index(key).put(entry);
         }
         self.watch(&live);
         Some(live)
@@ -463,27 +503,20 @@ impl Messaging {
 
     fn set_route(&self, live: &LiveSession, key: &str, ev: &MessageEvent) {
         if let Some(adapter) = self.adapter(&ev.source.platform) {
-            self.routes
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .insert(
-                    live.id.clone(),
-                    Route {
-                        adapter,
-                        session_key: key.into(),
-                        event: ev.clone(),
-                        meta: thread_meta(&ev.source),
-                    },
-                );
+            self.routes.guard().insert(
+                live.id.clone(),
+                Route {
+                    adapter,
+                    session_key: key.into(),
+                    event: ev.clone(),
+                    meta: thread_meta(ev.source.thread_id.as_deref()),
+                },
+            );
         }
     }
 
     fn route(&self, sid: &str) -> Option<Route> {
-        self.routes
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(sid)
-            .cloned()
+        self.routes.guard().get(sid).cloned()
     }
 
     async fn handle_message(self: &Arc<Self>, mut ev: MessageEvent) {
@@ -494,16 +527,38 @@ impl Messaging {
             self.handle_unauthorized(&ev).await;
             return;
         }
+        // Multi-profile hosting: `source.profile` / `gateway.profile_routes` pick the served
+        // profile; a named profile this gateway does not serve is refused (upstream
+        // `ProfileRouteRejected`).
+        let launch = self.authority.profile_id.clone();
+        let served = self.authority.served_profiles();
+        let profile = match crate::multiplex::profile_for_source(
+            &ev.source,
+            &self.profile_routes,
+            &served,
+            &launch,
+            self.multiplexed,
+        ) {
+            Ok(p) => p,
+            Err(p) => {
+                tracing::warn!(
+                    "Refusing source {}/{}: profile {p:?} is not served by this gateway",
+                    ev.source.platform,
+                    ev.source.chat_id
+                );
+                return;
+            }
+        };
+        if profile != launch {
+            ev.source.profile = Some(profile.clone());
+        }
         let key = self.session_key(&ev);
+        self.key_profile.guard().insert(key.clone(), profile);
         // A typed answer to an "Other…" clarify choice.
         if ev.command().is_none() {
-            let pending = self
-                .awaiting_clarify
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .remove(&key);
+            let pending = self.awaiting_clarify.guard().remove(&key);
             if let Some((sid, prompt_id)) = pending
-                && let Some(live) = self.authority.session(&sid)
+                && let Some(live) = self.authority.find_session(&sid)
             {
                 let _ = self
                     .authority
@@ -560,19 +615,17 @@ impl Messaging {
             .clone()
             .map(|m| format!("{}:{m}", ev.source.platform))
             .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-        let principal = format!(
-            "{}:{}",
-            ev.source.platform,
-            ev.source.user_id.clone().unwrap_or_default()
-        );
-        if let Err(e) = self.authority.submit(&live, &principal, &req, &text, None) {
+        if let Err(e) = self
+            .authority
+            .submit(&live, &principal(&ev), &req, &text, None)
+        {
             tracing::warn!("gateway submit failed: {e:?}");
         }
     }
 
     async fn busy_ack(&self, ev: &MessageEvent, key: &str) {
         let due = {
-            let mut acks = self.busy_acks.lock().unwrap_or_else(|e| e.into_inner());
+            let mut acks = self.busy_acks.guard();
             let due = acks
                 .get(key)
                 .is_none_or(|t| t.elapsed() >= Duration::from_secs(30));
@@ -595,9 +648,9 @@ impl Messaging {
     async fn handle_command(self: &Arc<Self>, cmd: &str, ev: &MessageEvent, key: &str) -> bool {
         let args = ev.command_args();
         let live = self
-            .routing
+            .index(key)
             .get(key)
-            .and_then(|e| self.authority.session(&e.session_id));
+            .and_then(|e| self.authority.find_session(&e.session_id));
         let trigger = format!("/{cmd}");
         match cmd {
             _ if self
@@ -672,14 +725,9 @@ impl Messaging {
                         return true;
                     }
                     self.set_route(l, key, ev);
-                    let principal = format!(
-                        "{}:{}",
-                        ev.source.platform,
-                        ev.source.user_id.clone().unwrap_or_default()
-                    );
                     let _ = self.authority.submit(
                         l,
-                        &principal,
+                        &principal(ev),
                         &uuid::Uuid::new_v4().to_string(),
                         &args,
                         None,
@@ -730,15 +778,16 @@ impl Messaging {
     }
 
     async fn typed_approval(&self, cmd: &str, args: &str, live: Option<&LiveSession>) -> String {
+        let no_pending = || {
+            let key = if cmd == "approve" {
+                "gateway.approve.no_pending"
+            } else {
+                "gateway.deny.no_pending"
+            };
+            self.t(key, &[])
+        };
         let Some(live) = live else {
-            return self.t(
-                if cmd == "approve" {
-                    "gateway.approve.no_pending"
-                } else {
-                    "gateway.deny.no_pending"
-                },
-                &[],
-            );
+            return no_pending();
         };
         let approvals: Vec<Value> = self
             .authority
@@ -747,14 +796,7 @@ impl Messaging {
             .filter(|p| p["kind"] == "approval")
             .collect();
         if approvals.is_empty() {
-            return self.t(
-                if cmd == "approve" {
-                    "gateway.approve.no_pending"
-                } else {
-                    "gateway.deny.no_pending"
-                },
-                &[],
-            );
+            return no_pending();
         }
         let words: Vec<String> = args.split_whitespace().map(str::to_lowercase).collect();
         let all = words.iter().any(|w| w == "all");
@@ -814,24 +856,18 @@ impl Messaging {
                     };
                 }
                 let Some(live) = self
-                    .routing
+                    .index(&session_key)
                     .get(&session_key)
-                    .and_then(|e| self.authority.session(&e.session_id))
+                    .and_then(|e| self.authority.find_session(&e.session_id))
                 else {
                     return InteractionReply::default();
                 };
-                let prompts: Vec<Value> = self
-                    .authority
-                    .pending_prompts(&live)
-                    .into_iter()
-                    .filter(|p| p["kind"] == "approval")
-                    .collect();
-                let id = match request_id {
-                    Some(r) => r,
-                    None => match prompts.first().and_then(|p| p["prompt_id"].as_str()) {
-                        Some(r) => r.to_string(),
-                        None => return InteractionReply::default(),
-                    },
+                let Some(id) = request_id.or_else(|| {
+                    let prompts = self.authority.pending_prompts(&live);
+                    let first = prompts.into_iter().find(|p| p["kind"] == "approval")?;
+                    first["prompt_id"].as_str().map(str::to_string)
+                }) else {
+                    return InteractionReply::default();
                 };
                 let resolved = self
                     .authority
@@ -849,10 +885,10 @@ impl Messaging {
                 ..
             } => {
                 let sessions: Vec<Arc<LiveSession>> = {
-                    let routes = self.routes.lock().unwrap_or_else(|e| e.into_inner());
+                    let routes = self.routes.guard();
                     routes
                         .keys()
-                        .filter_map(|sid| self.authority.session(sid))
+                        .filter_map(|sid| self.authority.find_session(sid))
                         .collect()
                 };
                 for live in sessions {
@@ -873,13 +909,10 @@ impl Messaging {
                             .unwrap_or_else(|| format!("choice {}", i + 1)),
                         (None, None) => {
                             if let Some(route) = self.route(&live.id) {
-                                self.awaiting_clarify
-                                    .lock()
-                                    .unwrap_or_else(|e| e.into_inner())
-                                    .insert(
-                                        route.session_key,
-                                        (live.id.clone(), clarify_id.clone()),
-                                    );
+                                self.awaiting_clarify.guard().insert(
+                                    route.session_key,
+                                    (live.id.clone(), clarify_id.clone()),
+                                );
                             }
                             return InteractionReply {
                                 resolved: 1,
@@ -923,7 +956,7 @@ impl Messaging {
 
     /// Start the per-session delivery watcher (once).
     fn watch(self: &Arc<Self>, live: &Arc<LiveSession>) {
-        let mut watchers = self.watchers.lock().unwrap_or_else(|e| e.into_inner());
+        let mut watchers = self.watchers.guard();
         if watchers.contains_key(&live.id) {
             return;
         }
@@ -997,14 +1030,7 @@ impl Messaging {
     }
 
     async fn send_approval(&self, route: &Route, p: &Value) {
-        let choices: Vec<String> = p["choices"]
-            .as_array()
-            .map(|a| {
-                a.iter()
-                    .filter_map(|v| v.as_str().map(str::to_string))
-                    .collect()
-            })
-            .unwrap_or_default();
+        let choices = str_list(&p["choices"]);
         let command = p["command"].as_str().unwrap_or("").to_string();
         let description = p["description"].as_str().unwrap_or("").to_string();
         let reason = if description.is_empty() {
@@ -1078,14 +1104,7 @@ impl Messaging {
 
     async fn send_clarify(&self, route: &Route, p: &Value) {
         let question = p["question"].as_str().unwrap_or("").to_string();
-        let choices: Vec<String> = p["choices"]
-            .as_array()
-            .map(|a| {
-                a.iter()
-                    .filter_map(|v| v.as_str().map(str::to_string))
-                    .collect()
-            })
-            .unwrap_or_default();
+        let choices = str_list(&p["choices"]);
         let id = p["prompt_id"].as_str().unwrap_or("").to_string();
         let r = route
             .adapter
@@ -1107,10 +1126,13 @@ impl Messaging {
                 .adapter
                 .send(&route.event.source.chat_id, &text, None, &route.meta)
                 .await;
-            if let Some(live) = self.routing.get(&route.session_key).map(|e| e.session_id) {
+            if let Some(live) = self
+                .index(&route.session_key)
+                .get(&route.session_key)
+                .map(|e| e.session_id)
+            {
                 self.awaiting_clarify
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
+                    .guard()
                     .insert(route.session_key.clone(), (live, id));
             }
         }
@@ -1250,10 +1272,7 @@ impl Messaging {
             let Some(a) = self.adapter(&c.platform) else {
                 continue;
             };
-            let mut meta = Metadata::new();
-            if let Some(t) = &c.thread_id {
-                meta.insert("thread_id".into(), json!(t));
-            }
+            let meta = thread_meta(c.thread_id.as_deref());
             let r = a.send(&c.chat_id, &c.text(), None, &meta).await;
             let _ = if r.success {
                 l.mark_delivered(&c.obligation_id)
@@ -1277,10 +1296,7 @@ impl Messaging {
         let a = self
             .adapter(platform)
             .ok_or_else(|| format!("platform {platform} is not connected"))?;
-        let mut meta = Metadata::new();
-        if let Some(t) = thread_id {
-            meta.insert("thread_id".into(), json!(t));
-        }
+        let meta = thread_meta(thread_id);
         let (files, cleaned) = media::extract_media(text);
         if !cleaned.trim().is_empty() {
             let r = a.send(chat_id, &cleaned, None, &meta).await;
@@ -1322,13 +1338,12 @@ pub async fn run_gateway(
     } else {
         adapters
     };
-    let mut verbs = HashMap::new();
     let cron_store = Arc::new(hermes_cron::CronStore::open(&opts.home));
     let rt = start_owner(OwnerOptions {
         home: opts.home.clone(),
         config: opts.config.clone(),
         factory: opts.factory.clone(),
-        verbs: std::mem::take(&mut verbs),
+        verbs: HashMap::new(),
     })
     .await?;
     let service_tasks: Vec<tokio::task::JoinHandle<()>> = std::mem::take(&mut opts.services)
@@ -1397,16 +1412,7 @@ pub async fn run_gateway(
     }
     for a in &adapters {
         let _ = tokio::time::timeout(Duration::from_secs(5), a.disconnect()).await;
-        let _ = rt.status.update(
-            &[],
-            Some((
-                a.name(),
-                status::PlatformStatus {
-                    state: Some("disconnected".into()),
-                    ..Default::default()
-                },
-            )),
-        );
+        set_platform(&rt, a.name(), "disconnected", None, None);
     }
     rt.stopped(Some(why));
     let code = match reason {
@@ -1421,45 +1427,30 @@ pub async fn run_gateway(
     Ok(code)
 }
 
+fn set_platform(
+    rt: &OwnerRuntime,
+    name: &str,
+    state: &str,
+    error_code: Option<Option<String>>,
+    error_message: Option<Option<String>>,
+) {
+    let status = status::PlatformStatus {
+        state: Some(state.into()),
+        error_code,
+        error_message,
+    };
+    let _ = rt.status.update(&[], Some((name, status)));
+}
+
 async fn connect_adapter(rt: &OwnerRuntime, a: Arc<dyn PlatformAdapter>, sink: InboundSink) {
     let name = a.name();
-    let _ = rt.status.update(
-        &[],
-        Some((
-            name,
-            status::PlatformStatus {
-                state: Some("connecting".into()),
-                ..Default::default()
-            },
-        )),
-    );
+    set_platform(rt, name, "connecting", None, None);
     match a.connect(sink, false).await {
-        Ok(()) => {
-            let _ = rt.status.update(
-                &[],
-                Some((
-                    name,
-                    status::PlatformStatus {
-                        state: Some("connected".into()),
-                        error_code: Some(None),
-                        error_message: Some(None),
-                    },
-                )),
-            );
-        }
+        Ok(()) => set_platform(rt, name, "connected", Some(None), Some(None)),
         Err(e) => {
             tracing::error!("{name}: connect failed: {e}");
-            let _ = rt.status.update(
-                &[],
-                Some((
-                    name,
-                    status::PlatformStatus {
-                        state: Some("fatal".into()),
-                        error_code: Some(Some("connect_failed".into())),
-                        error_message: Some(Some(e.to_string())),
-                    },
-                )),
-            );
+            let (code, msg) = (Some("connect_failed".into()), Some(e.to_string()));
+            set_platform(rt, name, "fatal", Some(code), Some(msg));
         }
     }
 }
@@ -1512,6 +1503,6 @@ impl Messaging {
 
     /// Snapshot of the routing entry for a key.
     pub fn routing_entry(&self, key: &str) -> Option<Map<String, Value>> {
-        self.routing.get(key).map(|e| e.to_dict())
+        self.index(key).get(key).map(|e| e.to_dict())
     }
 }

@@ -3,6 +3,7 @@
 //! through the control socket, start one when absent, mint a ticket and dial `/api/ws`.
 //! CLI, TUI and dashboard use [`connect`] / [`GatewayClient`].
 
+use crate::Guard;
 use crate::authority::GATEWAY_PROTOCOL;
 use crate::control::{self, QueryError};
 use crate::status;
@@ -135,14 +136,12 @@ pub fn spawn_unmanaged_gateway(
     if !is_named {
         cmd.args(["--profile", "default"]);
     }
-    cmd.args(["gateway", "run"]);
+    cmd.args(["gateway", "run", "--quiet"]);
     if idle_exit {
-        cmd.args(["--quiet", "--idle-exit"]);
+        cmd.arg("--idle-exit");
         if sessions_only {
             cmd.arg("--sessions-only");
         }
-    } else {
-        cmd.arg("--quiet");
     }
     cmd.env("HERMES_HOME", home)
         .env("HERMES_GATEWAY_DETACHED", "1")
@@ -240,24 +239,17 @@ pub fn session_ticket(
     if let Some(s) = subject {
         params["subject"] = json!(s);
     }
-    let req = format!(
-        "{}\n",
-        json!({"protocol": 1, "id": 1, "verb": "session-ticket", "params": params})
-    );
-    let raw = control::exchange(&endpoint.home, req.as_bytes(), control::DEFAULT_TIMEOUT).map_err(
-        |e| ClientError::Unavailable {
-            state: "inaccessible".into(),
-            reason: e.to_string(),
-        },
-    )?;
-    let resp: Value = serde_json::from_slice(&raw).map_err(|_| ClientError::Identity)?;
-    if resp["ok"] != json!(true) {
-        return Err(ClientError::Unavailable {
-            state: "inaccessible".into(),
-            reason: resp["error"].as_str().unwrap_or("refused").to_string(),
-        });
-    }
-    let g = &resp["result"];
+    let g = control::query(
+        &endpoint.home,
+        "session-ticket",
+        Some(params),
+        control::DEFAULT_TIMEOUT,
+    )
+    .map(Value::Object)
+    .map_err(|e| ClientError::Unavailable {
+        state: "inaccessible".into(),
+        reason: e.to_string(),
+    })?;
     if g["profile_id"] != json!(endpoint.profile_id)
         || g["instance_id"] != json!(endpoint.instance_id)
         || g["runtime_protocol"] != json!(1)
@@ -395,7 +387,7 @@ impl GatewayClient {
                                     "error": {"code": -32601, "message": format!("unsupported: {m}")}}).to_string().into()));
                             } else if let Some(id) = v.get("id") {
                                 let key = id.to_string();
-                                if let Some(tx) = p2.lock().unwrap_or_else(|e| e.into_inner()).remove(&key) {
+                                if let Some(tx) = p2.guard().remove(&key) {
                                     let _ = tx.send(v);
                                 }
                             }
@@ -403,7 +395,7 @@ impl GatewayClient {
                     }
                 }
             }
-            p2.lock().unwrap_or_else(|e| e.into_inner()).clear();
+            p2.guard().clear();
         });
         Ok(GatewayClient {
             out,
@@ -429,10 +421,7 @@ impl GatewayClient {
     ) -> Result<Value, ClientError> {
         let id = format!("c{}", self.next.fetch_add(1, Ordering::Relaxed));
         let (tx, rx) = oneshot::channel();
-        self.pending
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(json!(id).to_string(), tx);
+        self.pending.guard().insert(json!(id).to_string(), tx);
         let frame = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
         self.out
             .send(Message::Text(frame.to_string().into()))

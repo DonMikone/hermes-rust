@@ -11,13 +11,13 @@
 
 pub mod rest;
 
-use crate::util::{Settings, SleepFn, Stop, csv_set, tokio_sleep};
+use crate::util::{Lanes, Settings, SleepFn, Stop, csv_set, interact, tokio_sleep};
 use futures::{SinkExt, StreamExt};
 use hermes_gateway::config::GatewayConfig;
 use hermes_gateway::platform::{
-    BoxFut, ExecApprovalPrompt, Inbound, InboundSink, Interaction, InteractionReply, MediaKind,
-    MessageEvent, MessageType, Metadata, PlatformAdapter, ProcessingOutcome, SendResult,
-    SessionSource, char_len, truncate_message,
+    BoxFut, ExecApprovalPrompt, Inbound, InboundSink, Interaction, MediaKind, MessageEvent,
+    MessageType, Metadata, PlatformAdapter, ProcessingOutcome, SendResult, SessionSource, char_len,
+    truncate_message,
 };
 use rest::{DiscordError, Rest};
 use serde_json::{Map, Value, json};
@@ -80,8 +80,16 @@ const RELOAD_CHOICES: &[(&str, &str)] = &[
         "skills",
     ),
 ];
+/// `(name, description key, args, dispatched text, follow-up key)`.
+type NativeSpec = (
+    &'static str,
+    &'static str,
+    &'static [NativeArg],
+    Option<&'static str>,
+    Option<&'static str>,
+);
 #[rustfmt::skip]
-const NATIVE: &[(&str, &str, &[NativeArg], Option<&str>, Option<&str>)] = &[
+const NATIVE: &[NativeSpec] = &[
     ("new", "platform.discord.command.new.description", &[], Some("/reset"), Some("platform.discord.command.new.followup")),
     ("reset", "platform.discord.command.reset.description", &[], Some("/reset"), Some("platform.discord.command.reset.followup")),
     ("model", "platform.discord.command.model.description", &[("name", "str", false, "platform.discord.command.model.arg_name", &[])], Some("/model {name}"), None),
@@ -199,7 +207,7 @@ struct Inner {
     ready: tokio::sync::Notify,
     tasks: Mutex<Vec<JoinHandle<()>>>,
     /// Per-channel FIFO lanes so one channel's messages are handled in arrival order.
-    lanes: Mutex<HashMap<String, tokio::sync::mpsc::UnboundedSender<Value>>>,
+    lanes: Arc<Lanes<String>>,
     sink: Mutex<Option<InboundSink>>,
     connected: AtomicBool,
 }
@@ -294,20 +302,33 @@ fn is_reply_reference_rejected(e: &DiscordError) -> bool {
         || t.contains("error code: 10008")
 }
 
+/// The send path is down (disconnected or a transport failure): retryable.
+fn degraded() -> SendResult {
+    SendResult {
+        success: false,
+        error: Some("send_path_degraded".into()),
+        retryable: true,
+        ..Default::default()
+    }
+}
+
 fn send_failure(e: &DiscordError) -> SendResult {
     if e.is_transport() {
-        return SendResult {
-            success: false,
-            error: Some("send_path_degraded".into()),
-            retryable: true,
-            ..Default::default()
-        };
+        return degraded();
     }
     SendResult {
         success: false,
         error: Some(e.to_string()),
         ..Default::default()
     }
+}
+
+/// The first `MAX_MESSAGE_LENGTH` chunk of `text`.
+fn first_chunk(text: &str) -> String {
+    truncate_message(text, MAX_MESSAGE_LENGTH, None)
+        .into_iter()
+        .next()
+        .unwrap_or_default()
 }
 
 impl DiscordAdapter {
@@ -335,7 +356,6 @@ impl DiscordAdapter {
             .and_then(|r| serde_json::from_str::<Vec<Value>>(r.trim_start_matches('\u{feff}')).ok())
             .map(|v| v.iter().map(crate::util::scalar_str).collect())
             .unwrap_or_default();
-        let next_prompt_id = (uuid::Uuid::new_v4().as_u128() % 1_000_000_000_000) as u64 + 1;
         Some(DiscordAdapter {
             inner: Arc::new(Inner {
                 home: home.to_path_buf(),
@@ -353,13 +373,13 @@ impl DiscordAdapter {
                 s,
                 st: Mutex::new(State {
                     threads,
-                    next_prompt_id,
+                    next_prompt_id: crate::util::seed_prompt_id(),
                     ..Default::default()
                 }),
                 stop: Stop::new(),
                 ready: tokio::sync::Notify::new(),
                 tasks: Mutex::new(Vec::new()),
-                lanes: Mutex::new(HashMap::new()),
+                lanes: Lanes::new(),
                 sink: Mutex::new(None),
                 connected: AtomicBool::new(false),
             }),
@@ -492,11 +512,11 @@ impl Inner {
         }
         if let Some(p) = &ch.parent_id {
             keys.insert(p.clone());
-            if let Some(pc) = self.st.lock().unwrap().channels.get(p) {
-                if !pc.name.is_empty() {
-                    keys.insert(pc.name.clone());
-                    keys.insert(format!("#{}", pc.name));
-                }
+            if let Some(pc) = self.st.lock().unwrap().channels.get(p)
+                && !pc.name.is_empty()
+            {
+                keys.insert(pc.name.clone());
+                keys.insert(format!("#{}", pc.name));
             }
         }
         keys
@@ -523,12 +543,11 @@ impl Inner {
         }
         if self.allowed_users().is_empty() && roles.is_empty() {
             let allowed = self.gate_set("allowed_channels", "DISCORD_ALLOWED_CHANNELS");
-            if let Some(keys) = channel_keys {
-                if !allowed.is_empty()
-                    && (allowed.contains("*") || keys.iter().any(|k| allowed.contains(k)))
-                {
-                    return (true, false);
-                }
+            if let Some(keys) = channel_keys
+                && !allowed.is_empty()
+                && (allowed.contains("*") || keys.iter().any(|k| allowed.contains(k)))
+            {
+                return (true, false);
             }
         }
         (false, false)
@@ -689,8 +708,7 @@ impl Inner {
         }
         // `_handle_message`.
         let mut text = content.clone();
-        let mention_prefix = self_mentioned;
-        if mention_prefix && !bot_id.is_empty() {
+        if self_mentioned && !bot_id.is_empty() {
             text = text.replace(&format!("<@{bot_id}>"), "").trim().to_string();
             text = text
                 .replace(&format!("<@!{bot_id}>"), "")
@@ -834,7 +852,7 @@ impl Inner {
             };
         }
         if text.trim().is_empty() {
-            if mention_prefix && media_urls.is_empty() {
+            if self_mentioned && media_urls.is_empty() {
                 info!("[Discord] Ignoring mention-only message from {author_id} in {channel_id}");
                 return;
             }
@@ -1042,10 +1060,12 @@ impl Inner {
                                 | "ts"
                                 | "sh"
                         );
-                    if c.kind == "document" && textual && bytes.len() <= 100 * 1024 {
-                        if let Ok(t) = String::from_utf8(bytes) {
-                            inject.push(format!("[Content of {}]:\n{t}", c.display_name));
-                        }
+                    if c.kind == "document"
+                        && textual
+                        && bytes.len() <= 100 * 1024
+                        && let Ok(t) = String::from_utf8(bytes)
+                    {
+                        inject.push(format!("[Content of {}]:\n{t}", c.display_name));
                     }
                 }
                 _ => warn!("[Discord] Failed to cache attachment {name}"),
@@ -1128,20 +1148,13 @@ impl Inner {
         meta: &Metadata,
     ) -> SendResult {
         if !self.connected.load(Ordering::SeqCst) {
-            return SendResult {
-                success: false,
-                error: Some("send_path_degraded".into()),
-                retryable: true,
-                ..Default::default()
-            };
+            return degraded();
         }
         if content.trim().is_empty() {
             warn!("[Discord] Dropped empty message to chat={chat_id} (caller bug)");
             return SendResult::err("Refusing to send empty message");
         }
-        let target = str_of(meta.get("thread_id"))
-            .filter(|t| !t.is_empty())
-            .unwrap_or_else(|| chat_id.to_string());
+        let target = Self::prompt_target(chat_id, meta);
         let Some(channel) = self.channel(&target).await else {
             return SendResult::err(if target != chat_id {
                 format!("Thread {target} not found")
@@ -1253,10 +1266,7 @@ impl Inner {
             if finalize {
                 return self.edit_overflow_split(chat_id, message_id, content).await;
             }
-            formatted = truncate_message(&formatted, MAX_MESSAGE_LENGTH, None)
-                .into_iter()
-                .next()
-                .unwrap_or_default();
+            formatted = first_chunk(&formatted);
             saturated = true;
             if self.st.lock().unwrap().last_overflow_preview.get(&key) == Some(&formatted) {
                 return SendResult::ok(Some(message_id.to_string()));
@@ -1279,10 +1289,7 @@ impl Inner {
                 if finalize {
                     return self.edit_overflow_split(chat_id, message_id, content).await;
                 }
-                let truncated = truncate_message(&formatted, MAX_MESSAGE_LENGTH, None)
-                    .into_iter()
-                    .next()
-                    .unwrap_or_default();
+                let truncated = first_chunk(&formatted);
                 if self.st.lock().unwrap().last_overflow_preview.get(&key) == Some(&truncated) {
                     return SendResult::ok(Some(message_id.to_string()));
                 }
@@ -1380,16 +1387,9 @@ impl Inner {
         meta: &Metadata,
     ) -> SendResult {
         if !self.connected.load(Ordering::SeqCst) {
-            return SendResult {
-                success: false,
-                error: Some("send_path_degraded".into()),
-                retryable: true,
-                ..Default::default()
-            };
+            return degraded();
         }
-        let target = str_of(meta.get("thread_id"))
-            .filter(|t| !t.is_empty())
-            .unwrap_or_else(|| chat_id.to_string());
+        let target = Self::prompt_target(chat_id, meta);
         if path_or_url.starts_with("http://") || path_or_url.starts_with("https://") {
             let text = match caption {
                 Some(c) if !c.is_empty() => format!("{c}\n{path_or_url}"),
@@ -1410,14 +1410,7 @@ impl Inner {
         }
         let mut payload = Map::new();
         if let Some(c) = caption.filter(|c| !c.is_empty()) {
-            payload.insert(
-                "content".into(),
-                truncate_message(c, MAX_MESSAGE_LENGTH, None)
-                    .into_iter()
-                    .next()
-                    .unwrap_or_default()
-                    .into(),
-            );
+            payload.insert("content".into(), first_chunk(c).into());
         }
         payload.insert("allowed_mentions".into(), self.allowed_mentions());
         let forum = self.channel(&target).await.is_some_and(|c| c.is_forum());
@@ -1535,16 +1528,22 @@ impl Inner {
 
     // ---- interactions ---------------------------------------------------------------------
 
-    async fn interaction_callback(&self, i: &Value, body: Value) {
+    fn callback_path(i: &Value) -> String {
         let id = str_of(i.get("id")).unwrap_or_default();
         let token = i.get("token").and_then(Value::as_str).unwrap_or_default();
-        if let Err(e) = self
-            .rest
-            .post(&format!("/interactions/{id}/{token}/callback"), &body)
-            .await
-        {
+        format!("/interactions/{id}/{token}/callback")
+    }
+
+    async fn interaction_callback(&self, i: &Value, body: Value) {
+        if let Err(e) = self.rest.post(&Self::callback_path(i), &body).await {
             debug!("[Discord] interaction callback failed: {e}");
         }
+    }
+
+    /// Ephemeral "thinking…" acknowledgement (callback type 5).
+    async fn defer(&self, i: &Value) -> Result<Value, DiscordError> {
+        let body = json!({"type": 5, "data": {"flags": 64}});
+        self.rest.post(&Self::callback_path(i), &body).await
     }
 
     async fn ephemeral(&self, i: &Value, text: &str) {
@@ -1553,17 +1552,6 @@ impl Inner {
             json!({"type": 4, "data": {"content": text, "flags": 64}}),
         )
         .await;
-    }
-
-    async fn interact(&self, i: Interaction) -> InteractionReply {
-        let Some(sink) = self.sink() else {
-            return InteractionReply::default();
-        };
-        let (tx, rx) = tokio::sync::oneshot::channel();
-        if sink.send(Inbound::Interaction(i, tx)).is_err() {
-            return InteractionReply::default();
-        }
-        rx.await.unwrap_or_default()
     }
 
     fn interaction_source(&self, i: &Value, ch: &Channel) -> SessionSource {
@@ -1724,20 +1712,8 @@ impl Inner {
             }
         };
         // Ephemeral defer; an expired token still dispatches, skipping follow-ups.
-        let id = str_of(i.get("id")).unwrap_or_default();
-        let token = i
-            .get("token")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_string();
-        let deferred = match self
-            .rest
-            .post(
-                &format!("/interactions/{id}/{token}/callback"),
-                &json!({"type": 5, "data": {"flags": 64}}),
-            )
-            .await
-        {
+        let token = i.get("token").and_then(Value::as_str).unwrap_or_default();
+        let deferred = match self.defer(i).await {
             Ok(_) => true,
             Err(e) if e.is_unknown_interaction() => {
                 warn!(
@@ -1794,20 +1770,8 @@ impl Inner {
         message: &str,
         archive: i64,
     ) {
-        let id = str_of(i.get("id")).unwrap_or_default();
-        let token = i
-            .get("token")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_string();
-        let deferred = self
-            .rest
-            .post(
-                &format!("/interactions/{id}/{token}/callback"),
-                &json!({"type": 5, "data": {"flags": 64}}),
-            )
-            .await
-            .is_ok();
+        let token = i.get("token").and_then(Value::as_str).unwrap_or_default();
+        let deferred = self.defer(i).await.is_ok();
         let app = self.st.lock().unwrap().app_id.clone();
         let followup = |text: String| {
             let path = format!("/webhooks/{app}/{token}");
@@ -1926,10 +1890,7 @@ impl Inner {
             .pointer("/message/content")
             .and_then(Value::as_str)
             .unwrap_or_default();
-        let content = truncate_message(&format!("{old}\n\n{footer}"), MAX_MESSAGE_LENGTH, None)
-            .into_iter()
-            .next()
-            .unwrap_or_default();
+        let content = first_chunk(&format!("{old}\n\n{footer}"));
         self.interaction_callback(
             i,
             json!({"type": 7, "data": {"content": content, "components": []}}),
@@ -1949,28 +1910,27 @@ impl Inner {
         match parts.as_slice() {
             ["ea", choice, raw] => {
                 let resolved = self.t("platform.discord.approval.already_resolved", &[]);
-                let Some((session_key, request_id)) = raw
-                    .parse::<u64>()
-                    .ok()
-                    .and_then(|id| self.st.lock().unwrap().approvals.get(&id).cloned())
+                let id = raw.parse::<u64>().ok();
+                let Some((session_key, request_id)) =
+                    id.and_then(|id| self.st.lock().unwrap().approvals.get(&id).cloned())
                 else {
                     return self.ephemeral(i, &resolved).await;
                 };
-                let reply = self
-                    .interact(Interaction::Approval {
+                let reply = interact(
+                    self.sink(),
+                    Interaction::Approval {
                         request_id,
                         session_key,
                         choice: choice.to_string(),
                         actor_id: actor,
                         user_name: user.clone(),
-                    })
-                    .await;
+                    },
+                )
+                .await;
                 if let Some(r) = reply.refusal {
                     return self.ephemeral(i, &r).await;
                 }
-                if raw
-                    .parse::<u64>()
-                    .ok()
+                if id
                     .and_then(|id| self.st.lock().unwrap().approvals.remove(&id))
                     .is_none()
                 {
@@ -1999,14 +1959,16 @@ impl Inner {
                 {
                     return self.ephemeral(i, &resolved).await;
                 }
-                let reply = self
-                    .interact(Interaction::SlashConfirm {
+                let reply = interact(
+                    self.sink(),
+                    Interaction::SlashConfirm {
                         confirm_id: confirm_id.to_string(),
                         choice: choice.to_string(),
                         actor_id: actor,
                         user_name: user.clone(),
-                    })
-                    .await;
+                    },
+                )
+                .await;
                 if let Some(r) = reply.refusal {
                     return self.ephemeral(i, &r).await;
                 }
@@ -2045,15 +2007,17 @@ impl Inner {
                     return self.ephemeral(i, &answered).await;
                 };
                 let index = token.parse::<usize>().ok();
-                let reply = self
-                    .interact(Interaction::Clarify {
+                let reply = interact(
+                    self.sink(),
+                    Interaction::Clarify {
                         clarify_id: clarify_id.to_string(),
                         response: None,
                         index,
                         actor_id: actor,
                         user_name: user.clone(),
-                    })
-                    .await;
+                    },
+                )
+                .await;
                 if let Some(r) = reply.refusal {
                     return self.ephemeral(i, &r).await;
                 }
@@ -2233,7 +2197,7 @@ impl Inner {
             (a["type"].as_i64(), a["name"].as_str()).cmp(&(b["type"].as_i64(), b["name"].as_str()))
         });
         let payload = json!({"commands": canonical, "language": self.lang});
-        let fingerprint = sha256_hex(&sorted_compact(&payload));
+        let fingerprint = fingerprint(&payload);
         let state = self.read_sync_state();
         let entry = state.get(&app).cloned().unwrap_or(Value::Null);
         let now = crate::util::now_secs();
@@ -2645,37 +2609,10 @@ impl Inner {
     /// Route a MESSAGE_CREATE to its channel lane; lanes run concurrently, each in order.
     fn enqueue_message(self: &Arc<Self>, msg: Value) {
         let lane = str_of(msg.get("channel_id")).unwrap_or_default();
-        let mut lanes = self.lanes.lock().unwrap();
-        if let Some(tx) = lanes.get(&lane)
-            && tx.send(msg.clone()).is_ok()
-        {
-            return;
-        }
-        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Value>();
-        let _ = tx.send(msg);
-        lanes.insert(lane.clone(), tx);
         let me = self.clone();
-        tokio::spawn(async move {
-            loop {
-                let next = match rx.try_recv() {
-                    Ok(m) => m,
-                    Err(_) => {
-                        // Idle: retire the lane unless a sender raced a new message in.
-                        let mut lanes = me.lanes.lock().unwrap();
-                        match rx.try_recv() {
-                            Ok(m) => {
-                                drop(lanes);
-                                m
-                            }
-                            Err(_) => {
-                                lanes.remove(&lane);
-                                return;
-                            }
-                        }
-                    }
-                };
-                me.on_message(next).await;
-            }
+        self.lanes.push(lane, msg, move |m| {
+            let me = me.clone();
+            async move { me.on_message(m).await }
         });
     }
 
@@ -2713,7 +2650,8 @@ impl Inner {
                 .await
                 .is_ok()
         } else {
-            ready.await == ()
+            ready.await;
+            true
         };
         let fatal = self.st.lock().unwrap().fatal.clone();
         if let Some(f) = fatal {
@@ -2766,17 +2704,16 @@ impl Inner {
                 ))
                 .await;
         }
-        if let Some(a) = add {
-            if let Err(e) = self
+        if let Some(a) = add
+            && let Err(e) = self
                 .rest
                 .put(
                     &format!("/channels/{chat}/messages/{mid}/reactions/{}/@me", enc(a)),
                     None,
                 )
                 .await
-            {
-                debug!("[Discord] add reaction failed: {e}");
-            }
+        {
+            debug!("[Discord] add reaction failed: {e}");
         }
     }
 }
@@ -2863,25 +2800,20 @@ fn canonical_command(p: &Value) -> Value {
     })
 }
 
-/// `json.dumps(sort_keys=True, separators=(",", ":"))`.
-fn sorted_compact(v: &Value) -> String {
-    fn sort(v: &Value) -> Value {
-        match v {
-            Value::Object(o) => {
-                let mut keys: Vec<&String> = o.keys().collect();
-                keys.sort();
-                Value::Object(keys.into_iter().map(|k| (k.clone(), sort(&o[k]))).collect())
+/// sha256 of `json.dumps(v, sort_keys=True, separators=(",", ":"))`, ASCII-escaped like Python.
+fn fingerprint(v: &Value) -> String {
+    use sha2::{Digest, Sha256};
+    let mut json = String::new();
+    for c in crate::util::sort_keys(v).to_string().chars() {
+        if c.is_ascii() {
+            json.push(c);
+        } else {
+            for u in c.encode_utf16(&mut [0; 2]) {
+                json.push_str(&format!("\\u{u:04x}"));
             }
-            Value::Array(a) => Value::Array(a.iter().map(sort).collect()),
-            other => other.clone(),
         }
     }
-    sort(v).to_string()
-}
-
-fn sha256_hex(s: &str) -> String {
-    use sha2::{Digest, Sha256};
-    crate::util::hex(&Sha256::digest(s.as_bytes()))
+    crate::util::hex(&Sha256::digest(json))
 }
 
 impl PlatformAdapter for DiscordAdapter {

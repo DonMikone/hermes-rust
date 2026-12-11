@@ -47,11 +47,7 @@ pub fn profile_suffix(home: &Path, native_home: &Path, default_root: &Path) -> S
         return String::new();
     }
     profile_name_from_home(home, default_root)
-        .unwrap_or_else(|| hex8(&Sha256::digest(home.to_string_lossy().as_bytes())))
-}
-
-fn hex8(d: &[u8]) -> String {
-    d.iter().take(4).map(|b| format!("{b:02x}")).collect()
+        .unwrap_or_else(|| crate::hex(&Sha256::digest(home.to_string_lossy().as_bytes())[..4]))
 }
 
 /// `--profile <name>` arguments for a named profile home.
@@ -363,29 +359,25 @@ impl ServiceCtx {
     /// The definition this host would install.
     pub fn spec(&self, config: &hermes_core::Config, system: Option<SystemUser>) -> ServiceSpec {
         let num = |k: &str, d: f64| config.get(k).and_then(Value::as_f64).unwrap_or(d);
-        let mut path: Vec<String> = Vec::new();
-        if let Some(dir) = self.exe.parent() {
-            path.push(dir.to_string_lossy().into_owned());
-        }
-        for p in std::env::var("PATH")
-            .unwrap_or_default()
-            .split(':')
-            .filter(|p| !p.is_empty())
-        {
-            if !path.iter().any(|x| x == p) {
-                path.push(p.to_string());
-            }
-        }
-        for p in [
+        let exe_dir = self.exe.parent().map(|d| d.to_string_lossy().into_owned());
+        let env_path = std::env::var("PATH").unwrap_or_default();
+        let standard = [
             "/usr/local/sbin",
             "/usr/local/bin",
             "/usr/sbin",
             "/usr/bin",
             "/sbin",
             "/bin",
-        ] {
-            if !path.iter().any(|x| x == p) {
-                path.push(p.into());
+        ];
+        let mut path: Vec<&str> = Vec::new();
+        for p in exe_dir
+            .iter()
+            .map(String::as_str)
+            .chain(env_path.split(':'))
+            .chain(standard)
+        {
+            if !p.is_empty() && !path.contains(&p) {
+                path.push(p);
             }
         }
         ServiceSpec {
@@ -967,9 +959,7 @@ fn verdict(
 
 fn sort_keys(v: &mut Value) {
     if let Value::Object(m) = v {
-        let mut entries: Vec<(String, Value)> = std::mem::take(m).into_iter().collect();
-        entries.sort_by(|a, b| a.0.cmp(&b.0));
-        m.extend(entries);
+        m.sort_keys();
     }
 }
 
@@ -1086,7 +1076,7 @@ mod tests {
         // Outside the profile root (Docker /opt/data, temp homes): short path hash.
         let other = profile_suffix(Path::new("/opt/data"), root, root);
         assert_eq!(other.len(), 8);
-        assert_eq!(other, hex8(&Sha256::digest(b"/opt/data")));
+        assert_eq!(other, crate::hex(&Sha256::digest(b"/opt/data")[..4]));
         assert_eq!(
             profile_name_from_home(&root.join("profiles/Bad Name"), root),
             None

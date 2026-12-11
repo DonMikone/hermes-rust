@@ -53,6 +53,9 @@ pub struct OwnerRuntime {
     ws_task: tokio::task::JoinHandle<()>,
     heartbeat: tokio::task::JoinHandle<()>,
     _guard: OwnerGuard,
+    /// Multiplexed profiles: (lock guard, authority, home) and their control sockets.
+    secondaries: Vec<(OwnerGuard, Arc<Authority>, PathBuf)>,
+    _sec_controls: Vec<ControlServer>,
 }
 
 impl Drop for OwnerRuntime {
@@ -91,6 +94,7 @@ fn identify_payload(
     epoch: i64,
     api_origin: &str,
     draining: &AtomicBool,
+    served: &[String],
 ) -> Map<String, Value> {
     let rec = status::build_pid_record(home);
     let launch = detect_supervisor();
@@ -126,7 +130,7 @@ fn identify_payload(
     };
     m.insert("state".into(), json!(state));
     m.insert("api_origin".into(), json!(api_origin));
-    m.insert("served_profiles".into(), json!([profile]));
+    m.insert("served_profiles".into(), json!(served));
     m.insert(
         "capabilities".into(),
         if state == "draining" {
@@ -136,6 +140,19 @@ fn identify_payload(
         },
     );
     m
+}
+
+fn open_store(
+    home: &std::path::Path,
+    cfg: &hermes_core::Config,
+    profile: &str,
+) -> hermes_state::Result<Arc<hermes_state::Store>> {
+    let opts = hermes_state::OpenOptions {
+        journal_mode: hermes_state::JournalMode::from_config(cfg.get_str("database.journal_mode")),
+        profile_name: Some(profile.to_string()),
+        ..Default::default()
+    };
+    hermes_state::Store::open(home.join("state.db"), opts).map(Arc::new)
 }
 
 /// Claim the profile and start serving sessions.
@@ -148,18 +165,8 @@ pub async fn start_owner(opts: OwnerOptions) -> Result<OwnerRuntime, StartError>
     let status = Arc::new(RuntimeStatus::new(&home));
     let _ = status.update(&[], None);
     let profile = status::profile_label_for_home(&home).unwrap_or_else(|| "default".into());
-    let store = hermes_state::Store::open(
-        home.join("state.db"),
-        hermes_state::OpenOptions {
-            journal_mode: hermes_state::JournalMode::from_config(
-                opts.config.get_str("database.journal_mode"),
-            ),
-            profile_name: Some(profile.clone()),
-            ..Default::default()
-        },
-    )
-    .map(Arc::new)
-    .map_err(|e| StartError::Store(e.to_string()))?;
+    let store =
+        open_store(&home, &opts.config, &profile).map_err(|e| StartError::Store(e.to_string()))?;
     if let Some(ro) = store.read_only() {
         tracing::warn!("state.db opened read-only ({ro:?})");
     }
@@ -170,9 +177,50 @@ pub async fn start_owner(opts: OwnerOptions) -> Result<OwnerRuntime, StartError>
         instance_id: instance_id.clone(),
         config: opts.config.clone(),
         store: Some(store.clone()),
-        factory: opts.factory,
+        factory: opts.factory.clone(),
     });
-    let tickets = Arc::new(TicketStore::new(&instance_id, [profile.clone()]));
+    // Multi-profile hosting: the default-root owner also serves every live named profile,
+    // each with its own lock, state.db, config, authority and control identity.
+    let mut secondaries: Vec<(OwnerGuard, Arc<Authority>, PathBuf)> = Vec::new();
+    let default_root =
+        std::fs::canonicalize(hermes_core::home::Resolver::process().default_root()).ok();
+    if crate::multiplex::multiplex_enabled(&opts.config)
+        && default_root.as_deref() == Some(home.as_path())
+    {
+        for (name, sec_home) in crate::multiplex::profiles_to_serve(&profile, &home, &home, true) {
+            if name == profile {
+                continue;
+            }
+            let g = match elect_owner(&sec_home) {
+                Ok(Ok(Election::Owner(g))) => g,
+                _ => {
+                    tracing::warn!("profile {name} is owned elsewhere; not serving it");
+                    continue;
+                }
+            };
+            let cfg = Arc::new(
+                hermes_core::Config::load(&sec_home).unwrap_or_else(|_| (*opts.config).clone()),
+            );
+            let Ok(sec_store) = open_store(&sec_home, &cfg, &name) else {
+                tracing::warn!("profile {name}: state.db unavailable; not serving it");
+                continue;
+            };
+            let a = Authority::new(AuthorityOptions {
+                home: sec_home.clone(),
+                profile_id: name,
+                instance_id: instance_id.clone(),
+                config: cfg,
+                store: Some(sec_store),
+                factory: opts.factory.clone(),
+            });
+            secondaries.push((g, a, sec_home));
+        }
+        let mut all = vec![authority.clone()];
+        all.extend(secondaries.iter().map(|(_, a, _)| a.clone()));
+        Authority::link(&all);
+    }
+    let served = authority.served_profiles();
+    let tickets = Arc::new(TicketStore::new(&instance_id, served.clone()));
     let draining = Arc::new(AtomicBool::new(false));
     let (api_origin, ws_task) = crate::ws::serve_loopback(RuntimeState {
         authority: authority.clone(),
@@ -180,23 +228,37 @@ pub async fn start_owner(opts: OwnerOptions) -> Result<OwnerRuntime, StartError>
         draining: draining.clone(),
     })
     .await?;
-    let id_home = home.clone();
-    let (id_inst, id_epoch, id_origin, id_drain) = (
-        instance_id.clone(),
-        authority.authority_epoch,
-        api_origin.clone(),
-        draining.clone(),
-    );
-    let st2 = status.clone();
-    let control = ControlServer::start(ControlState {
-        home: home.clone(),
-        identify: Arc::new(move || {
-            identify_payload(&id_home, &id_inst, id_epoch, &id_origin, &id_drain)
-        }),
-        status: Arc::new(move || st2.snapshot()),
-        tickets: Some(tickets.clone()),
-        verbs: opts.verbs,
-    })?;
+    let start_control = |home: PathBuf, auth: &Arc<Authority>, st: Arc<RuntimeStatus>, verbs| {
+        let (id_home, id_inst, id_epoch, id_origin, id_drain, id_served) = (
+            home.clone(),
+            instance_id.clone(),
+            auth.authority_epoch,
+            api_origin.clone(),
+            draining.clone(),
+            served.clone(),
+        );
+        ControlServer::start(ControlState {
+            home,
+            identify: Arc::new(move || {
+                identify_payload(
+                    &id_home, &id_inst, id_epoch, &id_origin, &id_drain, &id_served,
+                )
+            }),
+            status: Arc::new(move || st.snapshot()),
+            tickets: Some(tickets.clone()),
+            verbs,
+        })
+    };
+    let control = start_control(home.clone(), &authority, status.clone(), opts.verbs)?;
+    let mut sec_controls = Vec::new();
+    for (_, a, h) in &secondaries {
+        let st = Arc::new(RuntimeStatus::new(h));
+        let _ = st.update(&[("gateway_state", json!("running"))], None);
+        match start_control(h.clone(), a, st, HashMap::new()) {
+            Ok(c) => sec_controls.push(c),
+            Err(e) => tracing::warn!("profile {}: control socket failed: {e}", a.profile_id),
+        }
+    }
     let _ = status.update(&[("gateway_state", json!("running"))], None);
     let hb_status = status.clone();
     let hb_auth = authority.clone();
@@ -219,6 +281,8 @@ pub async fn start_owner(opts: OwnerOptions) -> Result<OwnerRuntime, StartError>
         ws_task,
         heartbeat,
         _guard: guard,
+        secondaries,
+        _sec_controls: sec_controls,
     })
 }
 
@@ -233,7 +297,10 @@ impl OwnerRuntime {
             ],
             None,
         );
-        self.authority.interrupt_all(hermes_agent_reason_shutdown());
+        self.authority.interrupt_all(REASON_GATEWAY_SHUTDOWN);
+        for (_, a, _) in &self.secondaries {
+            a.interrupt_all(REASON_GATEWAY_SHUTDOWN);
+        }
     }
 
     /// Final status write before exit.
@@ -249,6 +316,4 @@ impl OwnerRuntime {
 }
 
 /// Upstream `REASON_GATEWAY_SHUTDOWN`.
-fn hermes_agent_reason_shutdown() -> &'static str {
-    "gateway shutdown"
-}
+const REASON_GATEWAY_SHUTDOWN: &str = "gateway shutdown";

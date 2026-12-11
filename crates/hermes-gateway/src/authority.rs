@@ -11,6 +11,8 @@ use crate::agent::{
     AgentControl, AgentFactory, AgentSpec, ApprovalHook, ClarifyHook, ClarifyQuestion,
     ClarifyResponse, SessionAgent, TurnRequest,
 };
+use crate::{Guard, hex};
+use hermes_state::now;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, VecDeque};
@@ -126,11 +128,7 @@ impl Viewer {
     }
 
     fn subscribed(&self, session_id: &str) -> bool {
-        self.subs
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .values()
-            .any(|s| s == session_id)
+        self.subs.guard().values().any(|s| s == session_id)
     }
 }
 
@@ -148,6 +146,8 @@ struct Admission {
     outcome: Option<String>,
     generation: Option<i64>,
     result: Option<Value>,
+    /// Per-turn overrides (in memory only; `api_key` is never persisted).
+    overrides: TurnOverrides,
 }
 
 struct PendingPrompt {
@@ -192,6 +192,8 @@ pub struct LiveSession {
     events: Mutex<EventLog>,
     st: Mutex<SessState>,
     agent: tokio::sync::Mutex<Option<Box<dyn SessionAgent>>>,
+    /// Overrides the current agent was built with.
+    built_with: Mutex<TurnOverrides>,
     settled: Notify,
 }
 
@@ -218,14 +220,8 @@ pub struct Authority {
     factory: AgentFactory,
     sessions: Mutex<HashMap<String, Arc<LiveSession>>>,
     me: Weak<Authority>,
-}
-
-fn now() -> f64 {
-    hermes_state::now()
-}
-
-fn hex(b: &[u8]) -> String {
-    b.iter().map(|x| format!("{x:02x}")).collect()
+    /// Other served profiles' authorities (multiplexed gateway), by profile id.
+    siblings: Mutex<HashMap<String, Weak<Authority>>>,
 }
 
 fn s(p: &Map<String, Value>, k: &str) -> Option<String> {
@@ -262,7 +258,8 @@ fn storage_err<E: std::fmt::Display>(e: E) -> RpcError {
 
 impl Authority {
     /// Open the authority: bump `runtime_epoch`, and mark admissions a previous owner left
-    /// `queued`/`started` as `unknown` (lost across the restart; `prompt.resolve_unknown`).
+    /// `started` as `unknown` (never replayed; `prompt.resolve_unknown`), like upstream
+    /// `recover_session_inputs`. Queued admissions stay queued.
     pub fn new(opts: AuthorityOptions) -> Arc<Authority> {
         let mut epoch = 1;
         if let Some(store) = &opts.store {
@@ -277,9 +274,21 @@ impl Authority {
                      ON CONFLICT(singleton) DO UPDATE SET epoch=excluded.epoch,instance_id=excluded.instance_id",
                     rusqlite::params![next, inst],
                 )?;
+                // ponytail: upstream's `retire_stale_children` is not ported (no child workers here).
                 c.execute(
-                    "UPDATE session_admissions SET status='unknown' WHERE status IN ('started') AND generation IS NOT NULL",
-                    [],
+                    "UPDATE worker_executions SET status='unknown' \
+                     WHERE status IN ('registered','running') AND owner_epoch!=?1",
+                    [next],
+                )?;
+                // A steer handed to a lost claim may or may not have reached its agent.
+                c.execute(
+                    "UPDATE session_admissions SET outcome='interrupted' \
+                     WHERE status='terminal' AND outcome='steering' AND owner_epoch!=?1",
+                    [next],
+                )?;
+                c.execute(
+                    "UPDATE session_admissions SET status='unknown' WHERE status='started' AND owner_epoch!=?1",
+                    [next],
                 )?;
                 Ok(next)
             });
@@ -299,6 +308,7 @@ impl Authority {
             factory: opts.factory,
             sessions: Mutex::new(HashMap::new()),
             me: me.clone(),
+            siblings: Mutex::new(HashMap::new()),
         })
     }
 
@@ -306,41 +316,85 @@ impl Authority {
         self.me.upgrade().expect("authority alive")
     }
 
+    /// Link the authorities of one multiplexed gateway so each resolves the others by profile.
+    pub fn link(all: &[Arc<Authority>]) {
+        for a in all {
+            let mut s = a.siblings.guard();
+            for b in all.iter().filter(|b| !Arc::ptr_eq(a, b)) {
+                s.insert(b.profile_id.clone(), Arc::downgrade(b));
+            }
+        }
+    }
+
+    /// The authority serving `profile` (this one or a linked sibling).
+    pub fn for_profile(&self, profile: &str) -> Option<Arc<Authority>> {
+        if profile == self.profile_id {
+            return self.me.upgrade();
+        }
+        self.siblings.guard().get(profile).and_then(Weak::upgrade)
+    }
+
+    /// Served profile ids (this one first, then siblings sorted).
+    pub fn served_profiles(&self) -> Vec<String> {
+        let mut v: Vec<String> = self.siblings.guard().keys().cloned().collect();
+        v.sort();
+        v.insert(0, self.profile_id.clone());
+        v
+    }
+
     /// A turn is running on `live`.
     pub fn handle_running(&self, live: &LiveSession) -> bool {
-        live.st.lock().unwrap_or_else(|e| e.into_inner()).running
+        live.st.guard().running
     }
 
     /// Current execution generation of `live`.
     pub fn generation(&self, live: &LiveSession) -> i64 {
-        live.st.lock().unwrap_or_else(|e| e.into_inner()).generation
+        live.st.guard().generation
     }
 
     /// Messaging route key of `live` (`None` for CLI/TUI sessions).
     pub fn route_of(&self, live: &LiveSession) -> Option<String> {
-        live.st
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .route
-            .clone()
+        live.st.guard().route.clone()
+    }
+
+    /// The linked sibling that owns live session `id` (`None` when it is this authority's or
+    /// unknown). Lets any served profile's authority act on any served profile's session.
+    fn foreign(&self, id: &str) -> Option<Arc<Authority>> {
+        if self.sessions.guard().contains_key(id) {
+            return None;
+        }
+        let sibs: Vec<Arc<Authority>> = self
+            .siblings
+            .guard()
+            .values()
+            .filter_map(Weak::upgrade)
+            .collect();
+        sibs.into_iter()
+            .find(|a| a.sessions.guard().contains_key(id))
+    }
+
+    /// Live session by id (this profile first, then linked siblings).
+    pub fn find_session(&self, id: &str) -> Option<Arc<LiveSession>> {
+        self.session(id)
+            .or_else(|| self.foreign(id).and_then(|a| a.session(id)))
+    }
+
+    /// The authority owning live session `id` (this one when local or unknown).
+    pub fn owner_of(&self, id: &str) -> Arc<Authority> {
+        self.foreign(id).unwrap_or_else(|| self.this())
     }
 
     /// Live session by id.
     pub fn session(&self, id: &str) -> Option<Arc<LiveSession>> {
-        self.sessions
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(id)
-            .cloned()
+        self.sessions.guard().get(id).cloned()
     }
 
     /// Live sessions currently running a turn.
     pub fn active_agents(&self) -> usize {
         self.sessions
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .guard()
             .values()
-            .filter(|s| s.st.lock().unwrap_or_else(|e| e.into_inner()).running)
+            .filter(|s| s.st.guard().running)
             .count()
     }
 
@@ -436,18 +490,16 @@ impl Authority {
                 route,
             }),
             agent: tokio::sync::Mutex::new(None),
+            built_with: Mutex::new(TurnOverrides::default()),
             settled: Notify::new(),
         });
-        self.sessions
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(id, live.clone());
+        self.sessions.guard().insert(id, live.clone());
         Ok(live)
     }
 
     /// Publish one event on a session (stamped with the running execution).
     pub fn publish(&self, live: &LiveSession, event_type: &str, payload: Value) {
-        let mut ev = live.events.lock().unwrap_or_else(|e| e.into_inner());
+        let mut ev = live.events.guard();
         ev.seq += 1;
         if !STREAMING_EVENT_TYPES.contains(&event_type) {
             ev.durable = ev.seq;
@@ -478,10 +530,7 @@ impl Authority {
                     tokio::spawn(async move {
                         let _ = tx.send(gap).await;
                     });
-                    v.subs
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .retain(|_, sid| *sid != live.id);
+                    v.subs.guard().retain(|_, sid| *sid != live.id);
                     false
                 }
                 Err(mpsc::error::TrySendError::Closed(_)) => false,
@@ -491,7 +540,7 @@ impl Authority {
 
     /// `session.events.since` window.
     pub fn events_since(&self, live: &LiveSession, epoch: Option<&str>, sequence: u64) -> Value {
-        let ev = live.events.lock().unwrap_or_else(|e| e.into_inner());
+        let ev = live.events.guard();
         let first = ev
             .ring
             .front()
@@ -514,7 +563,7 @@ impl Authority {
 
     fn subscribe(&self, viewer: &Arc<Viewer>, live: &LiveSession) -> (String, String, u64) {
         let sub_id = uuid::Uuid::new_v4().simple().to_string();
-        let mut ev = live.events.lock().unwrap_or_else(|e| e.into_inner());
+        let mut ev = live.events.guard();
         if !ev
             .subs
             .iter()
@@ -522,11 +571,7 @@ impl Authority {
         {
             ev.subs.push((Arc::downgrade(viewer), sub_id.clone()));
         }
-        viewer
-            .subs
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(sub_id.clone(), live.id.clone());
+        viewer.subs.guard().insert(sub_id.clone(), live.id.clone());
         (sub_id, ev.epoch.clone(), ev.seq)
     }
 
@@ -537,10 +582,13 @@ impl Authority {
         live: &Arc<LiveSession>,
         omit_messages: bool,
     ) -> Rpc {
+        if let Some(o) = self.foreign(&live.id) {
+            return o.attach(viewer, live, omit_messages);
+        }
         let messages = if omit_messages {
             Vec::new()
         } else {
-            self.transcript(&live.st.lock().unwrap_or_else(|e| e.into_inner()).stored_id)?
+            self.transcript(&live.st.guard().stored_id)?
         };
         let (sub_id, epoch, last) = self.subscribe(viewer, live);
         Ok(self.snapshot(live, messages, sub_id, epoch, last, omit_messages))
@@ -565,7 +613,7 @@ impl Authority {
         last: u64,
         omitted: bool,
     ) -> Value {
-        let st = live.st.lock().unwrap_or_else(|e| e.into_inner());
+        let st = live.st.guard();
         let pending: Vec<Value> = st
             .queue
             .iter()
@@ -603,7 +651,7 @@ impl Authority {
     }
 
     fn handle_json(&self, live: &LiveSession) -> Value {
-        let st = live.st.lock().unwrap_or_else(|e| e.into_inner());
+        let st = live.st.guard();
         let state = if !st.prompts.is_empty() {
             "waiting"
         } else if st.running {
@@ -668,8 +716,33 @@ impl Authority {
         text: &str,
         content: Option<Value>,
     ) -> Rpc {
+        self.submit_with(
+            live,
+            principal,
+            request_id,
+            text,
+            content,
+            TurnOverrides::default(),
+        )
+    }
+
+    /// [`Authority::submit`] with per-turn overrides: an ephemeral system prompt for this turn
+    /// only and model routing (`model_routes`); the session's agent is rebuilt before the
+    /// admission runs when they differ from what it was built with.
+    pub fn submit_with(
+        &self,
+        live: &Arc<LiveSession>,
+        principal: &str,
+        request_id: &str,
+        text: &str,
+        content: Option<Value>,
+        overrides: TurnOverrides,
+    ) -> Rpc {
+        if let Some(o) = self.foreign(&live.id) {
+            return o.submit_with(live, principal, request_id, text, content, overrides);
+        }
         {
-            let st = live.st.lock().unwrap_or_else(|e| e.into_inner());
+            let st = live.st.guard();
             if let Some(a) = st
                 .admissions
                 .values()
@@ -682,14 +755,10 @@ impl Authority {
             admission_id: uuid::Uuid::new_v4().simple().to_string(),
             request_id: request_id.into(),
             principal: principal.into(),
-            session_id: live
-                .st
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .stored_id
-                .clone(),
+            session_id: live.st.guard().stored_id.clone(),
             text: text.into(),
             content,
+            overrides,
             sequence: 0,
             status: "queued".into(),
             outcome: None,
@@ -699,7 +768,7 @@ impl Authority {
         a.sequence = self.persist_admission(&a)?;
         let receipt = self.receipt_json(&a);
         let spawn = {
-            let mut st = live.st.lock().unwrap_or_else(|e| e.into_inner());
+            let mut st = live.st.guard();
             st.held = false;
             st.queue.push_back(a.admission_id.clone());
             st.admissions.insert(a.admission_id.clone(), a);
@@ -720,7 +789,7 @@ impl Authority {
         outcome: Option<&str>,
     ) -> Option<Admission> {
         let a = {
-            let mut st = live.st.lock().unwrap_or_else(|e| e.into_inner());
+            let mut st = live.st.guard();
             let a = st.admissions.get_mut(admission_id)?;
             a.status = status.into();
             a.outcome = outcome.map(Into::into);
@@ -736,7 +805,7 @@ impl Authority {
     async fn worker(self: Arc<Self>, live: Arc<LiveSession>) {
         loop {
             let next = {
-                let mut st = live.st.lock().unwrap_or_else(|e| e.into_inner());
+                let mut st = live.st.guard();
                 let id = if st.held { None } else { st.queue.pop_front() };
                 match id {
                     Some(id) => {
@@ -759,7 +828,7 @@ impl Authority {
             let generation = adm.generation.unwrap_or(0);
             let _ = self.persist_admission(&adm);
             {
-                let mut ev = live.events.lock().unwrap_or_else(|e| e.into_inner());
+                let mut ev = live.events.guard();
                 ev.exec = Map::from_iter([
                     ("authority_epoch".to_string(), json!(self.authority_epoch)),
                     ("execution_generation".to_string(), json!(generation)),
@@ -769,7 +838,7 @@ impl Authority {
             self.publish(&live, "session.info", json!({"running": true}));
             let outcome = self.run_one(&live, &adm).await;
             let finished = {
-                let mut st = live.st.lock().unwrap_or_else(|e| e.into_inner());
+                let mut st = live.st.guard();
                 st.running = false;
                 st.current = None;
                 st.control = None;
@@ -778,15 +847,10 @@ impl Authority {
                 std::mem::take(&mut st.prompts)
             };
             for (pid, p) in finished {
-                let kind = p.payload["kind"].as_str().unwrap_or("approval").to_string();
-                self.publish(
-                    &live,
-                    &format!("{kind}.settled"),
-                    json!({"prompt_id": pid, "execution_generation": generation}),
-                );
+                self.publish_settled(&live, &pid, &p.payload);
             }
             {
-                let mut st = live.st.lock().unwrap_or_else(|e| e.into_inner());
+                let mut st = live.st.guard();
                 if let Some(a) = st.admissions.get_mut(&adm.admission_id) {
                     a.result = Some(json!({"final_response": outcome.0, "status": outcome.1}));
                 }
@@ -797,11 +861,7 @@ impl Authority {
                 _ => "failed",
             };
             self.settle(&live, &adm.admission_id, "terminal", Some(out));
-            live.events
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .exec
-                .clear();
+            live.events.guard().exec.clear();
             self.publish(&live, "session.info", json!({"running": false}));
         }
     }
@@ -809,8 +869,24 @@ impl Authority {
     /// Run one admission; `(final_response, status)`.
     async fn run_one(&self, live: &Arc<LiveSession>, adm: &Admission) -> (Option<String>, String) {
         let mut guard = live.agent.lock().await;
+        let wanted = adm.overrides.clone();
+        if guard.is_some() && *live.built_with.guard() != wanted {
+            // ponytail: an override change rebuilds the agent (it resumes from state.db), as
+            // upstream does for per-request runtime/ephemeral prompts.
+            *guard = None;
+        }
         if guard.is_none() {
-            let spec = self.spec_for(live);
+            let mut spec = self.spec_for(live);
+            if wanted.model.is_some() {
+                spec.model = wanted.model.clone();
+            }
+            if wanted.provider.is_some() {
+                spec.provider = wanted.provider.clone();
+            }
+            spec.base_url = wanted.base_url.clone();
+            spec.api_key = wanted.api_key.clone();
+            spec.ephemeral_system_prompt = wanted.ephemeral_system_prompt.clone();
+            *live.built_with.guard() = wanted;
             match (self.factory)(spec).await {
                 Ok(a) => *guard = Some(a),
                 Err(e) => {
@@ -825,7 +901,7 @@ impl Authority {
             }
         }
         let agent = guard.as_mut().expect("agent");
-        live.st.lock().unwrap_or_else(|e| e.into_inner()).control = Some(agent.control());
+        live.st.guard().control = Some(agent.control());
         let (tx, mut rx) = mpsc::unbounded_channel::<Value>();
         let me = self.this();
         let fwd_live = live.clone();
@@ -844,8 +920,7 @@ impl Authority {
                 if ty == "session.title"
                     && let Some(t) = ev["payload"]["title"].as_str()
                 {
-                    fwd_live.st.lock().unwrap_or_else(|e| e.into_inner()).title =
-                        Some(t.to_string());
+                    fwd_live.st.guard().title = Some(t.to_string());
                 }
                 me.publish(
                     &fwd_live,
@@ -866,7 +941,7 @@ impl Authority {
         let sid = agent.session_id();
         drop(guard);
         {
-            let mut st = live.st.lock().unwrap_or_else(|e| e.into_inner());
+            let mut st = live.st.guard();
             if !sid.is_empty() && sid != st.stored_id {
                 st.stored_id = sid;
             }
@@ -888,7 +963,7 @@ impl Authority {
     }
 
     fn spec_for(&self, live: &Arc<LiveSession>) -> AgentSpec {
-        let st = live.st.lock().unwrap_or_else(|e| e.into_inner());
+        let st = live.st.guard();
         let interactive = matches!(st.source.as_str(), "cli" | "tui" | "gui");
         AgentSpec {
             home: self.home.clone(),
@@ -913,6 +988,9 @@ impl Authority {
             enabled_toolsets: None,
             approval: Some(self.approval_hook(live)),
             clarify: Some(self.clarify_hook(live)),
+            ephemeral_system_prompt: None,
+            base_url: None,
+            api_key: None,
         }
     }
 
@@ -954,7 +1032,7 @@ impl Authority {
                 {
                     choices.push("always");
                 }
-                let generation = live.st.lock().unwrap_or_else(|e| e.into_inner()).generation;
+                let generation = live.st.guard().generation;
                 let timeout = me.approval_timeout();
                 let payload = json!({"kind": "approval", "prompt_id": prompt_id, "execution_generation": generation,
                     "command": data.get("command").and_then(Value::as_str).unwrap_or(""),
@@ -982,7 +1060,7 @@ impl Authority {
                 let (Some(me), Some(live)) = (me.upgrade(), live.upgrade()) else {
                     return undelivered;
                 };
-                let generation = live.st.lock().unwrap_or_else(|e| e.into_inner()).generation;
+                let generation = live.st.guard().generation;
                 let timeout = me
                     .config
                     .get_i64("clarify.timeout")
@@ -1021,35 +1099,25 @@ impl Authority {
     ) -> Option<String> {
         let (tx, rx) = oneshot::channel();
         let kind = payload["kind"].as_str().unwrap_or("approval").to_string();
-        let generation = payload["execution_generation"].clone();
-        live.st
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .prompts
-            .push((
-                prompt_id.to_string(),
-                PendingPrompt {
-                    payload: payload.clone(),
-                    responder: tx,
-                },
-            ));
+        live.st.guard().prompts.push((
+            prompt_id.to_string(),
+            PendingPrompt {
+                payload: payload.clone(),
+                responder: tx,
+            },
+        ));
         self.publish(live, &format!("{kind}.request"), payload);
         let got = tokio::time::timeout(timeout, rx)
             .await
             .ok()
             .and_then(Result::ok);
         let removed = {
-            let mut st = live.st.lock().unwrap_or_else(|e| e.into_inner());
-            let before = st.prompts.len();
-            st.prompts.retain(|(id, _)| id != prompt_id);
-            before != st.prompts.len()
+            let mut st = live.st.guard();
+            let pos = st.prompts.iter().position(|(id, _)| id == prompt_id);
+            pos.map(|i| st.prompts.remove(i).1)
         };
-        if removed {
-            self.publish(
-                live,
-                &format!("{kind}.settled"),
-                json!({"prompt_id": prompt_id, "execution_generation": generation}),
-            );
+        if let Some(p) = removed {
+            self.publish_settled(live, prompt_id, &p.payload);
         }
         got
     }
@@ -1057,7 +1125,7 @@ impl Authority {
     /// Resolve a parked prompt (`approval.respond` / `clarify.respond`, platform buttons).
     pub fn respond(&self, live: &LiveSession, prompt_id: &str, kind: &str, answer: &str) -> Rpc {
         let entry = {
-            let mut st = live.st.lock().unwrap_or_else(|e| e.into_inner());
+            let mut st = live.st.guard();
             let Some(pos) = st.prompts.iter().position(|(id, _)| id == prompt_id) else {
                 return Ok(json!({"status": "already_resolved", "prompt_id": prompt_id}));
             };
@@ -1074,23 +1142,28 @@ impl Authority {
             }
             st.prompts.remove(pos)
         };
-        let generation = entry.1.payload["execution_generation"].clone();
         let resolved = entry.1.responder.send(answer.to_string()).is_ok();
-        self.publish(
-            live,
-            &format!("{kind}.settled"),
-            json!({"prompt_id": prompt_id, "execution_generation": generation}),
-        );
+        self.publish_settled(live, prompt_id, &entry.1.payload);
         Ok(
             json!({"status": if resolved { "resolved" } else { "already_resolved" }, "prompt_id": prompt_id}),
         )
     }
 
+    /// `<kind>.settled` for a prompt that left the open set.
+    fn publish_settled(&self, live: &LiveSession, prompt_id: &str, payload: &Value) {
+        let kind = payload["kind"].as_str().unwrap_or("approval");
+        let generation = &payload["execution_generation"];
+        self.publish(
+            live,
+            &format!("{kind}.settled"),
+            json!({"prompt_id": prompt_id, "execution_generation": generation}),
+        );
+    }
+
     /// Open prompts of a session, oldest first.
     pub fn pending_prompts(&self, live: &LiveSession) -> Vec<Value> {
         live.st
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .guard()
             .prompts
             .iter()
             .map(|(_, p)| p.payload.clone())
@@ -1107,16 +1180,22 @@ impl Authority {
         hold_queue: bool,
         message: Option<&str>,
     ) -> Result<(), RpcError> {
-        let control = {
-            let mut st = live.st.lock().unwrap_or_else(|e| e.into_inner());
+        let (control, cancelled) = {
+            let mut st = live.st.guard();
             if generation.is_some_and(|g| g != st.generation) {
                 return Err(RpcError::refusal("stale_generation"));
             }
             if hold_queue {
                 st.held = true;
             }
-            st.control.clone()
+            // Upstream `session_pending_controls`: an interrupted turn's parked prompts resolve
+            // as cancelled (approval → deny); dropping the responder is the cancel signal.
+            (st.control.clone(), std::mem::take(&mut st.prompts))
         };
+        for (id, p) in cancelled {
+            drop(p.responder);
+            self.publish_settled(live, &id, &p.payload);
+        }
         if let Some(c) = control {
             c.interrupt(message);
         }
@@ -1126,7 +1205,7 @@ impl Authority {
     /// `session.steer` / `session.redirect`.
     pub fn correct(&self, live: &LiveSession, generation: i64, text: &str, redirect: bool) -> Rpc {
         let control = {
-            let st = live.st.lock().unwrap_or_else(|e| e.into_inner());
+            let st = live.st.guard();
             if generation != st.generation {
                 return Err(RpcError::refusal("stale_generation"));
             }
@@ -1157,7 +1236,7 @@ impl Authority {
         loop {
             let notified = live.settled.notified();
             {
-                let st = live.st.lock().unwrap_or_else(|e| e.into_inner());
+                let st = live.st.guard();
                 let a = st.admissions.get(admission_id)?;
                 if a.status == "terminal" {
                     return Some((
@@ -1172,11 +1251,10 @@ impl Authority {
 
     /// Retire a live session (its agent dropped; the stored row stays).
     pub fn close_session(&self, id: &str) -> bool {
-        let removed = self
-            .sessions
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(id);
+        if let Some(o) = self.foreign(id) {
+            return o.close_session(id);
+        }
+        let removed = self.sessions.guard().remove(id);
         if let Some(live) = &removed {
             let _ = self.interrupt(live, None, true, Some("gateway shutdown"));
         }
@@ -1185,13 +1263,7 @@ impl Authority {
 
     /// Interrupt every running turn (shutdown).
     pub fn interrupt_all(&self, message: &str) {
-        let all: Vec<_> = self
-            .sessions
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .values()
-            .cloned()
-            .collect();
+        let all: Vec<_> = self.sessions.guard().values().cloned().collect();
         for live in all {
             let _ = self.interrupt(&live, None, true, Some(message));
         }
@@ -1244,6 +1316,9 @@ impl Authority {
         {
             return Err(RpcError::refusal("profile_mismatch"));
         }
+        if let Some(r) = crate::maintenance::dispatch(self, method, params) {
+            return r;
+        }
         match method {
             "ping" => Ok(json!({"ok": true})),
             "runtime.describe" => Ok(self.describe()),
@@ -1294,7 +1369,7 @@ impl Authority {
             "session.info" => {
                 closed_keys(params, &["session_id"], &["session_id"])?;
                 let live = self.live_for(viewer, params, false)?;
-                let st = live.st.lock().unwrap_or_else(|e| e.into_inner());
+                let st = live.st.guard();
                 Ok(self.info_json(&st))
             }
             "session.detach" => {
@@ -1305,18 +1380,9 @@ impl Authority {
                 )?;
                 let sid = s(params, "session_id").unwrap_or_default();
                 let sub = s(params, "subscription_id").unwrap_or_default();
-                let detached = viewer
-                    .subs
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .remove(&sub)
-                    .is_some();
+                let detached = viewer.subs.guard().remove(&sub).is_some();
                 if detached && let Some(live) = self.session(&sid) {
-                    live.events
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .subs
-                        .retain(|(_, id)| *id != sub);
+                    live.events.guard().subs.retain(|(_, id)| *id != sub);
                 }
                 Ok(json!({"session_id": sid, "subscription_id": sub, "detached": detached}))
             }
@@ -1362,7 +1428,7 @@ impl Authority {
                 )?;
                 let live = self.live_for(viewer, params, false)?;
                 let id = s(params, "admission_id").unwrap_or_default();
-                let st = live.st.lock().unwrap_or_else(|e| e.into_inner());
+                let st = live.st.guard();
                 let a = st
                     .admissions
                     .get(&id)
@@ -1385,7 +1451,7 @@ impl Authority {
                 let live = self.live_for(viewer, params, false)?;
                 let id = s(params, "admission_id").unwrap_or_default();
                 let (queued, current) = {
-                    let mut st = live.st.lock().unwrap_or_else(|e| e.into_inner());
+                    let mut st = live.st.guard();
                     if !st.admissions.contains_key(&id) {
                         return Err(RpcError::refusal("not_found"));
                     }
@@ -1401,7 +1467,7 @@ impl Authority {
                 } else if current {
                     self.interrupt(&live, None, false, None)?;
                 }
-                let st = live.st.lock().unwrap_or_else(|e| e.into_inner());
+                let st = live.st.guard();
                 Ok(self.receipt_json(&st.admissions[&id]))
             }
             "prompt.resolve_unknown" => {
@@ -1417,7 +1483,7 @@ impl Authority {
                 closed_keys(params, &["session_id"], &["session_id"])?;
                 let live = self.live_for(viewer, params, true)?;
                 let spawn = {
-                    let mut st = live.st.lock().unwrap_or_else(|e| e.into_inner());
+                    let mut st = live.st.guard();
                     st.held = false;
                     !st.queue.is_empty() && !std::mem::replace(&mut st.worker, true)
                 };
@@ -1596,18 +1662,12 @@ impl Authority {
             .unwrap_or(200)
             .clamp(1, 1000);
         if scope == "live" {
-            let all: Vec<_> = self
-                .sessions
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .values()
-                .cloned()
-                .collect();
+            let all: Vec<_> = self.sessions.guard().values().cloned().collect();
             let rows: Vec<Value> = all
                 .iter()
                 .take(limit as usize)
                 .map(|l| {
-                    let st = l.st.lock().unwrap_or_else(|e| e.into_inner());
+                    let st = l.st.guard();
                     json!({"session_id": l.id, "id": st.stored_id, "title": st.title.clone().unwrap_or_default(),
                         "source": st.source, "started_at": st.started_at, "message_count": 0,
                         "running": st.running, "model": st.model})
@@ -1640,7 +1700,7 @@ impl Authority {
             .iter()
             .map(|r| {
                 let id = s(r, "id").unwrap_or_default();
-                let running = self.session(&id).is_some_and(|l| l.st.lock().unwrap_or_else(|e| e.into_inner()).running);
+                let running = self.session(&id).is_some_and(|l| l.st.guard().running);
                 json!({"session_id": id, "id": id, "title": s(r, "title").unwrap_or_default(), "source": r.get("source"),
                     "started_at": r.get("started_at"), "message_count": r.get("message_count").and_then(Value::as_i64).unwrap_or(0),
                     "running": running, "model": r.get("model"), "preview": r.get("preview")})
@@ -1704,7 +1764,7 @@ impl Authority {
             .unwrap_or(-1);
         let live = self.session(&sid);
         if let Some(l) = &live {
-            let st = l.st.lock().unwrap_or_else(|e| e.into_inner());
+            let st = l.st.guard();
             if st.revision != expected {
                 return Err(RpcError::refusal("stale_revision"));
             }
@@ -1713,12 +1773,9 @@ impl Authority {
             }
         }
         let store = self.store.as_ref().ok_or_else(RpcError::storage)?;
-        let stored = live.as_ref().map_or(sid.clone(), |l| {
-            l.st.lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .stored_id
-                .clone()
-        });
+        let stored = live
+            .as_ref()
+            .map_or(sid.clone(), |l| l.st.guard().stored_id.clone());
         let mut result = json!({"session_id": sid, "operation": op});
         match op.as_str() {
             "rename" | "title" => {
@@ -1734,7 +1791,7 @@ impl Authority {
                         e => storage_err(e),
                     })?;
                 if let Some(l) = &live {
-                    l.st.lock().unwrap_or_else(|e| e.into_inner()).title = title.clone();
+                    l.st.guard().title = title.clone();
                     self.publish(
                         l,
                         "session.title",
@@ -1777,7 +1834,7 @@ impl Authority {
             }
             "model" => {
                 if let Some(l) = &live {
-                    let mut st = l.st.lock().unwrap_or_else(|e| e.into_inner());
+                    let mut st = l.st.guard();
                     st.model = s(&payload, "model");
                     if let Some(pv) = s(&payload, "provider") {
                         st.provider = Some(pv);
@@ -1793,7 +1850,7 @@ impl Authority {
             _ => return Err(RpcError::refusal("unsupported_mutation")),
         }
         if let Some(l) = &live {
-            let mut st = l.st.lock().unwrap_or_else(|e| e.into_inner());
+            let mut st = l.st.guard();
             st.revision += 1;
             result["revision"] = json!(st.revision);
         }
@@ -1896,4 +1953,31 @@ pub fn project_message(row: &hermes_state::Record) -> Value {
         m["tool_calls"] = tc.clone();
     }
     m
+}
+
+/// Per-turn overrides for [`Authority::submit_with`].
+#[derive(Clone, Default, PartialEq)]
+pub struct TurnOverrides {
+    /// Appended to the system prompt for this turn's API calls only (never persisted).
+    pub ephemeral_system_prompt: Option<String>,
+    pub model: Option<String>,
+    pub provider: Option<String>,
+    pub base_url: Option<String>,
+    /// Never logged or persisted.
+    pub api_key: Option<String>,
+}
+
+impl std::fmt::Debug for TurnOverrides {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TurnOverrides")
+            .field(
+                "ephemeral_system_prompt",
+                &self.ephemeral_system_prompt.as_ref().map(|_| "<set>"),
+            )
+            .field("model", &self.model)
+            .field("provider", &self.provider)
+            .field("base_url", &self.base_url)
+            .field("api_key", &self.api_key.as_ref().map(|_| "<redacted>"))
+            .finish()
+    }
 }

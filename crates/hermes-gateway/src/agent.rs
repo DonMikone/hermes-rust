@@ -53,6 +53,11 @@ pub struct AgentSpec {
     pub enabled_toolsets: Option<Vec<String>>,
     pub approval: Option<ApprovalHook>,
     pub clarify: Option<ClarifyHook>,
+    /// API-only system prompt addition for this agent's turns (never persisted).
+    pub ephemeral_system_prompt: Option<String>,
+    /// Explicit endpoint / key for model routing (`model_routes`); the key is never logged.
+    pub base_url: Option<String>,
+    pub api_key: Option<String>,
 }
 
 /// One turn's input.

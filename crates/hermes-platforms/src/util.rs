@@ -1,11 +1,16 @@
 //! Small shared helpers: config/env readers with upstream precedence, Python number display,
-//! the injectable sleep used by retry paths, and the adapter stop signal.
+//! the injectable sleep used by retry paths, the adapter stop signal, interaction hand-off and
+//! per-key update lanes.
 
 use hermes_gateway::config::{GatewayConfig, PlatformConfig};
+use hermes_gateway::platform::{Inbound, InboundSink, Interaction, InteractionReply};
 use serde_json::{Map, Value};
-use std::collections::BTreeSet;
-use std::sync::Arc;
+use std::collections::{BTreeSet, HashMap};
+use std::future::Future;
+use std::hash::Hash;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tokio::sync::mpsc::UnboundedSender;
 
 /// Sleep used by retry/backoff paths; tests swap in a recorder (the Go port's `Options.Sleep`).
 pub type SleepFn =
@@ -104,10 +109,10 @@ pub fn csv_set(v: Option<&Value>) -> BTreeSet<String> {
             .collect(),
         Some(Value::String(s)) => {
             let t = s.trim();
-            if t.starts_with('[') {
-                if let Ok(Value::Array(a)) = serde_json::from_str::<Value>(t) {
-                    return csv_set(Some(&Value::Array(a)));
-                }
+            if t.starts_with('[')
+                && let Ok(Value::Array(a)) = serde_json::from_str::<Value>(t)
+            {
+                return csv_set(Some(&Value::Array(a)));
             }
             s.split(',')
                 .map(str::trim)
@@ -237,22 +242,12 @@ impl Default for Stop {
     }
 }
 
-/// HMAC-SHA256 (RFC 2104) over `sha2`; the only MAC the adapters need.
+/// HMAC-SHA256 (RFC 2104).
 pub fn hmac_sha256(key: &[u8], data: &[u8]) -> [u8; 32] {
-    use sha2::{Digest, Sha256};
-    let mut k = [0u8; 64];
-    if key.len() > 64 {
-        k[..32].copy_from_slice(&Sha256::digest(key));
-    } else {
-        k[..key.len()].copy_from_slice(key);
-    }
-    let mut inner = Sha256::new();
-    inner.update(k.map(|b| b ^ 0x36));
-    inner.update(data);
-    let mut outer = Sha256::new();
-    outer.update(k.map(|b| b ^ 0x5c));
-    outer.update(inner.finalize());
-    outer.finalize().into()
+    use hmac::{KeyInit, Mac};
+    let mut mac = hmac::Hmac::<sha2::Sha256>::new_from_slice(key).expect("HMAC takes any key");
+    mac.update(data);
+    mac.finalize().into_bytes().into()
 }
 
 pub fn hex(bytes: &[u8]) -> String {
@@ -266,6 +261,91 @@ pub fn secrets_match(provided: &str, expected: &str) -> bool {
         return false;
     }
     a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+/// `v` with every object's keys sorted (Python `sort_keys=True`).
+pub(crate) fn sort_keys(v: &Value) -> Value {
+    match v {
+        Value::Object(o) => {
+            let mut keys: Vec<&String> = o.keys().collect();
+            keys.sort();
+            Value::Object(
+                keys.into_iter()
+                    .map(|k| (k.clone(), sort_keys(&o[k])))
+                    .collect(),
+            )
+        }
+        Value::Array(a) => Value::Array(a.iter().map(sort_keys).collect()),
+        other => other.clone(),
+    }
+}
+
+/// Prompt ids start at a random point so a card left from before a restart never answers a new one.
+pub(crate) fn seed_prompt_id() -> u64 {
+    (uuid::Uuid::new_v4().as_u128() % 1_000_000_000_000) as u64 + 1
+}
+
+/// Hand an interaction to the gateway and wait for its verdict (no sink / dropped sender = 0).
+pub(crate) async fn interact(sink: Option<InboundSink>, i: Interaction) -> InteractionReply {
+    let Some(sink) = sink else {
+        return InteractionReply::default();
+    };
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    if sink.send(Inbound::Interaction(i, tx)).is_err() {
+        return InteractionReply::default();
+    }
+    rx.await.unwrap_or_default()
+}
+
+/// Per-key FIFO lanes: one key's items run in arrival order, keys run concurrently.
+pub(crate) struct Lanes<K>(Mutex<HashMap<K, UnboundedSender<Value>>>);
+
+impl<K: Hash + Eq + Clone + Send + 'static> Lanes<K> {
+    pub(crate) fn new() -> Arc<Self> {
+        Arc::new(Lanes(Mutex::new(HashMap::new())))
+    }
+
+    /// Queue `item` on `key`'s lane, starting a worker that runs `run` per item when idle.
+    pub(crate) fn push<F, Fut>(self: &Arc<Self>, key: K, item: Value, run: F)
+    where
+        F: Fn(Value) -> Fut + Send + 'static,
+        Fut: Future<Output = ()> + Send,
+    {
+        let mut lanes = self.0.lock().unwrap();
+        let item = match lanes.get(&key) {
+            Some(tx) => match tx.send(item) {
+                Ok(()) => return,
+                Err(e) => e.0,
+            },
+            None => item,
+        };
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let _ = tx.send(item);
+        lanes.insert(key.clone(), tx);
+        let me = self.clone();
+        tokio::spawn(async move {
+            loop {
+                let next = match rx.try_recv() {
+                    Ok(v) => v,
+                    Err(_) => {
+                        // Idle: retire the lane unless a sender raced a new item in.
+                        let mut lanes = me.0.lock().unwrap();
+                        match rx.try_recv() {
+                            Ok(v) => {
+                                drop(lanes);
+                                v
+                            }
+                            Err(_) => {
+                                lanes.remove(&key);
+                                return;
+                            }
+                        }
+                    }
+                };
+                run(next).await;
+            }
+        });
+    }
 }
 
 /// Current UNIX time in seconds.

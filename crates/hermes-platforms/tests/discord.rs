@@ -117,13 +117,13 @@ impl Conn {
     /// Keep the socket open (answering heartbeats) until the client goes away.
     async fn hold(mut self) {
         while let Some(Ok(m)) = self.ws.next().await {
-            if let Message::Text(t) = m {
-                if serde_json::from_str::<Value>(&t).is_ok_and(|v| v["op"] == 1) {
-                    let _ = self
-                        .ws
-                        .send(Message::text(json!({"op": 11}).to_string()))
-                        .await;
-                }
+            if let Message::Text(t) = m
+                && serde_json::from_str::<Value>(&t).is_ok_and(|v| v["op"] == 1)
+            {
+                let _ = self
+                    .ws
+                    .send(Message::text(json!({"op": 11}).to_string()))
+                    .await;
             }
         }
     }
@@ -654,11 +654,8 @@ async fn test_fragmented_message_create() {
             c.ready(1).await;
             let env = json!({"op": 0, "t": "MESSAGE_CREATE", "s": 2, "d": message("m-frag", "dm-1", None, "fragmented", "user-1")}).to_string().into_bytes();
             let half = env.len() / 2;
-            let mut first = FrameHeader::default();
-            first.is_final = false;
-            first.opcode = OpCode::Data(Data::Text);
-            let mut rest = FrameHeader::default();
-            rest.opcode = OpCode::Data(Data::Continue);
+            let first = FrameHeader { is_final: false, opcode: OpCode::Data(Data::Text), ..Default::default() };
+            let rest = FrameHeader { opcode: OpCode::Data(Data::Continue), ..Default::default() };
             c.ws.send(Message::Frame(Frame::from_payload(first, env[..half].to_vec().into()))).await.unwrap();
             c.ws.send(Message::Frame(Frame::from_payload(rest, env[half..].to_vec().into()))).await.unwrap();
             c.hold().await;

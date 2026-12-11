@@ -70,12 +70,12 @@ pub fn open_mdv2_entities(text: &str) -> Vec<&'static str> {
             i = skipped;
             continue;
         }
-        if i == 0 || b[i - 1] == b'\n' {
-            if let Some(q) = QUOTE_MARKER_RE.find(&text[i..]) {
-                expandable = expandable || b[i] == b'*';
-                i += q.end();
-                continue;
-            }
+        if (i == 0 || b[i - 1] == b'\n')
+            && let Some(q) = QUOTE_MARKER_RE.find(&text[i..])
+        {
+            expandable = expandable || b[i] == b'*';
+            i += q.end();
+            continue;
         }
         if expandable
             && text[i..].starts_with("||")
@@ -323,8 +323,7 @@ fn raw_carry_plan(pieces: &[String], gaps: &[String]) -> Vec<Vec<String>> {
                     }
                     closed.insert(top.1);
                     left = &left[tl..];
-                    let id = stack.pop().unwrap().1;
-                    let _ = id;
+                    stack.pop();
                     ops.push(Op::Pop);
                 }
             }

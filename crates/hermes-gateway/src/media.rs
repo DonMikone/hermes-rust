@@ -821,7 +821,7 @@ pub fn extract_images(content: &str) -> (Vec<(String, String)>, String) {
             c[0].to_string()
         }
     });
-    (images.clone(), collapse(&cleaned))
+    (images, collapse(&cleaned))
 }
 
 /// Bare absolute / `~/` paths with deliverable extensions that exist on disk →

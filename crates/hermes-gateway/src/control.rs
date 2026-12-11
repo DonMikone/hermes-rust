@@ -30,11 +30,7 @@ pub fn home_hash(home: &Path) -> String {
         .to_string_lossy()
         .into_owned();
     let p = if cfg!(windows) { p.to_lowercase() } else { p };
-    Sha256::digest(p.as_bytes())
-        .iter()
-        .take(8)
-        .map(|b| format!("{b:02x}"))
-        .collect()
+    crate::hex(&Sha256::digest(p.as_bytes())[..8])
 }
 
 /// Per-home Windows named pipe.
@@ -122,17 +118,11 @@ pub struct ControlState {
     pub verbs: HashMap<String, VerbHandler>,
 }
 
-fn now_f64() -> f64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0.0, |d| d.as_secs_f64())
-}
-
 impl ControlState {
     /// One request line → one response line (never fails; upstream `handle_request_line`).
     pub fn handle_request_line(&self, raw: &[u8], peer_subject: Option<&str>) -> Vec<u8> {
         let mut request_id = Value::Null;
-        let response = match serde_json::from_slice::<Value>(raw) {
+        let mut response = match serde_json::from_slice::<Value>(raw) {
             Ok(Value::Object(req)) => {
                 request_id = req.get("id").cloned().unwrap_or(Value::Null);
                 let verb = req.get("verb").and_then(Value::as_str).unwrap_or("");
@@ -141,7 +131,7 @@ impl ControlState {
                     "status" => {
                         let mut m = (self.status)();
                         m.insert("protocol".into(), json!(CONTROL_PROTOCOL_VERSION));
-                        m.insert("answered_at".into(), json!(now_f64()));
+                        m.insert("answered_at".into(), json!(hermes_state::now()));
                         m.insert("answering_pid".into(), json!(std::process::id()));
                         ok(Value::Object(m))
                     }
@@ -176,7 +166,6 @@ impl ControlState {
             Ok(_) => err("ValueError: request must be a JSON object"),
             Err(e) => err(&format!("JSONDecodeError: {e}")),
         };
-        let mut response = response;
         if !request_id.is_null() {
             response["id"] = request_id.clone();
         }

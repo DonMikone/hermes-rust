@@ -2,6 +2,8 @@
 //! user lists, rate limits, lockout and decline dedupe. Files and the `.lock` flock are shared
 //! byte-compatibly with a Python gateway on the same home.
 
+use crate::hex;
+use hermes_state::now;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::io;
@@ -17,10 +19,6 @@ pub const LOCKOUT_SECONDS: f64 = 3600.0;
 pub const MAX_PENDING_PER_PLATFORM: usize = 3;
 pub const MAX_FAILED_ATTEMPTS: i64 = 5;
 pub const DECLINE_DEDUPE_SECONDS: f64 = 24.0 * 3600.0;
-
-fn now() -> f64 {
-    hermes_state::now()
-}
 
 /// `platforms/pairing`, or the legacy `pairing` dir when it has content.
 pub fn pairing_dir(home: &Path) -> PathBuf {
@@ -67,10 +65,6 @@ fn rand_bytes<const N: usize>() -> [u8; N] {
     let mut b = [0u8; N];
     getrandom::fill(&mut b).expect("os rng");
     b
-}
-
-fn hex(b: &[u8]) -> String {
-    b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
 fn hash_code(code: &str, salt: &[u8]) -> String {

@@ -3,7 +3,7 @@
 //! the `gateway.ready` frame, `gateway.ping`, newline-delimited JSON-RPC 2.0 dispatched to the
 //! session authority, and event fan-out.
 
-use crate::authority::{Authority, GATEWAY_PROTOCOL, Viewer};
+use crate::authority::{Authority, GATEWAY_PROTOCOL, RpcError, Viewer};
 use crate::tickets::TicketStore;
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{ConnectInfo, State};
@@ -27,11 +27,22 @@ pub struct RuntimeState {
     pub draining: Arc<AtomicBool>,
 }
 
-/// The listener's router (`/api/ws` only).
+/// The listener's router: `/api/ws`, plus `/p/<profile>/api/ws` for multiplexed profiles.
 pub fn router(state: RuntimeState) -> axum::Router {
     axum::Router::new()
         .route("/api/ws", axum::routing::get(upgrade))
+        .route("/p/{profile}/api/ws", axum::routing::get(upgrade_profile))
         .with_state(state)
+}
+
+async fn upgrade_profile(
+    axum::extract::Path(profile): axum::extract::Path<String>,
+    state: State<RuntimeState>,
+    peer: ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    ws: WebSocketUpgrade,
+) -> Response {
+    admit(state, peer, headers, ws, Some(profile)).await
 }
 
 /// `(ticket, reason)` from `Sec-WebSocket-Protocol`: exactly one ticket beside the protocol.
@@ -57,37 +68,48 @@ pub fn ticket_from_subprotocols(headers: &HeaderMap) -> Result<String, &'static 
     Ok(tickets[0][TICKET_PREFIX.len()..].to_string())
 }
 
-fn refuse(status: StatusCode) -> Response {
-    status.into_response()
+fn rpc_error(id: Value, e: RpcError) -> Value {
+    json!({"jsonrpc": "2.0", "id": id, "error": {"code": e.code, "message": e.message, "data": e.data}})
 }
 
 async fn upgrade(
-    State(state): State<RuntimeState>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    state: State<RuntimeState>,
+    peer: ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     ws: WebSocketUpgrade,
 ) -> Response {
+    admit(state, peer, headers, ws, None).await
+}
+
+async fn admit(
+    State(mut state): State<RuntimeState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    ws: WebSocketUpgrade,
+    path_profile: Option<String>,
+) -> Response {
     if state.draining.load(Ordering::Relaxed) {
-        return refuse(StatusCode::SERVICE_UNAVAILABLE);
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
     }
-    // Native grants are loopback-only and never carry an Origin (a browser).
-    if headers.contains_key("origin") || !peer.ip().is_loopback() {
-        return refuse(StatusCode::FORBIDDEN);
-    }
-    let Ok(ticket) = ticket_from_subprotocols(&headers) else {
-        return refuse(StatusCode::FORBIDDEN);
+    let tickets = &state.tickets;
+    let grant = ticket_from_subprotocols(&headers)
+        .ok()
+        // Native grants are loopback-only and never carry an Origin (a browser).
+        .filter(|_| !headers.contains_key("origin") && peer.ip().is_loopback())
+        .and_then(|t| {
+            tickets
+                .redeem(&t, None, "interactive")
+                .or_else(|_| tickets.redeem(&t, None, "worker-adoption"))
+                .ok()
+        })
+        // The ticket names the profile; a `/p/<profile>/` prefix must agree with it.
+        .filter(|g| path_profile.as_deref().is_none_or(|p| p == g.profile_id));
+    let Some((authority, grant)) =
+        grant.and_then(|g| Some((state.authority.for_profile(&g.profile_id)?, g)))
+    else {
+        return StatusCode::FORBIDDEN.into_response();
     };
-    let (grant, operator) = match state.tickets.redeem(&ticket, None, "interactive") {
-        Ok(g) => (g, true),
-        Err(_) => match state.tickets.redeem(&ticket, None, "worker-adoption") {
-            Ok(g) => (g, false),
-            Err(_) => return refuse(StatusCode::FORBIDDEN),
-        },
-    };
-    if grant.profile_id != state.authority.profile_id {
-        return refuse(StatusCode::FORBIDDEN);
-    }
-    let _ = operator;
+    state.authority = authority;
     ws.protocols([GATEWAY_PROTOCOL])
         .on_upgrade(move |socket| serve_socket(socket, state, grant.subject, grant.capabilities))
 }
@@ -141,18 +163,32 @@ pub async fn serve_socket(
                         let _ = reply_tx.send(json!({"jsonrpc": "2.0", "result": {"ok": true}, "id": id}));
                         continue;
                     }
-                    let authority = authority.clone();
+                    // `ProfileParams.profile`: route the call to another served profile.
+                    let routed = req
+                        .get("params")
+                        .and_then(|p| p.get("profile"))
+                        .and_then(Value::as_str)
+                        .filter(|p| !p.is_empty() && *p != authority.profile_id)
+                        .map(|p| authority.for_profile(p));
+                    let authority = match routed {
+                        None => authority.clone(),
+                        Some(Some(a)) => a,
+                        Some(None) => {
+                            let _ = reply_tx.send(rpc_error(id, RpcError::refusal("profile_mismatch")));
+                            continue;
+                        }
+                    };
                     let viewer = viewer.clone();
                     let tx = reply_tx.clone();
                     tokio::spawn(async move {
                         let answer = match req.get("params") {
-                            None | Some(Value::Null) => dispatch(&authority, &viewer, &method, &serde_json::Map::new()).await,
-                            Some(Value::Object(p)) => dispatch(&authority, &viewer, &method, p).await,
-                            Some(_) => Err(crate::authority::RpcError::refusal("invalid_params")),
+                            None | Some(Value::Null) => authority.dispatch(&viewer, &method, &serde_json::Map::new()).await,
+                            Some(Value::Object(p)) => authority.dispatch(&viewer, &method, p).await,
+                            Some(_) => Err(RpcError::refusal("invalid_params")),
                         };
                         let frame = match answer {
                             Ok(result) => json!({"jsonrpc": "2.0", "id": id, "result": result}),
-                            Err(e) => json!({"jsonrpc": "2.0", "id": id, "error": {"code": e.code, "message": e.message, "data": e.data}}),
+                            Err(e) => rpc_error(id, e),
                         };
                         let _ = tx.send(frame);
                     });
@@ -172,15 +208,6 @@ pub async fn serve_socket(
             reason: "".into(),
         })))
         .await;
-}
-
-async fn dispatch(
-    authority: &Authority,
-    viewer: &Arc<Viewer>,
-    method: &str,
-    params: &serde_json::Map<String, Value>,
-) -> Result<Value, crate::authority::RpcError> {
-    authority.dispatch(viewer, method, params).await
 }
 
 /// Bind the runtime listener on an ephemeral loopback port; returns `(api_origin, task)`.

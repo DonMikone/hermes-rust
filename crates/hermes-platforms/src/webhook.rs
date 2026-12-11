@@ -10,7 +10,7 @@
 //! registry once it exposes one.
 
 use crate::util::{
-    Settings, Stop, hex, hmac_sha256, now_secs, py_json_with, scalar_str, secrets_match,
+    Settings, Stop, hex, hmac_sha256, now_secs, py_json_with, scalar_str, secrets_match, sort_keys,
 };
 use axum::extract::{Path as AxPath, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -24,7 +24,6 @@ use hermes_gateway::platform::{
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Duration;
 use tokio::task::JoinHandle;
@@ -244,7 +243,7 @@ pub fn route_from_chat_id(chat_id: &str) -> Option<String> {
         let v: Value = serde_json::from_slice(&raw).ok()?;
         return v.get(1).map(scalar_str);
     }
-    chat_id.splitn(3, ':').nth(1).map(String::from)
+    chat_id.split(':').nth(1).map(String::from)
 }
 
 /// Render a template with dot-notation payload access; `{__raw__}` dumps the payload.
@@ -304,22 +303,6 @@ fn stringify(v: &Value) -> String {
     }
 }
 
-fn sort_keys(v: &Value) -> Value {
-    match v {
-        Value::Object(o) => {
-            let mut keys: Vec<&String> = o.keys().collect();
-            keys.sort();
-            Value::Object(
-                keys.into_iter()
-                    .map(|k| (k.clone(), sort_keys(&o[k])))
-                    .collect(),
-            )
-        }
-        Value::Array(a) => Value::Array(a.iter().map(sort_keys).collect()),
-        other => other.clone(),
-    }
-}
-
 fn resolve_profile_path(home: &Path, raw: &str) -> Option<PathBuf> {
     let raw = raw.trim();
     if raw.is_empty() {
@@ -331,7 +314,7 @@ fn resolve_profile_path(home: &Path, raw: &str) -> Option<PathBuf> {
     if let Some(rest) = raw.strip_prefix("~/.hermes/") {
         return Some(home.join(rest));
     }
-    let p = PathBuf::from(hermes_gateway::media::expanduser(raw));
+    let p = hermes_gateway::media::expanduser(raw);
     Some(if p.is_absolute() { p } else { home.join(p) })
 }
 
@@ -383,29 +366,32 @@ fn resolve_field(
         .filter(|p| !p.is_empty())
         .collect();
     let (first, rest) = parts.split_first()?;
-    let mut value = match *first {
-        "payload" => payload
-            .get("payload")
-            .cloned()
-            .unwrap_or_else(|| payload.clone()),
-        "event" | "event_type" => Value::String(event_type.to_string()),
-        "headers" => Value::Object(
-            headers
-                .iter()
-                .map(|(k, v)| {
-                    (
-                        k.as_str().to_string(),
-                        Value::String(v.to_str().unwrap_or("").to_string()),
-                    )
-                })
-                .collect(),
+    let (base, rest) = match *first {
+        "payload" => (
+            payload
+                .get("payload")
+                .cloned()
+                .unwrap_or_else(|| payload.clone()),
+            rest,
         ),
-        _ => return walk(payload.clone(), &parts),
+        "event" | "event_type" => (Value::String(event_type.to_string()), rest),
+        "headers" => (
+            Value::Object(
+                headers
+                    .iter()
+                    .map(|(k, v)| {
+                        (
+                            k.as_str().to_string(),
+                            Value::String(v.to_str().unwrap_or("").to_string()),
+                        )
+                    })
+                    .collect(),
+            ),
+            rest,
+        ),
+        _ => (payload.clone(), &parts[..]),
     };
-    for part in rest {
-        value = step(&value, part)?;
-    }
-    Some(value)
+    walk(base, rest)
 }
 
 fn step(v: &Value, part: &str) -> Option<Value> {
@@ -534,7 +520,7 @@ async fn run_route_script(
     let candidate = if raw == "~/.hermes" || raw.starts_with("~/.hermes/") {
         resolve_profile_path(home, raw).unwrap_or_else(|| root.clone())
     } else {
-        let p = PathBuf::from(hermes_gateway::media::expanduser(raw));
+        let p = hermes_gateway::media::expanduser(raw);
         if p.is_absolute() { p } else { root.join(p) }
     };
     let candidate = candidate.canonicalize().unwrap_or(candidate);
@@ -661,14 +647,9 @@ struct Inner {
     sink: Mutex<Option<InboundSink>>,
     stop: Stop,
     tasks: Mutex<Vec<JoinHandle<()>>>,
-    connected: AtomicBool,
 }
 
 type Reply = (StatusCode, Value);
-
-fn reply(status: StatusCode, body: Value) -> Reply {
-    (status, body)
-}
 
 fn err(msg: &str, status: StatusCode) -> Reply {
     (status, json!({"error": msg}))
@@ -715,7 +696,6 @@ impl WebhookAdapter {
                 sink: Mutex::new(None),
                 stop: Stop::new(),
                 tasks: Mutex::new(Vec::new()),
-                connected: AtomicBool::new(false),
             }),
         })
     }
@@ -996,7 +976,7 @@ impl Inner {
         let mut payload = match serde_json::from_slice::<Value>(&body) {
             Ok(v) => v,
             Err(_) => match std::str::from_utf8(&body) {
-                Ok(s) => Value::Object(form_urlencoded(s)),
+                Ok(s) => Value::Object(parse_form(s)),
                 Err(_) => return err("Cannot parse body", StatusCode::BAD_REQUEST),
             },
         };
@@ -1029,17 +1009,18 @@ impl Inner {
                 .filter(|s| !s.is_empty())
         })
         .unwrap_or_else(|| "unknown".into());
-        if let Some(Value::Array(events)) = route.get("events") {
-            if !events.is_empty() && !events.iter().any(|e| scalar_str(e) == event_type) {
-                return reply(
-                    StatusCode::OK,
-                    json!({"status": "ignored", "event": event_type}),
-                );
-            }
+        if let Some(Value::Array(events)) = route.get("events")
+            && !events.is_empty()
+            && !events.iter().any(|e| scalar_str(e) == event_type)
+        {
+            return (
+                StatusCode::OK,
+                json!({"status": "ignored", "event": event_type}),
+            );
         }
         if !route_filters_match(&self.home, &route, &payload, &event_type, &headers) {
             info!("[webhook] filtered event={event_type} route={route_name}");
-            return reply(
+            return (
                 StatusCode::OK,
                 json!({"status": "ignored", "reason": "filter", "route": route_name}),
             );
@@ -1049,7 +1030,7 @@ impl Inner {
                 run_route_script(&self.home, script, &payload, self.script_timeout).await;
             if !keep {
                 info!("[webhook] script ignored event={event_type} route={route_name}");
-                return reply(
+                return (
                     StatusCode::OK,
                     json!({"status": "ignored", "reason": "script", "route": route_name}),
                 );
@@ -1071,7 +1052,7 @@ impl Inner {
         );
         if !self.record_delivery(identity, now) {
             info!("[webhook] Skipping duplicate delivery {delivery_id} on route {route_name}");
-            return reply(
+            return (
                 StatusCode::OK,
                 json!({"status": "duplicate", "delivery_id": delivery_id}),
             );
@@ -1102,7 +1083,7 @@ impl Inner {
                     ),
                 }
             });
-            return reply(
+            return (
                 StatusCode::ACCEPTED,
                 json!({"status": "accepted", "route": route_name, "cron_job": job, "event": event_type, "delivery_id": delivery_id}),
             );
@@ -1123,8 +1104,8 @@ impl Inner {
                 )
                 .await;
         }
-        if let Some(c) = coalesce {
-            if self.coalesce(
+        if let Some(c) = coalesce
+            && self.coalesce(
                 &route_name,
                 &c,
                 payload.clone(),
@@ -1133,12 +1114,12 @@ impl Inner {
                 &delivery_id,
                 now,
                 profile.clone(),
-            ) {
-                return reply(
-                    StatusCode::ACCEPTED,
-                    json!({"status": "coalesced", "route": route_name, "event": event_type, "delivery_id": delivery_id}),
-                );
-            }
+            )
+        {
+            return (
+                StatusCode::ACCEPTED,
+                json!({"status": "coalesced", "route": route_name, "event": event_type, "delivery_id": delivery_id}),
+            );
         }
         info!(
             "[webhook] POST event={event_type} route={route_name} prompt_len={} delivery={delivery_id}",
@@ -1158,7 +1139,7 @@ impl Inner {
                 StatusCode::SERVICE_UNAVAILABLE,
             );
         }
-        reply(
+        (
             StatusCode::ACCEPTED,
             json!({"status": "accepted", "route": route_name, "event": event_type, "delivery_id": delivery_id}),
         )
@@ -1262,7 +1243,7 @@ impl Inner {
         );
         let result = self.deliver_to(&delivery, "", prompt).await;
         if result.success {
-            return reply(
+            return (
                 StatusCode::OK,
                 json!({"status": "delivered", "route": route_name, "target": delivery["deliver"], "delivery_id": delivery_id}),
             );
@@ -1271,7 +1252,7 @@ impl Inner {
             "[webhook] direct-deliver target rejected route={route_name} target={} error={:?}",
             delivery["deliver"], result.error
         );
-        reply(
+        (
             StatusCode::BAD_GATEWAY,
             json!({"status": "error", "error": "Delivery failed", "delivery_id": delivery_id}),
         )
@@ -1524,7 +1505,7 @@ impl Inner {
                         info!(
                             "[webhook] MCP event route {route_name} answered the server's verification challenge"
                         );
-                        reply(StatusCode::OK, json!({"challenge": c}))
+                        (StatusCode::OK, json!({"challenge": c}))
                     }
                     None => err("Invalid verification challenge", StatusCode::BAD_REQUEST),
                 })
@@ -1585,7 +1566,7 @@ impl Inner {
                     )
                     .await;
                 }
-                Some(reply(StatusCode::OK, json!({"status": "terminated"})))
+                Some((StatusCode::OK, json!({"status": "terminated"})))
             }
             Some(Value::String(t)) if t == "gap" => {
                 if let Some(c) = obj
@@ -1598,13 +1579,13 @@ impl Inner {
                 warn!(
                     "[webhook] MCP event route {route_name}: the server skipped events (gap); resuming from a fresh cursor"
                 );
-                Some(reply(StatusCode::OK, json!({"status": "gap"})))
+                Some((StatusCode::OK, json!({"status": "gap"})))
             }
             Some(kind) => {
                 info!(
                     "[webhook] MCP event route {route_name}: ignoring a control envelope of unknown type {kind}"
                 );
-                Some(reply(
+                Some((
                     StatusCode::OK,
                     json!({"status": "ignored", "type": kind.as_str()}),
                 ))
@@ -1685,7 +1666,6 @@ impl Inner {
                 .await;
         });
         self.tasks.lock().unwrap().push(h);
-        self.connected.store(true, Ordering::SeqCst);
         let names: Vec<String> = self
             .static_routes
             .keys()
@@ -1723,7 +1703,6 @@ impl Inner {
         for t in tasks {
             let _ = tokio::time::timeout(Duration::from_secs(2), t).await;
         }
-        self.connected.store(false, Ordering::SeqCst);
         info!("[webhook] Disconnected");
     }
 }
@@ -1750,33 +1729,11 @@ async fn handle_profiled(
     into_response(me.handle(route, Some(profile), headers, body).await)
 }
 
-fn form_urlencoded(s: &str) -> Map<String, Value> {
-    let dec = |t: &str| {
-        let t = t.replace('+', " ");
-        let b = t.as_bytes();
-        let mut out = Vec::with_capacity(b.len());
-        let mut i = 0;
-        while i < b.len() {
-            if b[i] == b'%' && i + 2 < b.len() {
-                if let Ok(v) =
-                    u8::from_str_radix(std::str::from_utf8(&b[i + 1..i + 3]).unwrap_or(""), 16)
-                {
-                    out.push(v);
-                    i += 3;
-                    continue;
-                }
-            }
-            out.push(b[i]);
-            i += 1;
-        }
-        String::from_utf8_lossy(&out).into_owned()
-    };
-    s.split(['&', ';'])
-        .filter(|p| !p.is_empty())
-        .filter_map(|p| {
-            let (k, v) = p.split_once('=')?;
-            Some((dec(k), Value::String(dec(v))))
-        })
+/// `dict(urllib.parse.parse_qsl(body))`: `&`-separated, blank values and bare names dropped.
+fn parse_form(s: &str) -> Map<String, Value> {
+    form_urlencoded::parse(s.as_bytes())
+        .filter(|(_, v)| !v.is_empty())
+        .map(|(k, v)| (k.into_owned(), Value::String(v.into_owned())))
         .collect()
 }
 
@@ -1821,13 +1778,13 @@ fn validate_coalesce(name: &str, route: &Value) -> Result<(), String> {
         ));
     }
     for f in ["window_seconds", "max_wait_seconds"] {
-        if let Some(v) = c.get(f).filter(|v| !v.is_null()) {
-            if !v.as_f64().is_some_and(|x| x > 0.0) || v.is_boolean() {
-                return Err(format!(
-                    "[webhook] Route '{name}' coalesce.{f} must be a positive number, got {}.",
-                    py_repr(v)
-                ));
-            }
+        if let Some(v) = c.get(f).filter(|v| !v.is_null())
+            && (!v.as_f64().is_some_and(|x| x > 0.0) || v.is_boolean())
+        {
+            return Err(format!(
+                "[webhook] Route '{name}' coalesce.{f} must be a positive number, got {}.",
+                py_repr(v)
+            ));
         }
     }
     Ok(())
@@ -1884,7 +1841,7 @@ fn group_thousands(n: usize) -> String {
     let s = n.to_string();
     let mut out = String::new();
     for (i, c) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i) % 3 == 0 {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
             out.push(',');
         }
         out.push(c);

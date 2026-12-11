@@ -1,6 +1,7 @@
 //! Private local bootstrap grants (upstream `gateway/runtime_bootstrap.py::TicketStore`):
 //! one-use, 30 s tickets minted on the control socket and redeemed at the WebSocket upgrade.
 
+use crate::{Guard, hex};
 use base64::Engine;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeSet, HashMap};
@@ -76,10 +77,7 @@ pub fn token_urlsafe32() -> String {
 }
 
 fn key(ticket: &str) -> String {
-    Sha256::digest(ticket.as_bytes())
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
+    hex(&Sha256::digest(ticket.as_bytes()))
 }
 
 impl TicketStore {
@@ -116,7 +114,7 @@ impl TicketStore {
         {
             return Err(TicketError::Rejected);
         }
-        let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+        let mut entries = self.entries.guard();
         let now = Instant::now();
         entries.retain(|_, (exp, _)| *exp > now);
         if entries.len() >= MAX_ENTRIES {
@@ -153,7 +151,7 @@ impl TicketStore {
             return Err(TicketError::Invalid);
         }
         let k = key(ticket);
-        let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+        let mut entries = self.entries.guard();
         let (expires, grant) = entries.get(&k).cloned().ok_or(TicketError::Invalid)?;
         if expires <= Instant::now() {
             entries.remove(&k);
@@ -173,19 +171,12 @@ impl TicketStore {
     /// An unexpired ticket is outstanding (a client is attaching).
     pub fn outstanding(&self) -> bool {
         let now = Instant::now();
-        self.entries
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .values()
-            .any(|(e, _)| *e > now)
+        self.entries.guard().values().any(|(e, _)| *e > now)
     }
 
     /// Drop every ticket.
     pub fn revoke(&self) {
-        self.entries
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clear();
+        self.entries.guard().clear();
     }
 }
 

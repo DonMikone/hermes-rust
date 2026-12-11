@@ -708,17 +708,11 @@ impl GatewayConfig {
         }
         self.reply_mode_from_env("telegram", "TELEGRAM_REPLY_TO_MODE");
         if let Some(ips) = self.env_var("TELEGRAM_FALLBACK_IPS") {
-            let list: Vec<Value> = ips
-                .split(',')
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(|s| json!(s))
-                .collect();
             self.platforms
                 .entry("telegram".into())
                 .or_default()
                 .extra
-                .insert("fallback_ips".into(), Value::Array(list));
+                .insert("fallback_ips".into(), csv_list(&ips));
         }
         self.home_from_env("telegram", "TELEGRAM_HOME_CHANNEL");
         if let Some(tok) = self.env_var("DISCORD_BOT_TOKEN") {
@@ -739,16 +733,11 @@ impl GatewayConfig {
             let extra = &mut self.enable_from_env("api_server").extra;
             extra.remove("_enabled_explicit");
             extra.insert("key".into(), json!(key));
-            if let Some(c) = cors {
-                let list: Vec<Value> = c
-                    .split(',')
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .map(|s| json!(s))
-                    .collect();
-                if !list.is_empty() {
-                    extra.insert("cors_origins".into(), Value::Array(list));
-                }
+            if let Some(list) = cors
+                .map(|c| csv_list(&c))
+                .filter(|l| l.as_array().is_some_and(|a| !a.is_empty()))
+            {
+                extra.insert("cors_origins".into(), list);
             }
             if let Some(p) = port {
                 extra.insert("port".into(), json!(p));
@@ -836,6 +825,15 @@ fn is_placeholder_secret(v: &str) -> bool {
         || t.starts_with("<")
 }
 
+/// `a, b,,c` → `["a", "b", "c"]`.
+fn csv_list(raw: &str) -> Value {
+    raw.split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| json!(s))
+        .collect()
+}
+
 fn py_str(v: &Value) -> String {
     match v {
         Value::String(s) => s.clone(),
@@ -882,15 +880,13 @@ fn bridge_toplevel(
     }) {
         gw.insert("multiplex_profiles".into(), v.clone());
     }
-    for k in ["quick_commands"] {
-        if let Some(v) = yaml
-            .get(k)
-            .filter(|v| !v.is_null())
-            .or_else(|| gsec.get(k))
-            .filter(|v| v.is_object())
-        {
-            gw.insert(k.into(), v.clone());
-        }
+    if let Some(v) = yaml
+        .get("quick_commands")
+        .filter(|v| !v.is_null())
+        .or_else(|| gsec.get("quick_commands"))
+        .filter(|v| v.is_object())
+    {
+        gw.insert("quick_commands".into(), v.clone());
     }
     let streaming = yaml
         .get("streaming")

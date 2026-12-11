@@ -29,9 +29,9 @@ pub struct ApprovalStyle {
 
 /// `format_approval_window`: 300 → "5 minutes".
 pub fn format_window(home: &Path, lang: &str, seconds: u64) -> String {
-    let (count, unit) = if seconds != 0 && seconds % 3600 == 0 {
+    let (count, unit) = if seconds != 0 && seconds.is_multiple_of(3600) {
         (seconds / 3600, "hour")
-    } else if seconds != 0 && seconds % 60 == 0 {
+    } else if seconds != 0 && seconds.is_multiple_of(60) {
         (seconds / 60, "minute")
     } else {
         (seconds, "second")

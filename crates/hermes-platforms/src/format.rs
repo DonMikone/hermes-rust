@@ -89,10 +89,10 @@ pub fn split_table_row(row: &str) -> Vec<String> {
         }
         let start = (scan + 1) as usize;
         let width = end - start;
-        if width > 1 {
-            if let Some(&e) = next_run.get(&(width - 1)) {
-                matching_ends.insert(start + 1, e);
-            }
+        if width > 1
+            && let Some(&e) = next_run.get(&(width - 1))
+        {
+            matching_ends.insert(start + 1, e);
         }
         if let Some(&e) = next_run.get(&width) {
             matching_ends.insert(start, e);

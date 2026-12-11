@@ -280,21 +280,23 @@ fn block_regions(text: &str) -> Vec<(usize, usize)> {
     for (i, &(start, end)) in lines.iter().enumerate() {
         let line = &text[start..end];
         if let Some((ch, width, fstart)) = fence {
-            if let Some(f) = fence_of_close(line) {
-                if f.as_bytes()[0] == ch && f.len() >= width {
-                    regions.push((fstart, end));
-                    fence = None;
-                    prev_blank = false;
-                }
+            if let Some(f) = fence_of_close(line)
+                && f.as_bytes()[0] == ch
+                && f.len() >= width
+            {
+                regions.push((fstart, end));
+                fence = None;
+                prev_blank = false;
             }
             continue;
         }
         let blank = py_strip(line).is_empty();
-        if let Some(s) = indented_start {
-            if !blank && !INDENTED_RE.is_match(line) {
-                regions.push((s, start - 1));
-                indented_start = None;
-            }
+        if let Some(s) = indented_start
+            && !blank
+            && !INDENTED_RE.is_match(line)
+        {
+            regions.push((s, start - 1));
+            indented_start = None;
         }
         let mut opened: Option<(u8, usize, usize)> = FENCE_OPEN_RE
             .captures(line)
@@ -302,36 +304,35 @@ fn block_regions(text: &str) -> Vec<(usize, usize)> {
             .flatten()
             .map(|c| c.name("fence").unwrap())
             .map(|f| (f.as_str().as_bytes()[0], f.as_str().len(), f.start()));
-        if opened.is_none() {
-            if let Some(f) = LEADIN_FENCE_RE
+        if opened.is_none()
+            && let Some(f) = LEADIN_FENCE_RE
                 .captures(line)
                 .ok()
                 .flatten()
                 .map(|c| c.name("fence").unwrap())
-            {
-                let after = closer_after.get_or_insert_with(|| {
-                    let mut widest = 0;
-                    let mut out = vec![0; lines.len()];
-                    for (k, &(s, e)) in lines.iter().enumerate().rev() {
-                        out[k] = widest;
-                        if let Some(cf) = fence_of_close(&text[s..e]) {
-                            if cf.starts_with('`') {
-                                widest = widest.max(cf.len());
-                            }
-                        }
+        {
+            let after = closer_after.get_or_insert_with(|| {
+                let mut widest = 0;
+                let mut out = vec![0; lines.len()];
+                for (k, &(s, e)) in lines.iter().enumerate().rev() {
+                    out[k] = widest;
+                    if let Some(cf) = fence_of_close(&text[s..e])
+                        && cf.starts_with('`')
+                    {
+                        widest = widest.max(cf.len());
                     }
-                    out
-                });
-                if after[i] >= f.as_str().len() {
-                    opened = Some((b'`', f.as_str().len(), f.start()));
                 }
+                out
+            });
+            if after[i] >= f.as_str().len() {
+                opened = Some((b'`', f.as_str().len(), f.start()));
             }
         }
-        if indented_start.is_none() {
-            if let Some((ch, width, off)) = opened {
-                fence = Some((ch, width, start + off));
-                continue;
-            }
+        if indented_start.is_none()
+            && let Some((ch, width, off)) = opened
+        {
+            fence = Some((ch, width, start + off));
+            continue;
         }
         if indented_start.is_none()
             && !blank
