@@ -957,7 +957,9 @@ version = "0.1.0"
 name = "hermes-cli"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
  "hermes-core",
+ "tokio",
 ]
 
 [[package]]

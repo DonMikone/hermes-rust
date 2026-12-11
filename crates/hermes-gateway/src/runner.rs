@@ -1,0 +1,1515 @@
+//! The messaging gateway (upstream `gateway/run.py` + `run_inbound*.py`, `run_busy.py`,
+//! `run_turn*.py`, `platforms/base.py` delivery): inbound messages from platform adapters go
+//! through authorization / pairing, voice-note transcription and the mid-run command guard into
+//! the session authority; each session's events come back through the stream consumer, approval
+//! cards and the ledgered final send.
+
+use crate::agent::AgentFactory;
+use crate::authority::{Authority, LiveSession, Viewer};
+use crate::authz;
+use crate::config::{GatewayConfig, HomeChannel};
+use crate::ledger::{self, DeliveryLedger};
+use crate::media;
+use crate::pairing::PairingStore;
+use crate::platform::{
+    ExecApprovalPrompt, Inbound, InboundSink, Interaction, InteractionReply, MessageEvent,
+    MessageType, Metadata, PlatformAdapter, ProcessingOutcome,
+};
+use crate::routing::RoutingIndex;
+use crate::runtime::{OwnerOptions, OwnerRuntime, StartError, start_owner};
+use crate::session::{SessionEntry, build_session_key, label_shared_sender};
+use crate::status;
+use crate::stream::StreamConsumer;
+use serde_json::{Map, Value, json};
+use std::collections::HashMap;
+use std::future::Future;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use tokio::sync::mpsc;
+
+/// Commands answered by the gateway itself, even mid-run (`busy_policy` dispatch / bypass).
+pub const GATEWAY_COMMANDS: &[(&str, &str, &str)] = &[
+    ("start", "Start talking to Hermes", ""),
+    (
+        "new",
+        "Start a new session (fresh session ID + history)",
+        "[name]",
+    ),
+    ("reset", "Start a new session (alias of /new)", ""),
+    ("stop", "Stop the running agent", ""),
+    ("status", "Show session info", ""),
+    (
+        "approve",
+        "Approve a pending dangerous command",
+        "[session|always]",
+    ),
+    ("deny", "Deny a pending dangerous command", "[all] [reason]"),
+    ("queue", "Queue a prompt for the next turn", "<prompt>"),
+    (
+        "steer",
+        "Inject a message after the next tool call",
+        "<prompt>",
+    ),
+    ("sethome", "Set this chat as the home channel", ""),
+    ("help", "Show available commands", ""),
+];
+
+/// How a `gateway run` ends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shutdown {
+    /// Ctrl+C / planned: exit 0.
+    Interrupt,
+    /// SIGTERM: exit 1 unless a planned stop/takeover marker names this process.
+    Terminate,
+    /// Idle exit of an on-demand owner.
+    Idle,
+}
+
+/// A co-hosted service (e.g. the API server) started on the owner's runtime; its task is aborted
+/// on drain.
+pub type OwnerService = Box<dyn FnOnce(&OwnerRuntime) -> tokio::task::JoinHandle<()> + Send>;
+
+/// `gateway run` options.
+pub struct RunOptions {
+    pub home: PathBuf,
+    pub config: Arc<hermes_core::Config>,
+    pub gateway: GatewayConfig,
+    pub factory: AgentFactory,
+    /// Replace a running owner (`--replace`).
+    pub replace: bool,
+    /// Exit once idle (a client's on-demand start).
+    pub idle_exit: bool,
+    /// No messaging platforms and no cron ticker.
+    pub sessions_only: bool,
+    /// Started after the owner is elected (API server, …).
+    pub services: Vec<OwnerService>,
+}
+
+/// Wait for Ctrl+C or SIGTERM.
+pub async fn wait_for_signal() -> Shutdown {
+    #[cfg(unix)]
+    {
+        let mut term =
+            match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+                Ok(s) => s,
+                Err(_) => {
+                    let _ = tokio::signal::ctrl_c().await;
+                    return Shutdown::Interrupt;
+                }
+            };
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => Shutdown::Interrupt,
+            _ = term.recv() => Shutdown::Terminate,
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = tokio::signal::ctrl_c().await;
+        Shutdown::Interrupt
+    }
+}
+
+/// Stop a running owner for `--replace`: takeover marker, SIGTERM, wait, SIGKILL.
+pub async fn replace_running_owner(home: &std::path::Path) {
+    let Some(pid) = status::get_running_pid(home) else {
+        return;
+    };
+    if pid == std::process::id() as i64 {
+        return;
+    }
+    status::write_takeover_marker(home, pid, home);
+    let _ = status::terminate_pid(pid, false, None);
+    for _ in 0..100 {
+        if !status::is_runtime_lock_active(home) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let _ = status::terminate_pid(pid, true, status::process_start_time(pid));
+    for _ in 0..50 {
+        if !status::is_runtime_lock_active(home) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+/// Where a session's replies go.
+#[derive(Clone)]
+struct Route {
+    adapter: Arc<dyn PlatformAdapter>,
+    session_key: String,
+    event: MessageEvent,
+    meta: Metadata,
+}
+
+/// The messaging core shared by inbound handling and delivery tasks.
+pub struct Messaging {
+    pub home: PathBuf,
+    pub gw: GatewayConfig,
+    pub authority: Arc<Authority>,
+    adapters: HashMap<String, Arc<dyn PlatformAdapter>>,
+    routing: RoutingIndex,
+    ledger: Option<DeliveryLedger>,
+    routes: Mutex<HashMap<String, Route>>,
+    watchers: Mutex<HashMap<String, Arc<Viewer>>>,
+    busy_acks: Mutex<HashMap<String, Instant>>,
+    awaiting_clarify: Mutex<HashMap<String, (String, String)>>,
+    lang: String,
+    pub busy_mode: String,
+}
+
+fn thread_meta(src: &crate::session::SessionSource) -> Metadata {
+    let mut m = Metadata::new();
+    if let Some(t) = &src.thread_id {
+        m.insert("thread_id".into(), json!(t));
+    }
+    m
+}
+
+impl Messaging {
+    /// Build the core for a running owner.
+    pub fn new(
+        rt: &OwnerRuntime,
+        gw: GatewayConfig,
+        adapters: &[Arc<dyn PlatformAdapter>],
+        config: &hermes_core::Config,
+    ) -> Arc<Self> {
+        let ledger_on = config.get_bool("gateway.delivery_ledger").unwrap_or(true);
+        let lang = hermes_core::i18n::resolve_language(
+            &rt.home,
+            std::env::var("HERMES_LANGUAGE").ok().as_deref(),
+            config.get_str("display.language"),
+        );
+        let busy_mode = config
+            .get_str("display.busy_input_mode")
+            .unwrap_or("interrupt")
+            .to_string();
+        Arc::new(Messaging {
+            home: rt.home.clone(),
+            routing: RoutingIndex::load(
+                rt.store.clone(),
+                gw.sessions_dir.clone(),
+                gw.write_sessions_json,
+            ),
+            ledger: rt
+                .store
+                .clone()
+                .filter(|_| ledger_on)
+                .map(DeliveryLedger::new),
+            gw,
+            authority: rt.authority.clone(),
+            adapters: adapters
+                .iter()
+                .map(|a| (a.name().to_string(), a.clone()))
+                .collect(),
+            routes: Mutex::new(HashMap::new()),
+            watchers: Mutex::new(HashMap::new()),
+            busy_acks: Mutex::new(HashMap::new()),
+            awaiting_clarify: Mutex::new(HashMap::new()),
+            lang,
+            busy_mode,
+        })
+    }
+
+    fn t(&self, key: &str, args: &[(&str, &str)]) -> String {
+        hermes_core::i18n::t(&self.home, &self.lang, key, args)
+    }
+
+    /// The adapter for a platform.
+    pub fn adapter(&self, platform: &str) -> Option<Arc<dyn PlatformAdapter>> {
+        self.adapters.get(platform).cloned()
+    }
+
+    async fn say(&self, ev: &MessageEvent, text: &str) {
+        if let Some(a) = self.adapter(&ev.source.platform) {
+            let r = a
+                .send(&ev.source.chat_id, text, None, &thread_meta(&ev.source))
+                .await;
+            if !r.success {
+                tracing::warn!(
+                    "gateway send failed on {}: {:?}",
+                    ev.source.platform,
+                    r.error
+                );
+            }
+        }
+    }
+
+    /// One inbound frame from an adapter.
+    pub async fn handle(self: &Arc<Self>, inbound: Inbound) {
+        match inbound {
+            Inbound::Message(ev) => self.handle_message(ev).await,
+            Inbound::Interaction(i, reply) => {
+                let r = self.handle_interaction(i).await;
+                let _ = reply.send(r);
+            }
+        }
+    }
+
+    async fn handle_unauthorized(&self, ev: &MessageEvent) {
+        let src = &ev.source;
+        let uid = src.user_id.clone().unwrap_or_default();
+        if src.chat_type != "dm" || uid.is_empty() {
+            return;
+        }
+        let behavior = authz::unauthorized_dm_behavior(&self.gw, &src.platform);
+        let Ok(store) = PairingStore::open(&self.home) else {
+            return;
+        };
+        match behavior.as_str() {
+            "pair" => match store.generate_code(
+                &src.platform,
+                &uid,
+                src.user_name.as_deref().unwrap_or(""),
+            ) {
+                Ok(Some(code)) => {
+                    let profile =
+                        status::profile_label_for_home(&self.home).filter(|p| p != "default");
+                    let profile_arg = profile.map(|p| format!("-p {p} ")).unwrap_or_default();
+                    let approve_cmd = format!(
+                        "hermes {profile_arg}pairing approve {} {code}",
+                        src.platform
+                    );
+                    let validity = self.t("gateway.pairing.validity_hour", &[("hours", "1")]);
+                    let text = self.t(
+                        "gateway.pairing.code_reply",
+                        &[
+                            ("code", &code),
+                            ("validity", &validity),
+                            ("approve_cmd", &approve_cmd),
+                        ],
+                    );
+                    self.say(ev, &text).await;
+                }
+                Ok(None) => {
+                    if !store.is_locked_out(&src.platform) {
+                        let text = self.t("gateway.pairing.rate_limited", &[]);
+                        self.say(ev, &text).await;
+                    }
+                }
+                Err(e) => tracing::warn!("pairing store unavailable: {e}"),
+            },
+            "decline" => {
+                if !store.has_recent_decline(&src.platform, &uid)
+                    && store.record_decline(&src.platform, &uid).is_ok()
+                {
+                    let msg = self.gw.decline_message().to_string();
+                    self.say(ev, &msg).await;
+                }
+            }
+            _ => tracing::warn!(
+                "Unauthorized {} user {} ({}) ignored; add them to {}_ALLOWED_USERS or switch to pairing mode",
+                src.platform,
+                uid,
+                src.user_name.as_deref().unwrap_or(""),
+                src.platform.to_uppercase()
+            ),
+        }
+    }
+
+    async fn transcribe(&self, ev: &mut MessageEvent) {
+        if !self.gw.stt_enabled
+            || !matches!(ev.message_type, MessageType::Voice | MessageType::Audio)
+        {
+            return;
+        }
+        let Some(path) = ev.media_urls.first().cloned() else {
+            return;
+        };
+        let cfg = match hermes_core::Config::load(&self.home) {
+            Ok(c) => c,
+            Err(_) => self.authority.config.as_ref().clone(),
+        };
+        let res =
+            hermes_stt::transcriber::transcribe_audio(&cfg, std::path::Path::new(&path), None)
+                .await;
+        let note = if res.success && !res.transcript.trim().is_empty() {
+            if self.gw.stt_echo_transcripts {
+                let echo = self.t(
+                    "gateway.voice.transcript_echo_short",
+                    &[("text", res.transcript.trim())],
+                );
+                self.say(ev, &echo).await;
+            }
+            format!("\"{}\"\n[User sent audio: {path}]", res.transcript.trim())
+        } else if res.success {
+            format!(
+                "[The user sent a voice message with no detectable speech; the audio is available at: {path}]"
+            )
+        } else {
+            format!(
+                "[voice message could not be transcribed automatically; the audio is available at: {path}]"
+            )
+        };
+        ev.text = if ev.text.trim().is_empty() {
+            note
+        } else {
+            format!("{note}\n\n{}", ev.text)
+        };
+    }
+
+    fn media_notes(ev: &mut MessageEvent) {
+        if matches!(ev.message_type, MessageType::Voice | MessageType::Audio) {
+            return;
+        }
+        let notes: Vec<String> = ev
+            .media_urls
+            .iter()
+            .zip(
+                ev.media_types
+                    .iter()
+                    .map(String::as_str)
+                    .chain(std::iter::repeat("")),
+            )
+            .map(|(p, mime)| {
+                let kind = if mime.starts_with("image/") {
+                    "image"
+                } else if mime.starts_with("video/") {
+                    "video"
+                } else {
+                    "document"
+                };
+                let name = std::path::Path::new(p)
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                format!("[{kind} '{name}' saved at: {p}]")
+            })
+            .collect();
+        if !notes.is_empty() {
+            let body = notes.join("\n");
+            ev.text = if ev.text.trim().is_empty() {
+                body
+            } else {
+                format!("{}\n\n{body}", ev.text)
+            };
+        }
+    }
+
+    fn session_key(&self, ev: &MessageEvent) -> String {
+        build_session_key(
+            &ev.source,
+            self.gw.group_sessions_per_user,
+            self.gw.thread_sessions_per_user,
+            ev.source.profile.as_deref(),
+        )
+    }
+
+    /// Live session for a route, resuming its stored session.
+    fn session_for(
+        self: &Arc<Self>,
+        key: &str,
+        ev: &MessageEvent,
+        fresh: bool,
+    ) -> Option<Arc<LiveSession>> {
+        let existing = if fresh {
+            None
+        } else {
+            self.routing.get(key).filter(|e| !e.flag("suspended"))
+        };
+        let platform = ev.source.platform.clone();
+        let live = match &existing {
+            Some(e) => self
+                .authority
+                .open_session(
+                    Some(&e.session_id),
+                    &platform,
+                    &platform,
+                    None,
+                    None,
+                    None,
+                    None,
+                    Some(key.into()),
+                )
+                .or_else(|_| {
+                    self.authority.open_session(
+                        None,
+                        &platform,
+                        &platform,
+                        None,
+                        None,
+                        None,
+                        None,
+                        Some(key.into()),
+                    )
+                }),
+            None => self.authority.open_session(
+                None,
+                &platform,
+                &platform,
+                None,
+                None,
+                None,
+                None,
+                Some(key.into()),
+            ),
+        }
+        .ok()?;
+        if existing.as_ref().is_none_or(|e| e.session_id != live.id) {
+            let mut entry = SessionEntry::new(key, &live.id, Some(ev.source.clone()));
+            if let Some(prev) = &existing {
+                entry
+                    .rest
+                    .insert("prev_session_id".into(), json!(prev.session_id));
+                entry.rest.insert("is_fresh_reset".into(), json!(fresh));
+            }
+            self.routing.put(entry);
+        }
+        self.watch(&live);
+        Some(live)
+    }
+
+    fn set_route(&self, live: &LiveSession, key: &str, ev: &MessageEvent) {
+        if let Some(adapter) = self.adapter(&ev.source.platform) {
+            self.routes
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(
+                    live.id.clone(),
+                    Route {
+                        adapter,
+                        session_key: key.into(),
+                        event: ev.clone(),
+                        meta: thread_meta(&ev.source),
+                    },
+                );
+        }
+    }
+
+    fn route(&self, sid: &str) -> Option<Route> {
+        self.routes
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(sid)
+            .cloned()
+    }
+
+    async fn handle_message(self: &Arc<Self>, mut ev: MessageEvent) {
+        if ev.text.trim().is_empty() && ev.media_urls.is_empty() {
+            return;
+        }
+        if !ev.internal && !authz::is_user_authorized(&self.home, &self.gw, &ev.source) {
+            self.handle_unauthorized(&ev).await;
+            return;
+        }
+        let key = self.session_key(&ev);
+        // A typed answer to an "Other…" clarify choice.
+        if ev.command().is_none() {
+            let pending = self
+                .awaiting_clarify
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(&key);
+            if let Some((sid, prompt_id)) = pending
+                && let Some(live) = self.authority.session(&sid)
+            {
+                let _ = self
+                    .authority
+                    .respond(&live, &prompt_id, "clarify", ev.text.trim());
+                return;
+            }
+        }
+        if let Some(cmd) = ev.command()
+            && self.handle_command(&cmd, &ev, &key).await
+        {
+            return;
+        }
+        self.transcribe(&mut ev).await;
+        Self::media_notes(&mut ev);
+        let text = label_shared_sender(
+            &ev.source,
+            &ev.text,
+            self.gw.group_sessions_per_user,
+            self.gw.thread_sessions_per_user,
+        );
+        let Some(live) = self.session_for(&key, &ev, false) else {
+            let t = self.t("gateway.shared.session_db_unavailable", &[]);
+            self.say(&ev, &t).await;
+            return;
+        };
+        self.set_route(&live, &key, &ev);
+        if self.authority.handle_running(&live) {
+            match self.busy_mode.as_str() {
+                "steer" => {
+                    if let Ok(ack) = self.authority.correct(
+                        &live,
+                        self.authority.generation(&live),
+                        &text,
+                        false,
+                    ) && ack["status"] == "queued"
+                    {
+                        return;
+                    }
+                }
+                "queue" => {}
+                _ => {
+                    let _ = self.authority.interrupt(
+                        &live,
+                        None,
+                        false,
+                        Some(crate::authority::REASON_NEW_MESSAGE),
+                    );
+                }
+            }
+            self.busy_ack(&ev, &key).await;
+        }
+        let req = ev
+            .message_id
+            .clone()
+            .map(|m| format!("{}:{m}", ev.source.platform))
+            .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+        let principal = format!(
+            "{}:{}",
+            ev.source.platform,
+            ev.source.user_id.clone().unwrap_or_default()
+        );
+        if let Err(e) = self.authority.submit(&live, &principal, &req, &text, None) {
+            tracing::warn!("gateway submit failed: {e:?}");
+        }
+    }
+
+    async fn busy_ack(&self, ev: &MessageEvent, key: &str) {
+        let due = {
+            let mut acks = self.busy_acks.lock().unwrap_or_else(|e| e.into_inner());
+            let due = acks
+                .get(key)
+                .is_none_or(|t| t.elapsed() >= Duration::from_secs(30));
+            if due {
+                acks.insert(key.to_string(), Instant::now());
+            }
+            due
+        };
+        if due {
+            let text = match self.busy_mode.as_str() {
+                "queue" => "⏳ Queued — I'll get to this after the current task.",
+                "steer" => "⏳ Queued — the current task is still running.",
+                _ => "⚡ Interrupting the current task to handle your new message.",
+            };
+            self.say(ev, text).await;
+        }
+    }
+
+    /// Gateway-answered commands; `true` when consumed.
+    async fn handle_command(self: &Arc<Self>, cmd: &str, ev: &MessageEvent, key: &str) -> bool {
+        let args = ev.command_args();
+        let live = self
+            .routing
+            .get(key)
+            .and_then(|e| self.authority.session(&e.session_id));
+        let trigger = format!("/{cmd}");
+        match cmd {
+            _ if self
+                .gw
+                .reset_triggers
+                .iter()
+                .any(|t| t.eq_ignore_ascii_case(&trigger)) =>
+            {
+                if let Some(l) = &live {
+                    let _ = self.authority.interrupt(
+                        l,
+                        None,
+                        false,
+                        Some(crate::authority::REASON_HARD_STOP),
+                    );
+                    self.authority.close_session(&l.id);
+                }
+                if let Some(new) = self.session_for(key, ev, true) {
+                    self.set_route(&new, key, ev);
+                }
+                let t = self.t("gateway.reset.header_default", &[]);
+                self.say(ev, &t).await;
+                true
+            }
+            "stop" => {
+                let text = match &live {
+                    Some(l) if self.authority.handle_running(l) => {
+                        let _ = self.authority.interrupt(
+                            l,
+                            None,
+                            true,
+                            Some(crate::authority::REASON_HARD_STOP),
+                        );
+                        self.t("gateway.stop.stopped", &[])
+                    }
+                    _ => self.t("gateway.stop.no_active", &[]),
+                };
+                self.say(ev, &text).await;
+                true
+            }
+            "approve" | "deny" => {
+                let text = self.typed_approval(cmd, &args, live.as_deref()).await;
+                self.say(ev, &text).await;
+                true
+            }
+            "status" => {
+                let mut lines = vec![self.t("gateway.status.header", &[])];
+                if let Some(l) = &live {
+                    lines.push(self.t("gateway.status.session_id", &[("session_id", &l.id)]));
+                    let running = self.authority.handle_running(l);
+                    let state = self.t(
+                        if running {
+                            "gateway.status.state_yes"
+                        } else {
+                            "gateway.status.state_no"
+                        },
+                        &[],
+                    );
+                    lines.push(self.t("gateway.status.agent_running", &[("state", &state)]));
+                }
+                let platforms = self.adapters.keys().cloned().collect::<Vec<_>>().join(", ");
+                lines.push(self.t("gateway.status.platforms", &[("platforms", &platforms)]));
+                self.say(ev, &lines.join("\n")).await;
+                true
+            }
+            "queue" | "steer" if !args.trim().is_empty() => {
+                if let Some(l) = &live {
+                    if cmd == "steer" && self.authority.handle_running(l) {
+                        let _ =
+                            self.authority
+                                .correct(l, self.authority.generation(l), &args, false);
+                        return true;
+                    }
+                    self.set_route(l, key, ev);
+                    let principal = format!(
+                        "{}:{}",
+                        ev.source.platform,
+                        ev.source.user_id.clone().unwrap_or_default()
+                    );
+                    let _ = self.authority.submit(
+                        l,
+                        &principal,
+                        &uuid::Uuid::new_v4().to_string(),
+                        &args,
+                        None,
+                    );
+                    return true;
+                }
+                false
+            }
+            "sethome" => {
+                let hc = HomeChannel {
+                    platform: ev.source.platform.clone(),
+                    chat_id: ev.source.chat_id.clone(),
+                    name: ev
+                        .source
+                        .chat_name
+                        .clone()
+                        .unwrap_or_else(|| ev.source.chat_id.clone()),
+                    thread_id: ev.source.thread_id.clone(),
+                    user_id: ev.source.user_id.clone(),
+                    scope_id: ev.source.scope_id.clone(),
+                };
+                let text = match crate::config::persist_home_channel(&self.home, &hc) {
+                    Ok(()) => {
+                        let env = format!("{}_HOME_CHANNEL", hc.platform.to_uppercase());
+                        let _ = hermes_core::dotenv::save_env_value(&self.home, &env, &hc.chat_id);
+                        self.t(
+                            "gateway.set_home.success",
+                            &[("name", &hc.name), ("chat_id", &hc.chat_id)],
+                        )
+                    }
+                    Err(e) => self.t("gateway.set_home.save_failed", &[("error", &e)]),
+                };
+                self.say(ev, &text).await;
+                true
+            }
+            "help" => {
+                let lines: Vec<String> = GATEWAY_COMMANDS
+                    .iter()
+                    .map(|(n, d, a)| format!("/{n} {a} — {d}").replace("  ", " "))
+                    .collect();
+                self.say(ev, &lines.join("\n")).await;
+                true
+            }
+            // ponytail: the rest of the slash registry (hermes_cli/commands.py) is dispatched by
+            // hermes-cli for CLI/TUI; on messaging platforms unknown commands reach the agent as text.
+            _ => false,
+        }
+    }
+
+    async fn typed_approval(&self, cmd: &str, args: &str, live: Option<&LiveSession>) -> String {
+        let Some(live) = live else {
+            return self.t(
+                if cmd == "approve" {
+                    "gateway.approve.no_pending"
+                } else {
+                    "gateway.deny.no_pending"
+                },
+                &[],
+            );
+        };
+        let approvals: Vec<Value> = self
+            .authority
+            .pending_prompts(live)
+            .into_iter()
+            .filter(|p| p["kind"] == "approval")
+            .collect();
+        if approvals.is_empty() {
+            return self.t(
+                if cmd == "approve" {
+                    "gateway.approve.no_pending"
+                } else {
+                    "gateway.deny.no_pending"
+                },
+                &[],
+            );
+        }
+        let words: Vec<String> = args.split_whitespace().map(str::to_lowercase).collect();
+        let all = words.iter().any(|w| w == "all");
+        let choice = if cmd == "deny" {
+            "deny"
+        } else if words.iter().any(|w| w == "always") {
+            "always"
+        } else if words.iter().any(|w| w == "session") {
+            "session"
+        } else {
+            "once"
+        };
+        let targets = if all {
+            approvals
+        } else {
+            approvals.into_iter().take(1).collect()
+        };
+        let mut n = 0;
+        for p in &targets {
+            let id = p["prompt_id"].as_str().unwrap_or("");
+            if self
+                .authority
+                .respond(live, id, "approval", choice)
+                .is_ok_and(|r| r["status"] == "resolved")
+            {
+                n += 1;
+            }
+        }
+        if cmd == "deny" {
+            return if n > 0 {
+                "❌ Command denied.".to_string()
+            } else {
+                self.t("gateway.deny.stale", &[])
+            };
+        }
+        let count = n.to_string();
+        let key = format!(
+            "gateway.approve.{choice}_{}",
+            if n > 1 { "plural" } else { "singular" }
+        );
+        self.t(&key, &[("count", &count)])
+    }
+
+    async fn handle_interaction(self: &Arc<Self>, i: Interaction) -> InteractionReply {
+        match i {
+            Interaction::Approval {
+                request_id,
+                session_key,
+                choice,
+                actor_id,
+                ..
+            } => {
+                if let Some(refusal) = self.approver_refusal(&actor_id) {
+                    return InteractionReply {
+                        refusal: Some(refusal),
+                        ..Default::default()
+                    };
+                }
+                let Some(live) = self
+                    .routing
+                    .get(&session_key)
+                    .and_then(|e| self.authority.session(&e.session_id))
+                else {
+                    return InteractionReply::default();
+                };
+                let prompts: Vec<Value> = self
+                    .authority
+                    .pending_prompts(&live)
+                    .into_iter()
+                    .filter(|p| p["kind"] == "approval")
+                    .collect();
+                let id = match request_id {
+                    Some(r) => r,
+                    None => match prompts.first().and_then(|p| p["prompt_id"].as_str()) {
+                        Some(r) => r.to_string(),
+                        None => return InteractionReply::default(),
+                    },
+                };
+                let resolved = self
+                    .authority
+                    .respond(&live, &id, "approval", &choice)
+                    .is_ok_and(|r| r["status"] == "resolved");
+                InteractionReply {
+                    resolved: usize::from(resolved),
+                    ..Default::default()
+                }
+            }
+            Interaction::Clarify {
+                clarify_id,
+                response,
+                index,
+                ..
+            } => {
+                let sessions: Vec<Arc<LiveSession>> = {
+                    let routes = self.routes.lock().unwrap_or_else(|e| e.into_inner());
+                    routes
+                        .keys()
+                        .filter_map(|sid| self.authority.session(sid))
+                        .collect()
+                };
+                for live in sessions {
+                    let Some(prompt) = self
+                        .authority
+                        .pending_prompts(&live)
+                        .into_iter()
+                        .find(|p| p["prompt_id"] == clarify_id)
+                    else {
+                        continue;
+                    };
+                    let answer = match (response, index) {
+                        (Some(r), _) => r,
+                        (None, Some(i)) => prompt["choices"]
+                            .get(i)
+                            .and_then(Value::as_str)
+                            .map(str::to_string)
+                            .unwrap_or_else(|| format!("choice {}", i + 1)),
+                        (None, None) => {
+                            if let Some(route) = self.route(&live.id) {
+                                self.awaiting_clarify
+                                    .lock()
+                                    .unwrap_or_else(|e| e.into_inner())
+                                    .insert(
+                                        route.session_key,
+                                        (live.id.clone(), clarify_id.clone()),
+                                    );
+                            }
+                            return InteractionReply {
+                                resolved: 1,
+                                ..Default::default()
+                            };
+                        }
+                    };
+                    let ok = self
+                        .authority
+                        .respond(&live, &clarify_id, "clarify", &answer)
+                        .is_ok_and(|r| r["status"] == "resolved");
+                    return InteractionReply {
+                        resolved: usize::from(ok),
+                        ..Default::default()
+                    };
+                }
+                InteractionReply::default()
+            }
+            Interaction::SlashConfirm { .. } => InteractionReply::default(),
+        }
+    }
+
+    fn approver_refusal(&self, actor: &str) -> Option<String> {
+        let approvers: Vec<String> = match self.authority.config.get("approvals.approvers") {
+            Some(Value::Array(a)) => a
+                .iter()
+                .map(|v| {
+                    v.as_str()
+                        .map(str::to_string)
+                        .unwrap_or_else(|| v.to_string())
+                })
+                .collect(),
+            _ => vec!["*".into()],
+        };
+        if approvers.iter().any(|a| a == "*" || a == actor) {
+            None
+        } else {
+            Some(self.t("gateway.exec_approval.not_requester_admins_only", &[]))
+        }
+    }
+
+    /// Start the per-session delivery watcher (once).
+    fn watch(self: &Arc<Self>, live: &Arc<LiveSession>) {
+        let mut watchers = self.watchers.lock().unwrap_or_else(|e| e.into_inner());
+        if watchers.contains_key(&live.id) {
+            return;
+        }
+        let (viewer, rx) = Viewer::new("gateway:messaging", vec!["session:read".into()]);
+        let _ = self.authority.attach(&viewer, live, true);
+        watchers.insert(live.id.clone(), viewer);
+        tokio::spawn(self.clone().deliver_loop(live.id.clone(), rx));
+    }
+
+    fn streaming_for(&self, platform: &str) -> bool {
+        let over = self
+            .authority
+            .config
+            .get(&format!("display.platforms.{platform}.streaming"))
+            .and_then(Value::as_bool);
+        self.gw.streaming.enabled_for(over)
+    }
+
+    async fn deliver_loop(self: Arc<Self>, sid: String, mut rx: mpsc::Receiver<Value>) {
+        let mut stream: Option<StreamConsumer> = None;
+        while let Some(frame) = rx.recv().await {
+            let p = &frame["params"];
+            let ty = p["type"].as_str().unwrap_or("");
+            let payload = &p["payload"];
+            let Some(route) = self.route(&sid) else {
+                continue;
+            };
+            match ty {
+                "session.info" if payload["running"] == true => {
+                    route.adapter.on_processing_start(&route.event).await;
+                    route
+                        .adapter
+                        .send_typing(&route.event.source.chat_id, &route.meta)
+                        .await;
+                    stream = self.streaming_for(route.adapter.name()).then(|| {
+                        StreamConsumer::new(
+                            route.adapter.clone(),
+                            &route.event.source.chat_id,
+                            &route.event.source.chat_type,
+                            route.meta.clone(),
+                            self.gw.streaming.clone(),
+                        )
+                    });
+                }
+                "message.delta" => {
+                    if let Some(s) = stream.as_mut() {
+                        match payload["text"].as_str() {
+                            Some(t) => s.on_delta(t).await,
+                            None => s.segment_break().await,
+                        }
+                    }
+                }
+                "approval.request" => {
+                    if let Some(s) = stream.as_mut() {
+                        s.segment_break().await;
+                    }
+                    self.send_approval(&route, payload).await;
+                }
+                "clarify.request" => {
+                    if let Some(s) = stream.as_mut() {
+                        s.segment_break().await;
+                    }
+                    self.send_clarify(&route, payload).await;
+                }
+                "message.complete" => {
+                    self.deliver_final(&route, payload, stream.take()).await;
+                }
+                _ => {}
+            }
+        }
+    }
+
+    async fn send_approval(&self, route: &Route, p: &Value) {
+        let choices: Vec<String> = p["choices"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(|v| v.as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let command = p["command"].as_str().unwrap_or("").to_string();
+        let description = p["description"].as_str().unwrap_or("").to_string();
+        let reason = if description.is_empty() {
+            self.t("gateway.exec_approval.default_reason", &[])
+        } else {
+            description.clone()
+        };
+        let heading = self.t("gateway.exec_approval.header", &[]);
+        let label = self.t("gateway.exec_approval.reason_label", &[]);
+        let mut text = self.t(
+            "gateway.exec_approval.text_body",
+            &[
+                ("heading", &heading),
+                ("command", &command),
+                ("reason_label", &label),
+                ("reason", &reason),
+            ],
+        );
+        let texts: Vec<String> = choices
+            .iter()
+            .map(|c| {
+                self.t(
+                    &format!("gateway.exec_approval.text_choice_{c}"),
+                    &[("prefix", "/")],
+                )
+            })
+            .collect();
+        if let Some((last, head)) = texts.split_last() {
+            if head.is_empty() {
+                text.push_str(last);
+                text.push_str(".\n");
+            } else {
+                text.push_str(&head.join(&self.t("gateway.exec_approval.text_choice_joiner", &[])));
+                text.push_str(&self.t(
+                    "gateway.exec_approval.text_choice_last",
+                    &[("choice", last)],
+                ));
+            }
+        }
+        let actions = choices
+            .iter()
+            .map(|c| {
+                let style = if c == "deny" { "danger" } else { "primary" };
+                (
+                    self.t(&format!("gateway.exec_approval.action_{c}"), &[]),
+                    c.clone(),
+                    style.to_string(),
+                )
+            })
+            .collect();
+        let prompt = ExecApprovalPrompt {
+            chat_id: route.event.source.chat_id.clone(),
+            session_key: route.session_key.clone(),
+            text: text.clone(),
+            actions,
+            command,
+            description,
+            smart_denied: !choices.iter().any(|c| c == "session"),
+            request_id: p["prompt_id"].as_str().map(str::to_string),
+            timeout_secs: p["timeout_s"].as_u64().unwrap_or(300),
+            metadata: route.meta.clone(),
+        };
+        let r = route.adapter.send_exec_approval_prompt(&prompt).await;
+        if !r.success {
+            let _ = route
+                .adapter
+                .send(&route.event.source.chat_id, &text, None, &route.meta)
+                .await;
+        }
+    }
+
+    async fn send_clarify(&self, route: &Route, p: &Value) {
+        let question = p["question"].as_str().unwrap_or("").to_string();
+        let choices: Vec<String> = p["choices"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(|v| v.as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let id = p["prompt_id"].as_str().unwrap_or("").to_string();
+        let r = route
+            .adapter
+            .send_clarify(
+                &route.event.source.chat_id,
+                &question,
+                &choices,
+                &id,
+                &route.session_key,
+                &route.meta,
+            )
+            .await;
+        if !r.success {
+            let mut text = format!("❓ {question}");
+            for (i, c) in choices.iter().enumerate() {
+                text.push_str(&format!("\n{}. {c}", i + 1));
+            }
+            let _ = route
+                .adapter
+                .send(&route.event.source.chat_id, &text, None, &route.meta)
+                .await;
+            if let Some(live) = self.routing.get(&route.session_key).map(|e| e.session_id) {
+                self.awaiting_clarify
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .insert(route.session_key.clone(), (live, id));
+            }
+        }
+    }
+
+    async fn deliver_final(&self, route: &Route, p: &Value, stream: Option<StreamConsumer>) {
+        let status = p["status"].as_str().unwrap_or("complete");
+        let mut text = p["text"].as_str().unwrap_or("").to_string();
+        if status == "error" && text.trim().is_empty() {
+            let err = p["error"].as_str().unwrap_or_default();
+            text = if err.is_empty() {
+                self.t("gateway.notify.turn_error", &[])
+            } else {
+                format!("⚠️ {err}")
+            };
+        }
+        let outcome = match status {
+            "complete" => ProcessingOutcome::Success,
+            "interrupted" => ProcessingOutcome::Cancelled,
+            _ => ProcessingOutcome::Failure,
+        };
+        if status == "interrupted" && text.trim().is_empty() {
+            route
+                .adapter
+                .on_processing_complete(&route.event, outcome)
+                .await;
+            return;
+        }
+        let (files, cleaned) = media::extract_media(&text);
+        let (images, cleaned) = media::extract_images(&cleaned);
+        let chat = route.event.source.chat_id.clone();
+        let mut streamed = false;
+        if let Some(mut s) = stream {
+            streamed = s.finish(&cleaned).await;
+        }
+        if !streamed && !cleaned.trim().is_empty() && cleaned.trim() != "[SILENT]" {
+            let reply_mode = self
+                .gw
+                .platforms
+                .get(&route.event.source.platform)
+                .map_or("first", |c| c.reply_to_mode.as_str());
+            let reply_to = route
+                .event
+                .message_id
+                .as_deref()
+                .filter(|_| reply_mode != "off");
+            let oid = ledger::compute_obligation_id(
+                &route.session_key,
+                route.event.message_id.as_deref().unwrap_or(""),
+                &cleaned,
+            );
+            if let Some(l) = &self.ledger {
+                let thread = route.event.source.thread_id.as_deref();
+                let _ = l.record(
+                    &oid,
+                    &route.session_key,
+                    &route.event.source.platform,
+                    &chat,
+                    thread,
+                    &cleaned,
+                    route.event.source.profile.as_deref(),
+                );
+                let _ = l.mark_attempting(&oid);
+            }
+            let r = route
+                .adapter
+                .send(&chat, &cleaned, reply_to, &route.meta)
+                .await;
+            if let Some(l) = &self.ledger {
+                let _ = if r.success {
+                    l.mark_delivered(&oid)
+                } else {
+                    l.mark_failed(&oid, r.error.as_deref().unwrap_or("send failed"))
+                };
+            }
+        }
+        for (path, voice) in files {
+            match media::validate_media_delivery_path(&path) {
+                Some(safe) => {
+                    let kind = media::media_kind_for_path(&safe, voice);
+                    let r = route
+                        .adapter
+                        .send_media(&chat, kind, &safe, None, &route.meta)
+                        .await;
+                    if !r.success {
+                        let name = std::path::Path::new(&safe)
+                            .file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_default();
+                        let kind_label = self.t("gateway.notify.media_kind.file", &[]);
+                        let t = self.t(
+                            "gateway.notify.media_delivery_failed_with_name",
+                            &[("kind", &kind_label), ("file_name", &name)],
+                        );
+                        let _ = route.adapter.send(&chat, &t, None, &route.meta).await;
+                    }
+                }
+                None => {
+                    tracing::warn!("Skipping MEDIA directive path (not found or denied): {path}")
+                }
+            }
+        }
+        for (url, _alt) in images {
+            let kind = if url
+                .to_lowercase()
+                .split('?')
+                .next()
+                .unwrap_or("")
+                .ends_with(".gif")
+            {
+                crate::platform::MediaKind::Animation
+            } else {
+                crate::platform::MediaKind::Image
+            };
+            let _ = route
+                .adapter
+                .send_media(&chat, kind, &url, None, &route.meta)
+                .await;
+        }
+        route
+            .adapter
+            .on_processing_complete(&route.event, outcome)
+            .await;
+    }
+
+    /// Boot sweep: redeliver obligations a dead owner left behind.
+    pub async fn recover_deliveries(&self) {
+        let Some(l) = &self.ledger else { return };
+        let names: Vec<&str> = self.adapters.keys().map(String::as_str).collect();
+        let Ok(claimed) = l.sweep_recoverable(&names) else {
+            return;
+        };
+        for c in claimed {
+            if c.not_before.is_some() {
+                continue;
+            }
+            let Some(a) = self.adapter(&c.platform) else {
+                continue;
+            };
+            let mut meta = Metadata::new();
+            if let Some(t) = &c.thread_id {
+                meta.insert("thread_id".into(), json!(t));
+            }
+            let r = a.send(&c.chat_id, &c.text(), None, &meta).await;
+            let _ = if r.success {
+                l.mark_delivered(&c.obligation_id)
+            } else {
+                l.mark_failed(
+                    &c.obligation_id,
+                    r.error.as_deref().unwrap_or("send failed"),
+                )
+            };
+        }
+    }
+
+    /// Send plain text to a platform target (cron delivery, notices).
+    pub async fn send_to(
+        &self,
+        platform: &str,
+        chat_id: &str,
+        thread_id: Option<&str>,
+        text: &str,
+    ) -> Result<(), String> {
+        let a = self
+            .adapter(platform)
+            .ok_or_else(|| format!("platform {platform} is not connected"))?;
+        let mut meta = Metadata::new();
+        if let Some(t) = thread_id {
+            meta.insert("thread_id".into(), json!(t));
+        }
+        let (files, cleaned) = media::extract_media(text);
+        if !cleaned.trim().is_empty() {
+            let r = a.send(chat_id, &cleaned, None, &meta).await;
+            if !r.success {
+                return Err(r.error.unwrap_or_else(|| "send failed".into()));
+            }
+        }
+        for (path, voice) in files {
+            if let Some(safe) = media::validate_media_delivery_path(&path) {
+                let _ = a
+                    .send_media(
+                        chat_id,
+                        media::media_kind_for_path(&safe, voice),
+                        &safe,
+                        None,
+                        &meta,
+                    )
+                    .await;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// `gateway run`: own the profile, connect the adapters, serve sessions and cron until
+/// `shutdown` resolves. Returns the process exit code.
+pub async fn run_gateway(
+    mut opts: RunOptions,
+    adapters: Vec<Arc<dyn PlatformAdapter>>,
+    shutdown: impl Future<Output = Shutdown>,
+) -> Result<i32, StartError> {
+    crate::owner::check_python_owner(&opts.home)?;
+    if opts.replace {
+        replace_running_owner(&opts.home).await;
+    }
+    media::configure(media::MediaPolicy::from_config(&opts.home, &opts.config));
+    let adapters: Vec<Arc<dyn PlatformAdapter>> = if opts.sessions_only {
+        Vec::new()
+    } else {
+        adapters
+    };
+    let mut verbs = HashMap::new();
+    let cron_store = Arc::new(hermes_cron::CronStore::open(&opts.home));
+    let rt = start_owner(OwnerOptions {
+        home: opts.home.clone(),
+        config: opts.config.clone(),
+        factory: opts.factory.clone(),
+        verbs: std::mem::take(&mut verbs),
+    })
+    .await?;
+    let service_tasks: Vec<tokio::task::JoinHandle<()>> =
+        std::mem::take(&mut opts.services).into_iter().map(|start| start(&rt)).collect();
+    let messaging = Messaging::new(&rt, opts.gateway.clone(), &adapters, &opts.config);
+    let (tx, mut rx) = mpsc::unbounded_channel::<Inbound>();
+    for a in &adapters {
+        connect_adapter(&rt, a.clone(), tx.clone()).await;
+    }
+    let cmds: Vec<(String, String, String)> = GATEWAY_COMMANDS
+        .iter()
+        .map(|(n, d, a)| (n.to_string(), d.to_string(), a.to_string()))
+        .collect();
+    for a in &adapters {
+        if let Err(e) = a.sync_commands(&cmds).await {
+            tracing::warn!("{}: command sync failed: {e}", a.name());
+        }
+    }
+    messaging.recover_deliveries().await;
+    let (cron_stop_tx, cron_stop_rx) = tokio::sync::oneshot::channel::<()>();
+    let cron_task = (!opts.sessions_only).then(|| {
+        let sched = hermes_cron::Scheduler::new(
+            cron_store.clone(),
+            Arc::new(crate::cron::CronBridge::new(messaging.clone())),
+        );
+        tokio::spawn(sched.run_until(async move {
+            let _ = cron_stop_rx.await;
+        }))
+    });
+    let idle_exit = opts.idle_exit;
+    let mut idle_since: Option<Instant> = None;
+    let mut tick = tokio::time::interval(Duration::from_secs(5));
+    tokio::pin!(shutdown);
+    let reason = loop {
+        tokio::select! {
+            r = &mut shutdown => break r,
+            Some(inbound) = rx.recv() => {
+                let m = messaging.clone();
+                tokio::spawn(async move { m.handle(inbound).await });
+            }
+            _ = tick.tick() => {
+                if idle_exit {
+                    let busy = !adapters.is_empty() || rt.authority.active_agents() > 0 || rt.tickets.outstanding();
+                    if busy { idle_since = None; } else {
+                        let since = *idle_since.get_or_insert_with(Instant::now);
+                        if since.elapsed() >= Duration::from_secs(300) { break Shutdown::Idle; }
+                    }
+                }
+            }
+        }
+    };
+    let why = match reason {
+        Shutdown::Idle => "idle_exit",
+        Shutdown::Interrupt => "interrupted",
+        Shutdown::Terminate => "terminated",
+    };
+    rt.drain(why);
+    for t in &service_tasks {
+        t.abort();
+    }
+    let _ = cron_stop_tx.send(());
+    if let Some(t) = cron_task {
+        let _ = tokio::time::timeout(Duration::from_secs(5), t).await;
+    }
+    for a in &adapters {
+        let _ = tokio::time::timeout(Duration::from_secs(5), a.disconnect()).await;
+        let _ = rt.status.update(
+            &[],
+            Some((
+                a.name(),
+                status::PlatformStatus {
+                    state: Some("disconnected".into()),
+                    ..Default::default()
+                },
+            )),
+        );
+    }
+    rt.stopped(Some(why));
+    let code = match reason {
+        Shutdown::Terminate
+            if !status::consume_planned_stop_marker_for_self(&opts.home)
+                && !status::consume_takeover_marker_for_self(&opts.home) =>
+        {
+            1
+        }
+        _ => 0,
+    };
+    Ok(code)
+}
+
+async fn connect_adapter(rt: &OwnerRuntime, a: Arc<dyn PlatformAdapter>, sink: InboundSink) {
+    let name = a.name();
+    let _ = rt.status.update(
+        &[],
+        Some((
+            name,
+            status::PlatformStatus {
+                state: Some("connecting".into()),
+                ..Default::default()
+            },
+        )),
+    );
+    match a.connect(sink, false).await {
+        Ok(()) => {
+            let _ = rt.status.update(
+                &[],
+                Some((
+                    name,
+                    status::PlatformStatus {
+                        state: Some("connected".into()),
+                        error_code: Some(None),
+                        error_message: Some(None),
+                    },
+                )),
+            );
+        }
+        Err(e) => {
+            tracing::error!("{name}: connect failed: {e}");
+            let _ = rt.status.update(
+                &[],
+                Some((
+                    name,
+                    status::PlatformStatus {
+                        state: Some("fatal".into()),
+                        error_code: Some(Some("connect_failed".into())),
+                        error_message: Some(Some(e.to_string())),
+                    },
+                )),
+            );
+        }
+    }
+}
+
+impl Messaging {
+    /// Build a cron job's agent session and run it to completion.
+    pub async fn run_detached_turn(
+        &self,
+        source: &str,
+        text: &str,
+        model: Option<String>,
+        provider: Option<String>,
+    ) -> (String, String, Option<String>) {
+        let live = match self
+            .authority
+            .open_session(None, source, source, None, model, provider, None, None)
+        {
+            Ok(l) => l,
+            Err(e) => return (String::new(), "error".into(), Some(e.message)),
+        };
+        let receipt = match self.authority.submit(
+            &live,
+            "cron-owner",
+            &uuid::Uuid::new_v4().to_string(),
+            text,
+            None,
+        ) {
+            Ok(r) => r,
+            Err(e) => return (live.id.clone(), "error".into(), Some(e.message)),
+        };
+        let aid = receipt["admission_id"].as_str().unwrap_or("").to_string();
+        let (outcome, result) = self
+            .authority
+            .wait_settled(&live, &aid)
+            .await
+            .unwrap_or_default();
+        self.authority.close_session(&live.id);
+        let final_text = result["final_response"].as_str().unwrap_or("").to_string();
+        let err = (outcome != "completed").then(|| format!("agent turn {outcome}"));
+        (final_text, outcome, err)
+    }
+
+    /// Home channel of a platform (config, then env).
+    pub fn home_channel(&self, platform: &str) -> Option<HomeChannel> {
+        self.gw
+            .platforms
+            .get(platform)
+            .and_then(|p| p.home_channel.clone())
+    }
+
+    /// Snapshot of the routing entry for a key.
+    pub fn routing_entry(&self, key: &str) -> Option<Map<String, Value>> {
+        self.routing.get(key).map(|e| e.to_dict())
+    }
+}

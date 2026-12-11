@@ -1,0 +1,279 @@
+//! Messaging runner end to end with a fake platform adapter and a scripted agent
+//! (Go `internal/gateway/core_test.go` scenarios, upstream `/approve` `/deny` semantics).
+#![cfg(unix)]
+
+use hermes_gateway::agent::{
+    AgentControl, AgentFactory, AgentSpec, SessionAgent, TurnOutcome, TurnRequest,
+};
+use hermes_gateway::platform::{
+    BoxFut, Inbound, InboundSink, MediaKind, MessageEvent, Metadata, PlatformAdapter, SendResult,
+};
+use hermes_gateway::runner::{RunOptions, Shutdown, run_gateway};
+use hermes_gateway::{GatewayConfig, SessionSource};
+use serde_json::{Value, json};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+struct NoControl;
+impl AgentControl for NoControl {
+    fn interrupt(&self, _: Option<&str>) {}
+    fn steer(&self, _: &str) -> bool {
+        false
+    }
+    fn redirect(&self, _: &str) -> bool {
+        false
+    }
+}
+
+struct Scripted(AgentSpec);
+
+impl SessionAgent for Scripted {
+    fn run_turn(&mut self, req: TurnRequest) -> BoxFut<'_, TurnOutcome> {
+        Box::pin(async move {
+            let ev = |t: &str, p: Value| json!({"type": t, "payload": p});
+            let _ = req.events.send(ev("message.start", json!({})));
+            let (reply, status, error) = if req.text.starts_with("rm ") {
+                let approval = self.0.approval.clone().expect("approval hook");
+                let choice =
+                    approval(json!({"command": req.text, "description": "delete files"})).await;
+                (format!("approval={choice}"), "complete", None)
+            } else if req.text == "fail" {
+                (String::new(), "error", Some("boom".to_string()))
+            } else {
+                if req.text == "slow" {
+                    tokio::time::sleep(Duration::from_millis(400)).await;
+                }
+                (format!("echo: {}", req.text), "complete", None)
+            };
+            let _ = req.events.send(ev(
+                "message.complete",
+                json!({"text": reply, "status": status, "error": error}),
+            ));
+            TurnOutcome {
+                final_response: Some(reply),
+                status: status.into(),
+                error,
+                session_id: self.0.session_id.clone().unwrap_or_default(),
+                ..Default::default()
+            }
+        })
+    }
+    fn control(&self) -> Arc<dyn AgentControl> {
+        Arc::new(NoControl)
+    }
+    fn session_id(&self) -> String {
+        self.0.session_id.clone().unwrap_or_default()
+    }
+}
+
+fn factory() -> AgentFactory {
+    Arc::new(|spec: AgentSpec| {
+        Box::pin(async move { Ok(Box::new(Scripted(spec)) as Box<dyn SessionAgent>) })
+    })
+}
+
+#[derive(Default)]
+struct Fake {
+    sink: Mutex<Option<InboundSink>>,
+    sent: Mutex<Vec<(String, String)>>,
+    disconnected: AtomicBool,
+}
+
+impl PlatformAdapter for Fake {
+    fn name(&self) -> &'static str {
+        "telegram"
+    }
+    fn max_message_length(&self) -> usize {
+        4096
+    }
+    fn connect(&self, sink: InboundSink, _: bool) -> BoxFut<'_, anyhow::Result<()>> {
+        *self.sink.lock().unwrap() = Some(sink);
+        Box::pin(async { Ok(()) })
+    }
+    fn disconnect(&self) -> BoxFut<'_, ()> {
+        self.disconnected.store(true, Ordering::SeqCst);
+        Box::pin(async {})
+    }
+    fn send<'a>(
+        &'a self,
+        chat: &'a str,
+        text: &'a str,
+        _: Option<&'a str>,
+        _: &'a Metadata,
+    ) -> BoxFut<'a, SendResult> {
+        self.sent
+            .lock()
+            .unwrap()
+            .push((chat.to_string(), text.to_string()));
+        Box::pin(async { SendResult::ok(Some("m".into())) })
+    }
+    fn send_media<'a>(
+        &'a self,
+        _: &'a str,
+        _: MediaKind,
+        _: &'a str,
+        _: Option<&'a str>,
+        _: &'a Metadata,
+    ) -> BoxFut<'a, SendResult> {
+        Box::pin(async { SendResult::ok(None) })
+    }
+}
+
+impl Fake {
+    fn inject(&self, user: &str, text: &str, id: &str) {
+        let mut src = SessionSource::new("telegram", user, "dm");
+        src.user_id = Some(user.into());
+        let ev = MessageEvent {
+            text: text.into(),
+            source: src,
+            message_id: Some(id.into()),
+            ..Default::default()
+        };
+        let sink = self.sink.lock().unwrap().clone().expect("connected");
+        sink.send(Inbound::Message(ev)).unwrap();
+    }
+
+    async fn wait_for(&self, chat: &str, needle: &str) -> usize {
+        for _ in 0..200 {
+            if let Some(i) = self
+                .sent
+                .lock()
+                .unwrap()
+                .iter()
+                .position(|(c, t)| c == chat && t.contains(needle))
+            {
+                return i;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        panic!(
+            "no {needle:?} to {chat}; sent: {:?}",
+            self.sent.lock().unwrap()
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn messaging_flow_matches_go_core_scenarios() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().canonicalize().unwrap();
+    std::fs::write(home.join(".env"), "TELEGRAM_ALLOWED_USERS=1,2\n").unwrap();
+    std::fs::write(
+        home.join("config.yaml"),
+        "display:\n  busy_input_mode: queue\n",
+    )
+    .unwrap();
+    let config = Arc::new(hermes_core::Config::load(&home).unwrap());
+    let gateway = GatewayConfig::load(&home, &config, &[]);
+    let fake = Arc::new(Fake::default());
+    let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
+    let opts = RunOptions {
+        home: home.clone(),
+        config,
+        gateway,
+        factory: factory(),
+        replace: false,
+        idle_exit: false,
+        sessions_only: false,
+        services: Vec::new(),
+    };
+    let adapters: Vec<Arc<dyn PlatformAdapter>> = vec![fake.clone()];
+    let run = tokio::spawn(run_gateway(opts, adapters, async move {
+        let _ = stop_rx.await;
+        Shutdown::Interrupt
+    }));
+    for _ in 0..200 {
+        if fake.sink.lock().unwrap().is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+
+    // TestTwoChatsKeepTwoSessions
+    fake.inject("1", "hello", "1");
+    fake.wait_for("1", "echo: hello").await;
+    fake.inject("2", "hi", "2");
+    fake.wait_for("2", "echo: hi").await;
+    let index: Value = serde_json::from_str(
+        &std::fs::read_to_string(home.join("sessions/sessions.json")).unwrap(),
+    )
+    .unwrap();
+    let ids: Vec<&str> = index
+        .as_object()
+        .unwrap()
+        .iter()
+        .filter(|(k, _)| !k.starts_with('_'))
+        .map(|(_, v)| v["session_id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids.len(), 2);
+    assert_ne!(ids[0], ids[1]);
+
+    // TestMidTurnMessageQueues (busy_input_mode: queue): both answered, in order, one busy ack.
+    fake.inject("1", "slow", "3");
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    fake.inject("1", "second", "4");
+    let ack = fake.wait_for("1", "Queued").await;
+    let a = fake.wait_for("1", "echo: slow").await;
+    let b = fake.wait_for("1", "echo: second").await;
+    assert!(ack < b && a < b);
+
+    // TestApprovalOnce: text fallback prompt, `/approve` resumes the tool call.
+    fake.inject("1", "rm -rf x", "5");
+    fake.wait_for("1", "Hermes wants to run a command that needs your OK")
+        .await;
+    fake.inject("1", "/approve", "6");
+    fake.wait_for("1", "✅ Command approved. The agent is resuming...")
+        .await;
+    fake.wait_for("1", "approval=once").await;
+
+    // TestApprovalDenyReachesToolLayer
+    fake.inject("1", "rm y", "7");
+    let prompts = fake
+        .sent
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(_, t)| t.contains("needs your OK"))
+        .count();
+    for _ in 0..200 {
+        if fake
+            .sent
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(_, t)| t.contains("needs your OK"))
+            .count()
+            > prompts
+        {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    fake.inject("1", "/deny", "8");
+    fake.wait_for("1", "approval=deny").await;
+
+    // TestApproveOutsideChatDenies: nothing pending.
+    fake.inject("2", "/approve", "9");
+    fake.wait_for("2", "No pending command to approve.").await;
+
+    // TestAllowlistDropsUnknownChat: allowlist configured → ignore, no reply, no session.
+    fake.inject("99", "let me in", "10");
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(!fake.sent.lock().unwrap().iter().any(|(c, _)| c == "99"));
+
+    // TestTurnErrorIsReportedInChat
+    fake.inject("2", "fail", "11");
+    fake.wait_for("2", "⚠️ boom").await;
+
+    // TestShutdownEndsSessions
+    stop_tx.send(()).unwrap();
+    let code = tokio::time::timeout(Duration::from_secs(10), run)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!(code, 0);
+    assert!(fake.disconnected.load(Ordering::SeqCst));
+    assert!(!home.join("gateway.pid").exists());
+}

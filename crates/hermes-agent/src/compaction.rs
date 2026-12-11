@@ -94,13 +94,13 @@ impl Agent {
                     Overrides::default()
                 };
                 crate::runtime::aux_call(
-                    config,
-                    secrets,
-                    home,
-                    "compression".into(),
-                    o,
-                    Some(main),
-                    call.request,
+                    &config,
+                    &secrets,
+                    &home,
+                    "compression",
+                    &o,
+                    Some(&main),
+                    &call.request,
                 )
                 .await
             })

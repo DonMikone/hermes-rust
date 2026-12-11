@@ -78,7 +78,7 @@ fn auth_err(
 /// closure that prefers `<home>/.env`) and `display_hermes_home()` for messages.
 pub struct Ctx<'a> {
     pub config: &'a Config,
-    pub env: &'a dyn Fn(&str) -> Option<String>,
+    pub env: &'a (dyn Fn(&str) -> Option<String> + Send + Sync),
     pub home_display: &'a str,
 }
 

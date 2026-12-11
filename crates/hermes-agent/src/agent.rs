@@ -551,13 +551,13 @@ impl Agent {
                     ..Default::default()
                 };
                 crate::runtime::aux_call(
-                    config,
-                    secrets,
-                    home,
-                    call.task,
-                    Default::default(),
-                    Some(main),
-                    req,
+                    &config,
+                    &secrets,
+                    &home,
+                    &call.task,
+                    &Default::default(),
+                    Some(&main),
+                    &req,
                 )
                 .await
                 .map(|r| hermes_llm::auxiliary::extract_content_or_reasoning(&r.message, None))

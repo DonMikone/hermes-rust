@@ -223,13 +223,13 @@ pub fn maybe_auto_title(
         }
         let req = title_request(&config, &user_text);
         let resp = match crate::runtime::aux_call(
-            config,
-            secrets,
-            home,
-            "title_generation".into(),
-            Default::default(),
-            Some(main),
-            req,
+            &config,
+            &secrets,
+            &home,
+            "title_generation",
+            &Default::default(),
+            Some(&main),
+            &req,
         )
         .await
         {

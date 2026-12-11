@@ -33,32 +33,23 @@ impl Secrets {
     }
 }
 
-/// `auxiliary::call` as a `Send` future. `resolve::Ctx` holds a non-`Sync` `&dyn Fn` across its
-/// awaits, so the call runs to completion on a blocking-pool thread driven by the current runtime.
-// ponytail: one blocking thread per aux call; drop this once `resolve::Ctx.env` is `Send + Sync`.
+/// `auxiliary::call` with this agent's config/secrets as the resolution context.
 pub async fn aux_call(
-    config: Arc<hermes_core::Config>,
-    secrets: Secrets,
-    home: String,
-    task: String,
-    o: hermes_llm::auxiliary::Overrides,
-    main: Option<Runtime>,
-    req: hermes_llm::auxiliary::AuxRequest,
+    config: &Config,
+    secrets: &Secrets,
+    home: &str,
+    task: &str,
+    o: &hermes_llm::auxiliary::Overrides,
+    main: Option<&Runtime>,
+    req: &hermes_llm::auxiliary::AuxRequest,
 ) -> Result<hermes_llm::auxiliary::AuxResponse, hermes_llm::LlmError> {
-    let handle = tokio::runtime::Handle::current();
-    tokio::task::spawn_blocking(move || {
-        handle.block_on(async {
-            let env = |k: &str| secrets.get(k);
-            let ctx = hermes_llm::resolve::Ctx {
-                config: &config,
-                env: &env,
-                home_display: &home,
-            };
-            hermes_llm::auxiliary::call(&ctx, &task, &o, main.as_ref(), &req).await
-        })
-    })
-    .await
-    .map_err(|e| hermes_llm::LlmError::Request(e.to_string()))?
+    let env = |k: &str| secrets.get(k);
+    let ctx = Ctx {
+        config,
+        env: &env,
+        home_display: home,
+    };
+    hermes_llm::auxiliary::call(&ctx, task, o, main, req).await
 }
 
 /// The served route plus how to reach it.
