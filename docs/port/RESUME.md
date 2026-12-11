@@ -13,14 +13,10 @@ Paused on 2026-12-11 after an API rate limit. Plan: `local://hermes-rust-plan.md
 - A few `pub` items in hermes-tools are unused. Delete them in the final audit if nothing consumes them.
 - The disk was full (`target/` was 32 GB). Build with `CARGO_INCREMENTAL=0` or run `cargo clean` regularly.
 
-## Interrupted (rate limit); resume each agent with "continue where you stopped"
-| Agent | Work | State |
-|---|---|---|
-| PlatformsCrate | `crates/hermes-platforms` (Telegram, Discord, Webhook) | WIP, committed as a wip checkpoint |
-| HermesCli | `crates/hermes-cli` (clap, REPL, setup, doctor, commands) | just started |
-| TuiAgent | `crates/hermes-cli/src/tui` | just started |
-| ApiCrate | `crates/hermes-api` (API server, dashboard backend) | just started |
-| GatewayCrate | follow-up: multiplex profiles, rooms check, 2 Go test gaps | not started |
+## Wave 3: done (paused before Wave 4)
+- gateway (incl. multiplex profiles and owner verbs `sessions.*`/`cron.*`), platforms (Telegram, Discord, Webhook) and api (OpenAI API, dashboard backend) are finished and ponytail-reviewed. Last check: 346 tests passed, 0 failed, clippy clean.
+- Rooms remain skipped: Desktop-only (evidence in hermes-gateway testmap/report: `tui_gateway/contracts/groups_bot_relay.py`, `gateway/hosted_rooms.py:1-9`).
+- Open API gaps (for Wave 6/PARITY): no provider catalog fetch, no 50 ms delta batching, no `before_cursor`, profile description = first line of SOUL.md, system stats without memory/disk, dashboard status/stop via pid file, and the route-conflict check under a `/model` override.
 
-## Still to do afterwards
-Wave 3 review and commit; Wave 4 (CLI, TUI, dashboard routes); Wave 5 (interop.sh, bench.sh, README/README_de, final PARITY/TESTMAP/WIRE_FORMATS); Wave 6 (reviews, audit, push, CI, tag, release, installer checks). At the end, review, push and watch CI.
+## Next: Wave 4
+Resume `HermesCli` and `TuiAgent` (only just started before the rate limit; scaffolding is in the wip commit). Note: `RunOptions.services` needs `serve_api` (see the ApiCrate report); `hermes_platforms::build_adapters` + `yaml_bridges`. Then Wave 5 and Wave 6; at the end, review, push and watch CI.
