@@ -1,0 +1,657 @@
+{
+ "format": [
+  {
+   "input": "Just a plain sentence.",
+   "mdv2": "Just a plain sentence\\.",
+   "strip": "Just a plain sentence.",
+   "tables": "Just a plain sentence."
+  },
+  {
+   "input": "This is **bold** text.",
+   "mdv2": "This is *bold* text\\.",
+   "strip": "This is bold text.",
+   "tables": "This is **bold** text."
+  },
+  {
+   "input": "This is *italic* text.",
+   "mdv2": "This is _italic_ text\\.",
+   "strip": "This is italic text.",
+   "tables": "This is *italic* text."
+  },
+  {
+   "input": "Mix of **bold** and *italic* in one line.",
+   "mdv2": "Mix of *bold* and _italic_ in one line\\.",
+   "strip": "Mix of bold and italic in one line.",
+   "tables": "Mix of **bold** and *italic* in one line."
+  },
+  {
+   "input": "This is ~~struck~~ text.",
+   "mdv2": "This is ~struck~ text\\.",
+   "strip": "This is ~struck~ text.",
+   "tables": "This is ~~struck~~ text."
+  },
+  {
+   "input": "Run `pip install hermes` to start.",
+   "mdv2": "Run `pip install hermes` to start\\.",
+   "strip": "Run `pip install hermes` to start.",
+   "tables": "Run `pip install hermes` to start."
+  },
+  {
+   "input": "```\nprint('hello')\n```",
+   "mdv2": "```\nprint('hello')\n```",
+   "strip": "```\nprint('hello')\n```",
+   "tables": "```\nprint('hello')\n```"
+  },
+  {
+   "input": "```python\ndef f(x):\n    return x * 2\n```",
+   "mdv2": "```python\ndef f(x):\n    return x * 2\n```",
+   "strip": "```python\ndef f(x):\n    return x * 2\n```",
+   "tables": "```python\ndef f(x):\n    return x * 2\n```"
+  },
+  {
+   "input": "See [the docs](https://example.com/docs) for more.",
+   "mdv2": "See [the docs](https://example.com/docs) for more\\.",
+   "strip": "See [the docs](https://example.com/docs) for more.",
+   "tables": "See [the docs](https://example.com/docs) for more."
+  },
+  {
+   "input": "See [spec](https://example.com/a_(b)) here.",
+   "mdv2": "See [spec](https://example.com/a_\\(b\\)) here\\.",
+   "strip": "See [spec](https://example.com/a_(b)) here.",
+   "tables": "See [spec](https://example.com/a_(b)) here."
+  },
+  {
+   "input": "# Big Title\nBody follows.",
+   "mdv2": "*Big Title*\nBody follows\\.",
+   "strip": "# Big Title\nBody follows.",
+   "tables": "# Big Title\nBody follows."
+  },
+  {
+   "input": "## Section\nBody follows.",
+   "mdv2": "*Section*\nBody follows\\.",
+   "strip": "## Section\nBody follows.",
+   "tables": "## Section\nBody follows."
+  },
+  {
+   "input": "### Sub-section\nBody follows.",
+   "mdv2": "*Sub\\-section*\nBody follows\\.",
+   "strip": "### Sub-section\nBody follows.",
+   "tables": "### Sub-section\nBody follows."
+  },
+  {
+   "input": "- first\n- second\n- third",
+   "mdv2": "\\- first\n\\- second\n\\- third",
+   "strip": "- first\n- second\n- third",
+   "tables": "- first\n- second\n- third"
+  },
+  {
+   "input": "1. first\n2. second\n3. third",
+   "mdv2": "1\\. first\n2\\. second\n3\\. third",
+   "strip": "1. first\n2. second\n3. third",
+   "tables": "1. first\n2. second\n3. third"
+  },
+  {
+   "input": "- outer\n  - inner one\n  - inner two\n- outer two",
+   "mdv2": "\\- outer\n  \\- inner one\n  \\- inner two\n\\- outer two",
+   "strip": "- outer\n  - inner one\n  - inner two\n- outer two",
+   "tables": "- outer\n  - inner one\n  - inner two\n- outer two"
+  },
+  {
+   "input": "> quoted wisdom\nregular line",
+   "mdv2": "> quoted wisdom\nregular line",
+   "strip": "> quoted wisdom\nregular line",
+   "tables": "> quoted wisdom\nregular line"
+  },
+  {
+   "input": "above\n\n---\n\nbelow",
+   "mdv2": "above\n\n\\-\\-\\-\n\nbelow",
+   "strip": "above\n\n---\n\nbelow",
+   "tables": "above\n\n---\n\nbelow"
+  },
+  {
+   "input": "| name | value |\n|------|-------|\n| a    | 1     |\n| b    | 2     |",
+   "mdv2": "*a*\n• value: 1\n\n*b*\n• value: 2",
+   "strip": "| name | value |\n|------|-------|\n| a    | 1     |\n| b    | 2     |",
+   "tables": "**a**\n• value: 1\n\n**b**\n• value: 2"
+  },
+  {
+   "input": "Done ✅ with 🎉 emoji 👀 test.",
+   "mdv2": "Done ✅ with 🎉 emoji 👀 test\\.",
+   "strip": "Done ✅ with 🎉 emoji 👀 test.",
+   "tables": "Done ✅ with 🎉 emoji 👀 test."
+  },
+  {
+   "input": "中文测试：**粗体** 和 `代码` 混排。",
+   "mdv2": "中文测试：*粗体* 和 `代码` 混排。",
+   "strip": "中文测试：粗体 和 `代码` 混排。",
+   "tables": "中文测试：**粗体** 和 `代码` 混排。"
+  },
+  {
+   "input": "Visit https://example.com/path?q=1&r=2 today.",
+   "mdv2": "Visit https://example\\.com/path?q\\=1&r\\=2 today\\.",
+   "strip": "Visit https://example.com/path?q=1&r=2 today.",
+   "tables": "Visit https://example.com/path?q=1&r=2 today."
+  },
+  {
+   "input": "## Report\n\nStatus: **green**. Details in `runbook.md`.\n\n- item *one*\n- item **two**\n\n```sh\nmake deploy\n```\n\nSee [dashboard](https://grafana.example.com/d/x).",
+   "mdv2": "*Report*\n\nStatus: *green*\\. Details in `runbook.md`\\.\n\n\\- item _one_\n\\- item *two*\n\n```sh\nmake deploy\n```\n\nSee [dashboard](https://grafana.example.com/d/x)\\.",
+   "strip": "## Report\n\nStatus: green. Details in `runbook.md`.\n\n- item one\n- item two\n\n```sh\nmake deploy\n```\n\nSee [dashboard](https://grafana.example.com/d/x).",
+   "tables": "## Report\n\nStatus: **green**. Details in `runbook.md`.\n\n- item *one*\n- item **two**\n\n```sh\nmake deploy\n```\n\nSee [dashboard](https://grafana.example.com/d/x)."
+  },
+  {
+   "input": "Price is 3.50 (was 4.00) — save ~12%! #deal +tax = win.",
+   "mdv2": "Price is 3\\.50 \\(was 4\\.00\\) — save \\~12%\\! \\#deal \\+tax \\= win\\.",
+   "strip": "Price is 3.50 (was 4.00) — save ~12%! #deal +tax = win.",
+   "tables": "Price is 3.50 (was 4.00) — save ~12%! #deal +tax = win."
+  },
+  {
+   "input": "snake_case_name and file_name.py in prose.",
+   "mdv2": "snake\\_case\\_name and file\\_name\\.py in prose\\.",
+   "strip": "snake_case_name and file_name.py in prose.",
+   "tables": "snake_case_name and file_name.py in prose."
+  },
+  {
+   "input": "Array[0] and dict{key} and (parens) live here.",
+   "mdv2": "Array\\[0\\] and dict\\{key\\} and \\(parens\\) live here\\.",
+   "strip": "Array[0] and dict{key} and (parens) live here.",
+   "tables": "Array[0] and dict{key} and (parens) live here."
+  },
+  {
+   "input": "**important** word",
+   "mdv2": "*important* word",
+   "strip": "important word",
+   "tables": "**important** word"
+  },
+  {
+   "input": "[click here](https://example.com)",
+   "mdv2": "[click here](https://example.com)",
+   "strip": "[click here](https://example.com)",
+   "tables": "[click here](https://example.com)"
+  },
+  {
+   "input": "Hey <!everyone> and <!channel> and <!here>!",
+   "mdv2": "Hey <\\!everyone\\> and <\\!channel\\> and <\\!here\\>\\!",
+   "strip": "Hey <!everyone> and <!channel> and <!here>!",
+   "tables": "Hey <!everyone> and <!channel> and <!here>!"
+  },
+  {
+   "input": "```text\nliteral first line issue\n```",
+   "mdv2": "```text\nliteral first line issue\n```",
+   "strip": "```text\nliteral first line issue\n```",
+   "tables": "```text\nliteral first line issue\n```"
+  },
+  {
+   "input": "`C:\\Users\\ben\\file.txt` and ```\npath = \"a\\\\b\"\n```",
+   "mdv2": "`C:\\\\Users\\\\ben\\\\file.txt` and ```\npath = \"a\\\\\\\\b\"\n```",
+   "strip": "`C:\\Users\\ben\\file.txt` and ```\npath = \"a\\b\"\n```",
+   "tables": "`C:\\Users\\ben\\file.txt` and ```\npath = \"a\\\\b\"\n```"
+  },
+  {
+   "input": "```\nuse `inline` inside fence\n```",
+   "mdv2": "```\nuse \\`inline\\` inside fence\n```",
+   "strip": "```\nuse `inline` inside fence\n```",
+   "tables": "```\nuse `inline` inside fence\n```"
+  },
+  {
+   "input": "## The **Real** Deal",
+   "mdv2": "*The Real Deal*",
+   "strip": "## The Real Deal",
+   "tables": "## The **Real** Deal"
+  },
+  {
+   "input": "| 名前 | 値 |\n|------|----|\n| 中文 | 42 |\n| b    | 2  |",
+   "mdv2": "*中文*\n• 値: 42\n\n*b*\n• 値: 2",
+   "strip": "| 名前 | 値 |\n|------|----|\n| 中文 | 42 |\n| b    | 2  |",
+   "tables": "**中文**\n• 値: 42\n\n**b**\n• 値: 2"
+  },
+  {
+   "input": "[v2.0 (beta)](https://example.com/v2)",
+   "mdv2": "[v2\\.0 \\(beta\\)](https://example.com/v2)",
+   "strip": "[v2.0 (beta)](https://example.com/v2)",
+   "tables": "[v2.0 (beta)](https://example.com/v2)"
+  },
+  {
+   "input": "Here you go\nMEDIA:/tmp/output.png\ndone",
+   "mdv2": "Here you go\nMEDIA:/tmp/output\\.png\ndone",
+   "strip": "Here you go\nMEDIA:/tmp/output.png\ndone",
+   "tables": "Here you go\nMEDIA:/tmp/output.png\ndone"
+  },
+  {
+   "input": "```python\nprint('never closed')",
+   "mdv2": "\\`\\`\\`python\nprint\\('never closed'\\)",
+   "strip": "```python\nprint('never closed')",
+   "tables": "```python\nprint('never closed')"
+  },
+  {
+   "input": "**bold *italic ~~struck `code` struck~~ italic* bold**",
+   "mdv2": "*bold _italic \\~\\~struck `code` struck\\~\\~ italic_ bold*",
+   "strip": "*bold italic ~struck `code` struck~ italic bold*",
+   "tables": "**bold *italic ~~struck `code` struck~~ italic* bold**"
+  },
+  {
+   "input": "sneaky \u0000PH0\u0000 token and \u0000SL1\u0000 too",
+   "mdv2": "sneaky \u0000PH0\u0000 token and \u0000SL1\u0000 too",
+   "strip": "sneaky \u0000PH0\u0000 token and \u0000SL1\u0000 too",
+   "tables": "sneaky \u0000PH0\u0000 token and \u0000SL1\u0000 too"
+  },
+  {
+   "input": "***what is this*** and ____that____",
+   "mdv2": "_*what is this*_ and \\_\\_\\_\\_that\\_\\_\\_\\_",
+   "strip": "what is this and ____that____",
+   "tables": "***what is this*** and ____that____"
+  },
+  {
+   "input": "",
+   "mdv2": "",
+   "strip": "",
+   "tables": ""
+  },
+  {
+   "input": "   \n\t\n   ",
+   "mdv2": "   \n\t\n   ",
+   "strip": "   \n\t\n   ",
+   "tables": "   \n\t\n   "
+  },
+  {
+   "input": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word ",
+   "mdv2": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word ",
+   "strip": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word ",
+   "tables": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word "
+  },
+  {
+   "input": "```\na\n```\nmid\n```\nb\n```\nend ```inline``` tail",
+   "mdv2": "```\na\n```\nmid\n```\nb\n```\nend \\`\\`\\`inline\\`\\`\\` tail",
+   "strip": "```\na\n```\nmid\n```\nb\n```\nend ```inline``` tail",
+   "tables": "```\na\n```\nmid\n```\nb\n```\nend ```inline``` tail"
+  },
+  {
+   "input": "",
+   "mdv2": "",
+   "strip": "",
+   "tables": ""
+  },
+  {
+   "input": "plain",
+   "mdv2": "plain",
+   "strip": "plain",
+   "tables": "plain"
+  },
+  {
+   "input": "a_b_c snake_case",
+   "mdv2": "a\\_b\\_c snake\\_case",
+   "strip": "a_b_c snake_case",
+   "tables": "a_b_c snake_case"
+  },
+  {
+   "input": "**bold** and *it* and ***both***",
+   "mdv2": "*bold* and _it_ and _*both*_",
+   "strip": "bold and it and both",
+   "tables": "**bold** and *it* and ***both***"
+  },
+  {
+   "input": "**a *i* b**",
+   "mdv2": "*a _i_ b*",
+   "strip": "*a i b*",
+   "tables": "**a *i* b**"
+  },
+  {
+   "input": "***a* b**",
+   "mdv2": "*_a_ b*",
+   "strip": "**a b**",
+   "tables": "***a* b**"
+  },
+  {
+   "input": "****x****",
+   "mdv2": "*x*",
+   "strip": "*x*",
+   "tables": "****x****"
+  },
+  {
+   "input": "**Use \\*args**",
+   "mdv2": "*Use \\\\\\*args*",
+   "strip": "*Use args**",
+   "tables": "**Use \\*args**"
+  },
+  {
+   "input": "**2*3 = 6**",
+   "mdv2": "*2\\*3 \\= 6*",
+   "strip": "*23 = 6**",
+   "tables": "**2*3 = 6**"
+  },
+  {
+   "input": "**rm -rf *.tmp**",
+   "mdv2": "*rm \\-rf \\*\\.tmp*",
+   "strip": "*rm -rf .tmp**",
+   "tables": "**rm -rf *.tmp**"
+  },
+  {
+   "input": "* bullet\n* list",
+   "mdv2": "\\* bullet\n\\* list",
+   "strip": " bullet\n list",
+   "tables": "* bullet\n* list"
+  },
+  {
+   "input": "- dash item\n- another",
+   "mdv2": "\\- dash item\n\\- another",
+   "strip": "- dash item\n- another",
+   "tables": "- dash item\n- another"
+  },
+  {
+   "input": "1. one\n2. two",
+   "mdv2": "1\\. one\n2\\. two",
+   "strip": "1. one\n2. two",
+   "tables": "1. one\n2. two"
+  },
+  {
+   "input": "# H1\n## **H2 bold**\n### h3",
+   "mdv2": "*H1*\n*H2 bold*\n*h3*",
+   "strip": "# H1\n## H2 bold\n### h3",
+   "tables": "# H1\n## **H2 bold**\n### h3"
+  },
+  {
+   "input": "Price: $5 (approx) {x}",
+   "mdv2": "Price: $5 \\(approx\\) \\{x\\}",
+   "strip": "Price: $5 (approx) {x}",
+   "tables": "Price: $5 (approx) {x}"
+  },
+  {
+   "input": "[link](https://example.com/a_(b)) and [bad](Title) and [mail](mailto:a@b.c)",
+   "mdv2": "[link](https://example.com/a_\\(b\\)) and bad and [mail](mailto:a@b.c)",
+   "strip": "[link](https://example.com/a_(b)) and [bad](Title) and [mail](mailto:a@b.c)",
+   "tables": "[link](https://example.com/a_(b)) and [bad](Title) and [mail](mailto:a@b.c)"
+  },
+  {
+   "input": "see https://example.com/path_with_underscores?a=1&b=2. Next",
+   "mdv2": "see https://example\\.com/path\\_with\\_underscores?a\\=1&b\\=2\\. Next",
+   "strip": "see https://example.com/path_with_underscores?a=1&b=2. Next",
+   "tables": "see https://example.com/path_with_underscores?a=1&b=2. Next"
+  },
+  {
+   "input": "*Open https://x/a*;b*c now*",
+   "mdv2": "_Open https://x/a\\*;b\\*c now_",
+   "strip": "Open https://x/a;bc now",
+   "tables": "*Open https://x/a*;b*c now*"
+  },
+  {
+   "input": "**https://x/a**,next",
+   "mdv2": "*https://x/a*,next",
+   "strip": "https://x/a,next",
+   "tables": "**https://x/a**,next"
+  },
+  {
+   "input": "~~strike~~ ||spoiler|| ~~a https://x/~~ b",
+   "mdv2": "~strike~ ||spoiler|| ~a https://x/~ b",
+   "strip": "~strike spoiler a https://x/~ b",
+   "tables": "~~strike~~ ||spoiler|| ~~a https://x/~~ b"
+  },
+  {
+   "input": "> quote line\n> second\nafter",
+   "mdv2": "> quote line\n> second\nafter",
+   "strip": "> quote line\n> second\nafter",
+   "tables": "> quote line\n> second\nafter"
+  },
+  {
+   "input": "**> expandable quote\n> more||",
+   "mdv2": "**> expandable quote\n> more||",
+   "strip": "**> expandable quote\n> more||",
+   "tables": "**> expandable quote\n> more||"
+  },
+  {
+   "input": "**> no close",
+   "mdv2": "**> no close",
+   "strip": "**> no close",
+   "tables": "**> no close"
+  },
+  {
+   "input": "```python\nprint('a_b')\n```\nafter `inline_code` and ``dbl ` tick``",
+   "mdv2": "```python\nprint('a_b')\n```\nafter `inline_code` and \\`\\`dbl \\` tick\\`\\`",
+   "strip": "```python\nprint('a_b')\n```\nafter `inline_code` and ``dbl ` tick``",
+   "tables": "```python\nprint('a_b')\n```\nafter `inline_code` and ``dbl ` tick``"
+  },
+  {
+   "input": "Here is code: ```bash\necho \\\\ `x`\n```",
+   "mdv2": "Here is code: ```bash\necho \\\\\\\\ \\`x\\`\n```",
+   "strip": "Here is code: ```bash\necho \\ `x`\n```",
+   "tables": "Here is code: ```bash\necho \\\\ `x`\n```"
+  },
+  {
+   "input": "    indented ```\n```\nfence\n```",
+   "mdv2": "    indented ```\n```\nfence\n\\`\\`\\`",
+   "strip": "    indented ```\n```\nfence\n```",
+   "tables": "    indented ```\n```\nfence\n```"
+  },
+  {
+   "input": "| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |",
+   "mdv2": "*1*\n• b: 2\n\n*3*\n• b: 4",
+   "strip": "| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |",
+   "tables": "**1**\n• b: 2\n\n**3**\n• b: 4"
+  },
+  {
+   "input": "| | A | B |\n|---|---|---|\n| x | 1 | 2 |",
+   "mdv2": "*x*\n• A: 1\n• B: 2",
+   "strip": "| | A | B |\n|---|---|---|\n| x | 1 | 2 |",
+   "tables": "**x**\n• A: 1\n• B: 2"
+  },
+  {
+   "input": "A \\rightarrow B and $x \\leq y$ and `\\to code`",
+   "mdv2": "A → B and x ≤ y and `\\\\to code`",
+   "strip": "A \\rightarrow B and $x \\leq y$ and `\\to code`",
+   "tables": "A \\rightarrow B and $x \\leq y$ and `\\to code`"
+  },
+  {
+   "input": "path C:\\in and a/\\to and \\alpha\\beta\\data",
+   "mdv2": "path C:\\\\in and a/\\\\to and \\\\alpha\\\\beta\\\\data",
+   "strip": "path C:\\in and a/\\to and \\alpha\\beta\\data",
+   "tables": "path C:\\in and a/\\to and \\alpha\\beta\\data"
+  },
+  {
+   "input": "$5 \\to $ 10",
+   "mdv2": "$5 → $ 10",
+   "strip": "$5 \\to $ 10",
+   "tables": "$5 \\to $ 10"
+  },
+  {
+   "input": "emoji 😀 **bold 😀** _x_",
+   "mdv2": "emoji 😀 *bold 😀* \\_x\\_",
+   "strip": "emoji 😀 bold 😀 x",
+   "tables": "emoji 😀 **bold 😀** _x_"
+  },
+  {
+   "input": "Ünïcödé *kursiv* — dash",
+   "mdv2": "Ünïcödé _kursiv_ — dash",
+   "strip": "Ünïcödé kursiv — dash",
+   "tables": "Ünïcödé *kursiv* — dash"
+  },
+  {
+   "input": "a\\*b\\_c",
+   "mdv2": "a\\\\\\*b\\\\\\_c",
+   "strip": "a*b_c",
+   "tables": "a\\*b\\_c"
+  },
+  {
+   "input": "trailing \\",
+   "mdv2": "trailing \\\\",
+   "strip": "trailing \\",
+   "tables": "trailing \\"
+  },
+  {
+   "input": "(paren) [bracket] {brace} #hash +plus -minus =eq |pipe .dot !bang",
+   "mdv2": "\\(paren\\) \\[bracket\\] \\{brace\\} \\#hash \\+plus \\-minus \\=eq \\|pipe \\.dot \\!bang",
+   "strip": "(paren) [bracket] {brace} #hash +plus -minus =eq |pipe .dot !bang",
+   "tables": "(paren) [bracket] {brace} #hash +plus -minus =eq |pipe .dot !bang"
+  },
+  {
+   "input": "**bold\nsame paragraph**",
+   "mdv2": "*bold\nsame paragraph*",
+   "strip": "bold\nsame paragraph",
+   "tables": "**bold\nsame paragraph**"
+  },
+  {
+   "input": "**bold\n\nnew paragraph**",
+   "mdv2": "\\*\\*bold\n\nnew paragraph\\*\\*",
+   "strip": "bold\n\nnew paragraph",
+   "tables": "**bold\n\nnew paragraph**"
+  },
+  {
+   "input": "*it\nnewline*",
+   "mdv2": "\\*it\nnewline\\*",
+   "strip": "it\nnewline",
+   "tables": "*it\nnewline*"
+  },
+  {
+   "input": "nested **bold _under_ x**",
+   "mdv2": "nested *bold \\_under\\_ x*",
+   "strip": "nested bold under x",
+   "tables": "nested **bold _under_ x**"
+  },
+  {
+   "input": "URL in code `https://x/*y*`",
+   "mdv2": "URL in code `https://x/*y*`",
+   "strip": "URL in code `https://x/y`",
+   "tables": "URL in code `https://x/*y*`"
+  },
+  {
+   "input": "http://a.b/c)d) e",
+   "mdv2": "http://a\\.b/c\\)d\\) e",
+   "strip": "http://a.b/c)d) e",
+   "tables": "http://a.b/c)d) e"
+  },
+  {
+   "input": "`unclosed",
+   "mdv2": "\\`unclosed",
+   "strip": "`unclosed",
+   "tables": "`unclosed"
+  },
+  {
+   "input": "``` unclosed fence\ncode",
+   "mdv2": "\\`\\`\\` unclosed fence\ncode",
+   "strip": "``` unclosed fence\ncode",
+   "tables": "``` unclosed fence\ncode"
+  },
+  {
+   "input": "**",
+   "mdv2": "\\*\\*",
+   "strip": "**",
+   "tables": "**"
+  },
+  {
+   "input": "*",
+   "mdv2": "\\*",
+   "strip": "*",
+   "tables": "*"
+  },
+  {
+   "input": "***",
+   "mdv2": "\\*\\*\\*",
+   "strip": "***",
+   "tables": "***"
+  },
+  {
+   "input": "a ** b ** c",
+   "mdv2": "a \\*\\* b \\*\\* c",
+   "strip": "a  b  c",
+   "tables": "a ** b ** c"
+  },
+  {
+   "input": "x * y * z",
+   "mdv2": "x \\* y \\* z",
+   "strip": "x  y  z",
+   "tables": "x * y * z"
+  }
+ ],
+ "splits": [
+  {
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "chunks": [
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \\(1/2\\)",
+    "aaaaaaaaaaaaaaaaaaaaaaaaaa \\(2/2\\)"
+   ]
+  },
+  {
+   "input": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word",
+   "chunks": [
+    "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word \\(1/2\\)",
+    "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word \\(2/2\\)"
+   ]
+  },
+  {
+   "input": "**bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text **",
+   "chunks": [
+    "\\*\\*bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold \\(1/2\\)",
+    "text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text bold text \\*\\* \\(2/2\\)"
+   ]
+  },
+  {
+   "input": "```python\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\n```\ntail",
+   "chunks": [
+    "```python\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\n```\n\\(1/2\\)",
+    "```python\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\nx = 1\n```\ntail \\(2/2\\)"
+   ]
+  },
+  {
+   "input": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀 end",
+   "chunks": [
+    "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀 \\(1/2\\)",
+    "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀 end \\(2/2\\)"
+   ]
+  },
+  {
+   "input": "line with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\nline with *ital* and ||spoil|| and . dots\n",
+   "chunks": [
+    "line with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots \\(1/2\\)",
+    "line with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\nline with _ital_ and ||spoil|| and \\. dots\n \\(2/2\\)"
+   ]
+  }
+ ],
+ "open_entities": [
+  {
+   "input": "*a",
+   "open": [
+    "*"
+   ]
+  },
+  {
+   "input": "*a*",
+   "open": []
+  },
+  {
+   "input": "_x __u",
+   "open": [
+    "_",
+    "__"
+   ]
+  },
+  {
+   "input": "||s",
+   "open": [
+    "||"
+   ]
+  },
+  {
+   "input": "`*code*` *b",
+   "open": [
+    "*"
+   ]
+  },
+  {
+   "input": "**> q||",
+   "open": []
+  },
+  {
+   "input": "[x](y*) *",
+   "open": [
+    "*"
+   ]
+  },
+  {
+   "input": "\\*a",
+   "open": []
+  },
+  {
+   "input": "~~a~",
+   "open": [
+    "~"
+   ]
+  }
+ ]
+}
