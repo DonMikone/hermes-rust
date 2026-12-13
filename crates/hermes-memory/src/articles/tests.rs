@@ -560,7 +560,7 @@ fn switch_okf_to_sqlite_and_back_to_builtin_with_leftover_warning() {
     let mem = home.path().join("memories");
     assert_eq!(
         builtin::read_file(&mem.join("USER.md")),
-        ["Prefers German", "Name is Uli"]
+        ["Name is Uli", "Prefers German"]
     );
     assert_eq!(builtin::read_file(&mem.join("MEMORY.md")).len(), 1);
     assert!(!mem.join(mirror::STATE_FILE).exists());

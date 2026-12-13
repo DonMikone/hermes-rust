@@ -155,6 +155,9 @@ pub fn switch_backend(
                     }
                 }
             }
+            // Selection runs newest-first so the limit keeps recent facts; builtin files are
+            // append-ordered (oldest first) like upstream, so a round trip is byte-identical.
+            entries.reverse();
             let path = dir.join(file_name(target));
             let _file_lock = FileLock::acquire(&path)?;
             fsutil::atomic_write(&path, entries.join(ENTRY_DELIMITER).as_bytes(), ".mem_")?;

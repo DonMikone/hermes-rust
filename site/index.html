@@ -51,7 +51,8 @@
     <p>Windows (PowerShell):</p>
     <pre><code>irm https://raw.githubusercontent.com/donmikone/hermes-rust/main/scripts/install.ps1 | iex</code></pre>
     <p>Docker:</p>
-    <pre><code>docker run -it -v hermes-data:/opt/data ghcr.io/donmikone/hermes-rust:latest</code></pre>
+    <pre><code>docker run -it --rm -v hermes-data:/opt/data ghcr.io/donmikone/hermes-rust:latest setup
+docker run -d --name hermes --restart unless-stopped -v hermes-data:/opt/data ghcr.io/donmikone/hermes-rust:latest</code></pre>
     <p>Then run <code>hermes-rs setup</code>, or just <code>hermes-rs</code>.</p>
   </section>
 
