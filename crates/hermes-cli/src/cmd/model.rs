@@ -4,6 +4,6 @@ use crate::cli::ModelArgs;
 use std::path::Path;
 
 /// Entry.
-pub fn run(home: &Path, _a: ModelArgs) -> i32 {
+pub(crate) fn run(home: &Path, _a: ModelArgs) -> i32 {
     crate::setup::run_section(home, "model")
 }

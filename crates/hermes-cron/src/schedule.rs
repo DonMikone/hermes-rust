@@ -36,7 +36,7 @@ pub fn normalize_repeat_value(repeat: &Value) -> Result<Option<i64>> {
                 _ => lower.parse::<i64>().map_err(|_| {
                     CronError::Invalid(format!(
                         "Invalid repeat value {}: use an integer, 'forever', or 'once'.",
-                        py_repr_str(s)
+                        hermes_core::pyjson::py_repr_str(s)
                     ))
                 })?,
             }
@@ -53,15 +53,6 @@ pub fn normalize_repeat_value(repeat: &Value) -> Result<Option<i64>> {
         }
     };
     Ok((n > 0).then_some(n))
-}
-
-/// Python `repr()` of a str (single quotes unless the text holds one).
-pub(crate) fn py_repr_str(s: &str) -> String {
-    if s.contains('\'') && !s.contains('"') {
-        format!("\"{s}\"")
-    } else {
-        format!("'{}'", s.replace('\\', "\\\\").replace('\'', "\\'"))
-    }
 }
 
 static DURATION_RE: LazyLock<Regex> = LazyLock::new(|| {
@@ -315,36 +306,14 @@ pub fn normalize_timezone(value: &Value) -> Result<Option<String>> {
             Zone::iana(name).map(|tz| Some(tz.name().to_owned())).ok_or_else(|| {
                 CronError::Invalid(format!(
                     "Unknown timezone {}. Use an IANA key from `zoneinfo.available_timezones()`, e.g. 'Asia/Hong_Kong'.",
-                    py_repr_str(name)
+                    hermes_core::pyjson::py_repr_str(name)
                 ))
             })
         }
         other => Err(CronError::Invalid(format!(
             "timezone must be an IANA name such as 'Asia/Hong_Kong', not {}.",
-            py_type_name(other)
+            hermes_core::pyjson::py_type_name(other)
         ))),
-    }
-}
-
-pub(crate) fn py_type_name(v: &Value) -> &'static str {
-    match v {
-        Value::Null => "NoneType",
-        Value::Bool(_) => "bool",
-        Value::Number(n) if n.is_f64() => "float",
-        Value::Number(_) => "int",
-        Value::String(_) => "str",
-        Value::Array(_) => "list",
-        Value::Object(_) => "dict",
-    }
-}
-
-pub(crate) fn py_repr(v: &Value) -> String {
-    match v {
-        Value::Null => "None".into(),
-        Value::Bool(true) => "True".into(),
-        Value::Bool(false) => "False".into(),
-        Value::String(s) => py_repr_str(s),
-        other => other.to_string(),
     }
 }
 
@@ -353,7 +322,7 @@ pub fn normalize_grace_minutes(value: &Value) -> Result<Option<i64>> {
     let whole = |v: &Value| {
         CronError::Invalid(format!(
             "grace_minutes must be a whole number of minutes, not {}.",
-            py_repr(v)
+            hermes_core::pyjson::py_repr(v)
         ))
     };
     let minutes = match value {
@@ -427,7 +396,11 @@ pub fn grace_seconds_override(value: Option<&Value>) -> Option<i64> {
 
 /// `prune_inherited_knobs`: a cleared knob is stored by dropping its key (0 grace survives).
 pub fn prune_inherited_knobs(record: &mut Map<String, Value>) {
-    if record.contains_key("timezone") && !crate::jobs::truthy(record.get("timezone")) {
+    if record.contains_key("timezone")
+        && !record
+            .get("timezone")
+            .is_some_and(hermes_core::config::truthy)
+    {
         record.remove("timezone");
     }
     if matches!(record.get("grace_minutes"), Some(Value::Null)) {

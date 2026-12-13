@@ -2,7 +2,7 @@
 //! auto-prune decision (`sessions.auto_prune` in the user's `config.yaml`) or show its state.
 //! "later" snoozes the question for a week (`<home>/.auto_prune_prompt.json`).
 
-use hermes_state::now;
+use hermes_core::now;
 use serde_json::{Map, Value, json};
 use std::path::Path;
 

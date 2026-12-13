@@ -28,8 +28,10 @@ pub fn patch_shape(args: &Map<String, Value>) -> Option<PatchShape> {
         .get("patch")
         .and_then(Value::as_str)
         .is_some_and(|b| !b.is_empty() && !b.chars().all(char::is_whitespace));
-    let replace =
-        crate::pyjson::truthy(args.get("path")) || crate::pyjson::truthy(args.get("old_string"));
+    let replace = args.get("path").is_some_and(hermes_core::config::truthy)
+        || args
+            .get("old_string")
+            .is_some_and(hermes_core::config::truthy);
     if v4a != replace {
         return Some(if v4a {
             PatchShape::V4a
@@ -175,12 +177,15 @@ pub fn parse(content: &str) -> Result<Vec<Operation>, String> {
             errors.push("Operation with empty file path".to_owned());
         }
         if op.op == Op::Update && op.hunks.is_empty() {
-            errors.push(format!("UPDATE {}: no hunks found", py_repr(&op.file_path)));
+            errors.push(format!(
+                "UPDATE {}: no hunks found",
+                hermes_core::pyjson::py_repr_str(&op.file_path)
+            ));
         }
         if op.op == Op::Move && op.new_path.as_deref().is_none_or(str::is_empty) {
             errors.push(format!(
                 "MOVE {}: missing destination path (expected 'src -> dst')",
-                py_repr(&op.file_path)
+                hermes_core::pyjson::py_repr_str(&op.file_path)
             ));
         }
     }
@@ -188,15 +193,6 @@ pub fn parse(content: &str) -> Result<Vec<Operation>, String> {
         Ok(ops)
     } else {
         Err(format!("Parse error: {}", errors.join("; ")))
-    }
-}
-
-/// Python `repr(str)` for plain strings.
-pub fn py_repr(s: &str) -> String {
-    if s.contains('\'') && !s.contains('"') {
-        format!("\"{s}\"")
-    } else {
-        format!("'{}'", s.replace('\\', "\\\\").replace('\'', "\\'"))
     }
 }
 

@@ -57,7 +57,7 @@ fn ensure_dir(f: &mut Finding, fix: bool, p: &Path, label: &str) {
 }
 
 /// Entry.
-pub fn run(home: &Path, a: DoctorArgs) -> i32 {
+pub(crate) fn run(home: &Path, a: DoctorArgs) -> i32 {
     if let Some(id) = a.ack {
         println!("Unknown advisory ID: '{id}'. Known IDs: (none)");
         return 2;

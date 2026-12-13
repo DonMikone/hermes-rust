@@ -3,10 +3,11 @@
 
 use crate::lineage::compression_chain_on;
 use crate::sessions::{
-    CANONICAL_BOT_CHAT_TITLE, RECOVERABLE_END_REASONS, get_session_on, session_row_dict, truthy,
+    CANONICAL_BOT_CHAT_TITLE, RECOVERABLE_END_REASONS, get_session_on, session_row_dict,
 };
 use crate::upstream_sql as sql;
 use crate::{Error, Record, Result, Store, escape_like, query_records, rec_str};
+use hermes_core::config::truthy;
 use regex::Regex;
 use rusqlite::{Connection, OptionalExtension, params};
 use std::sync::LazyLock;

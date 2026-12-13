@@ -62,7 +62,12 @@ impl ApiServerConfig {
                 .ok()
                 .or_else(|| hermes_core::config::get_env_value(home, k))
         };
-        let xs = |k: &str| extra.get(k).filter(|v| !v.is_null()).map(util::py_str);
+        let xs = |k: &str| {
+            extra
+                .get(k)
+                .filter(|v| !v.is_null())
+                .map(hermes_core::pyjson::py_str)
+        };
         let host = xs("host")
             .or_else(|| env("API_SERVER_HOST"))
             .unwrap_or_else(|| DEFAULT_HOST.into());
@@ -75,7 +80,7 @@ impl ApiServerConfig {
             .or_else(|| env("API_SERVER_KEY"))
             .unwrap_or_default();
         let cors = match extra.get("cors_origins") {
-            Some(Value::Array(a)) => a.iter().map(util::py_str).collect(),
+            Some(Value::Array(a)) => a.iter().map(hermes_core::pyjson::py_str).collect(),
             Some(Value::String(s)) => s.split(',').map(str::to_string).collect(),
             _ => env("API_SERVER_CORS_ORIGINS")
                 .map(|s| s.split(',').map(str::to_string).collect())
@@ -170,7 +175,7 @@ impl ApiInner {
             inflight: AtomicUsize::new(0),
             draining: AtomicBool::new(false),
             runs: runs::RunRegistry::default(),
-            started_at: util::now(),
+            started_at: hermes_core::now(),
         })
     }
 
@@ -183,7 +188,7 @@ impl ApiInner {
             .get("authorization")
             .and_then(|v| v.to_str().ok())
             .and_then(|v| v.strip_prefix("Bearer "))
-            .is_some_and(|t| util::secrets_match(t.trim(), &self.cfg.key));
+            .is_some_and(|t| hermes_core::secrets_match(t.trim(), &self.cfg.key));
         if ok {
             None
         } else {
@@ -202,14 +207,17 @@ impl ApiInner {
         let n = self.inflight.fetch_add(1, Ordering::SeqCst);
         if limit > 0 && n >= limit {
             self.inflight.fetch_sub(1, Ordering::SeqCst);
-            return Err(error_response(
-                &format!("Too many concurrent runs (max {limit})"),
-                429,
-                "rate_limit_error",
-                None,
-                Some("rate_limit_exceeded"),
+            return Err((
+                [(axum::http::header::RETRY_AFTER, "1")],
+                error_response(
+                    &format!("Too many concurrent runs (max {limit})"),
+                    429,
+                    "rate_limit_error",
+                    None,
+                    Some("rate_limit_exceeded"),
+                ),
             )
-            .with_header("Retry-After", "1"));
+                .into_response());
         }
         Ok(RunSlot(self.clone()))
     }
@@ -222,12 +230,15 @@ impl ApiInner {
     /// `_draining_response`.
     pub fn draining_response(&self) -> Option<Response> {
         self.draining.load(Ordering::Relaxed).then(|| {
-            err_code(
-                "Gateway is draining existing work; retry shortly.",
-                503,
-                "gateway_draining",
+            (
+                [(axum::http::header::RETRY_AFTER, "1")],
+                err_code(
+                    "Gateway is draining existing work; retry shortly.",
+                    503,
+                    "gateway_draining",
+                ),
             )
-            .with_header("Retry-After", "1")
+                .into_response()
         })
     }
 
@@ -313,22 +324,13 @@ impl ApiInner {
 
     /// `_run_idempotency_scope`: `sha256(profile \0 expected key)`.
     pub fn idempotency_scope(&self) -> String {
-        util::sha256_hex(format!("{}\0{}", self.authority.profile_id, self.cfg.key).as_bytes())
+        hermes_core::sha256_hex(
+            format!("{}\0{}", self.authority.profile_id, self.cfg.key).as_bytes(),
+        )
     }
 }
 
 /// Response header helper.
-pub trait WithHeader {
-    fn with_header(self, k: &str, v: &str) -> Response;
-}
-
-impl WithHeader for Response {
-    fn with_header(mut self, k: &str, v: &str) -> Response {
-        util::add_headers(self.headers_mut(), &[(k, v.to_string())]);
-        self
-    }
-}
-
 /// An SSE response from a frame stream.
 pub fn sse_response(
     headers: Vec<(String, String)>,

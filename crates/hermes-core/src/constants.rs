@@ -57,35 +57,6 @@ pub const TOMBSTONE_DELETED: &[u8] = b"deleted\n";
 /// Names that cannot be created as profiles (`_RESERVED_NAMES`).
 pub const RESERVED_PROFILE_NAMES: &[&str] = &["hermes", "default", "test", "tmp", "root", "sudo"];
 
-/// Hermes subcommands that cannot be profile names/aliases (`_HERMES_SUBCOMMANDS`).
-pub const HERMES_SUBCOMMANDS: &[&str] = &[
-    "chat",
-    "model",
-    "gateway",
-    "setup",
-    "whatsapp",
-    "login",
-    "logout",
-    "status",
-    "cron",
-    "doctor",
-    "dump",
-    "config",
-    "pairing",
-    "skills",
-    "tools",
-    "mcp",
-    "connectors",
-    "sessions",
-    "insights",
-    "version",
-    "update",
-    "uninstall",
-    "profile",
-    "plugins",
-    "acp",
-];
-
 /// Env keys only the launch environment may set (`LAUNCH_ONLY_ENV_KEYS`), compared uppercased.
 pub const LAUNCH_ONLY_ENV_KEYS: &[&str] = &[
     "HERMES_MANAGED_DIR",

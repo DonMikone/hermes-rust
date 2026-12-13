@@ -23,7 +23,7 @@ pub fn validate_workdir(workdir: &str) -> Option<String> {
         if !ok {
             return Some(format!(
                 "Blocked: workdir contains disallowed character {}. Use a simple filesystem path without shell metacharacters.",
-                crate::files::v4a::py_repr(&ch.to_string())
+                hermes_core::pyjson::py_repr_str(&ch.to_string())
             ));
         }
     }

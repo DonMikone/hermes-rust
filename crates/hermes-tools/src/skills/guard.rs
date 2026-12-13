@@ -1327,7 +1327,7 @@ pub fn format_scan_report(r: &ScanResult) -> String {
 /// `_content_digest`: SHA-256 over `(posix rel path \0, bytes)` ordered by rel-path string.
 pub fn content_digest(path: &Path) -> std::io::Result<String> {
     if !path.is_dir() {
-        return Ok(super::ledger::hex(&Sha256::digest(fs::read(path)?)));
+        return Ok(hermes_core::sha256_hex(fs::read(path)?));
     }
     let mut files: Vec<(String, PathBuf)> = walk_all(path)
         .into_iter()
@@ -1341,7 +1341,7 @@ pub fn content_digest(path: &Path) -> std::io::Result<String> {
         h.update([0u8]);
         h.update(fs::read(&p)?);
     }
-    Ok(super::ledger::hex(&h.finalize()))
+    Ok(hermes_core::hex(&h.finalize()))
 }
 
 /// `scan_skill_cached`: scan keyed by content digest + source under `cache_dir`.
@@ -1351,7 +1351,7 @@ pub fn scan_skill_cached(
     cache_dir: &Path,
 ) -> std::io::Result<ScanResult> {
     let digest = content_digest(path)?;
-    let ident = &super::ledger::hex(&Sha256::digest(format!("{source}\0").as_bytes()))[..16];
+    let ident = &hermes_core::sha256_hex(format!("{source}\0").as_bytes())[..16];
     let cache_file = cache_dir.join(format!("{digest}-{ident}.json"));
     let trust = resolve_trust_level(source);
     let expected = json!({"bundle_hash": format!("sha256:{digest}"), "scanner_version": SCANNER_VERSION,

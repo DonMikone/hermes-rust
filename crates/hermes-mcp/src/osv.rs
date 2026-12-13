@@ -21,10 +21,6 @@ const MALWARE_TTL: f64 = 86_400.0;
 
 static CACHE_LOCK: Mutex<()> = Mutex::new(());
 
-fn now() -> f64 {
-    chrono::Utc::now().timestamp_micros() as f64 / 1e6
-}
-
 fn infer_ecosystem(command: &str) -> Option<&'static str> {
     let base = command
         .rsplit(['/', '\\'])
@@ -141,7 +137,7 @@ fn cached(home: &Path, key: &str) -> Option<Option<String>> {
         .get("soft_expiry")
         .or_else(|| entry.get("expiry"))?
         .as_f64()?;
-    if now() >= soft {
+    if hermes_core::now() >= soft {
         return None;
     }
     Some(
@@ -164,7 +160,7 @@ fn store(home: &Path, key: &(String, String, Option<String>), verdict: Option<&s
         })
         .and_then(|d| d.get("entries").and_then(Value::as_object).cloned())
         .unwrap_or_default();
-    let t = now();
+    let t = hermes_core::now();
     entries.retain(|_, e| {
         e.get("hard_expiry")
             .and_then(Value::as_f64)
@@ -192,7 +188,7 @@ fn store(home: &Path, key: &(String, String, Option<String>), verdict: Option<&s
     if let Err(e) = write_json_atomic(
         &path,
         &json!({"version": DISK_CACHE_VERSION, "entries": entries}),
-        None,
+        hermes_core::fsutil::Mode::PreserveOr(0o644),
     ) {
         debug!("Failed to save OSV disk cache to {}: {e}", path.display());
     }
@@ -210,7 +206,7 @@ pub async fn check_package_for_malware(
     if let Some(verdict) = cached(home, &key_string(&key)) {
         return verdict;
     }
-    let started = now();
+    let started = hermes_core::now();
     let endpoint =
         std::env::var("OSV_ENDPOINT").unwrap_or_else(|_| "https://api.osv.dev/v1/query".into());
     let mut payload = json!({"package": {"name": key.1, "ecosystem": key.0}});
@@ -296,7 +292,7 @@ mod tests {
             "evil".to_owned(),
             Some("1.0.0".to_owned()),
         );
-        store(home.path(), &key, Some("BLOCKED: x"), now());
+        store(home.path(), &key, Some("BLOCKED: x"), hermes_core::now());
         let args = vec!["evil@1.0.0".to_owned()];
         assert_eq!(
             check_package_for_malware(home.path(), "npx", &args)

@@ -59,7 +59,7 @@ fn list(store: &PairingStore) -> std::io::Result<()> {
 }
 
 /// Entry.
-pub fn run(home: &Path, a: PairingArgs) -> i32 {
+pub(crate) fn run(home: &Path, a: PairingArgs) -> i32 {
     let Some(cmd) = a.command else {
         println!("Usage: hermes-rs pairing {{list|approve|revoke|clear-pending}}");
         println!("Run 'hermes-rs pairing --help' for details.");

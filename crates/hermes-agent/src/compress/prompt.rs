@@ -9,6 +9,7 @@ use super::prune::{
 };
 use super::text::*;
 use super::turns::*;
+use hermes_core::pyjson::{py_repr_str, py_str};
 use hermes_llm::Message;
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -186,7 +187,7 @@ pub fn bound_summary_input(content: &str) -> String {
     for _ in 0..2 {
         marker = format!(
             "\n\n...[summary input truncated: omitted {} chars from the middle to keep compression prompt bounded]...\n\n",
-            commas(omitted as i64)
+            hermes_core::group_thousands(omitted as i64)
         );
         let remaining = SUMMARY_INPUT_MAX_CHARS.saturating_sub(clen(&marker));
         h = remaining * 45 / 100;
@@ -231,9 +232,9 @@ pub fn sample_summary_records(records: &[String]) -> (String, Vec<(usize, Vec<St
     let marker = |first: usize, last: usize, elided: usize| {
         format!(
             "\n\n...[records {}-{}: {} chars elided — recover via session_search]...\n\n",
-            commas(first as i64),
-            commas(last as i64),
-            commas(elided as i64)
+            hermes_core::group_thousands(first as i64),
+            hermes_core::group_thousands(last as i64),
+            hermes_core::group_thousands(elided as i64)
         )
     };
     let marker_len = clen(&marker(records.len(), records.len(), total_len));
@@ -366,7 +367,10 @@ fn call_arguments(raw: &str) -> String {
     if matches!(serde_json::from_str::<Value>(raw), Ok(Value::Object(_))) {
         raw.to_string()
     } else {
-        hermes_tools::pyjson::dumps(&json!({"arguments": raw}), false)
+        hermes_core::pyjson::dumps(
+            &json!({"arguments": raw}),
+            hermes_core::pyjson::Style::UNICODE,
+        )
     }
 }
 
@@ -412,9 +416,9 @@ pub fn typed_summary_messages(
         let elided: usize = records[first..last].iter().map(|r| clen(r)).sum();
         let t = format!(
             "...[records {}-{}: {} chars elided — recover via session_search]...",
-            commas(first as i64 + 1),
-            commas(last as i64),
-            commas(elided as i64)
+            hermes_core::group_thousands(first as i64 + 1),
+            hermes_core::group_thousands(last as i64),
+            hermes_core::group_thousands(elided as i64)
         );
         text(out, open, "assistant", &t);
     };
@@ -466,7 +470,7 @@ pub fn typed_summary_messages(
                         let f = tc.get("function").cloned().unwrap_or(json!({}));
                         let cid = tc
                             .get("id")
-                            .filter(|v| hermes_tools::pyjson::truthy(Some(v)))
+                            .filter(|v| hermes_core::config::truthy(v))
                             .map_or(format!("call_{index}_{n}"), py_str);
                         let name = f
                             .get("name")
@@ -614,7 +618,7 @@ pub fn derive_auto_focus_topic(msgs: &[Message]) -> Option<String> {
             || is_synthetic_user_turn(m)
             || m.extra
                 .get("display_kind")
-                .is_some_and(|k| hermes_tools::pyjson::truthy(Some(k)))
+                .is_some_and(hermes_core::config::truthy)
         {
             continue;
         }
@@ -692,7 +696,7 @@ fn latest_user_task_snapshot(msgs: &[Message]) -> Option<String> {
             }
         }
         let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
-        let r = repr(&t);
+        let r = py_repr_str(&t);
         let shown = if clen(&t) <= ACTIVE_TASK_MAX_CHARS {
             r
         } else {
@@ -1159,7 +1163,7 @@ pub fn static_fallback_summary(
         .map(|(i, a)| format!("{}. {a}", i + 1))
         .collect();
     let active = match asks.last() {
-        Some(a) => format!("User asked: {}", repr(a)),
+        Some(a) => format!("User asked: {}", py_repr_str(a)),
         None => NO_USER_TASK_SENTINEL.to_string(),
     };
     let prev_note = match previous_summary.filter(|p| !p.is_empty()) {

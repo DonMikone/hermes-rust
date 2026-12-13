@@ -2,15 +2,18 @@
 //! env overlay (`TELEGRAM_*` / `DISCORD_*`) and seeded `extra` (telegram `adapter.py:6575`,
 //! discord `adapter.py:6914`). Env entries are setdefault on the gateway side.
 
-use crate::util::scalar_str;
 use hermes_gateway::config::{Bridged, YamlBridge};
 use serde_json::{Map, Value};
 
 /// Python `str(value)` with lists comma-joined (`yaml_env_setter`).
 fn bridged(v: &Value) -> String {
     match v {
-        Value::Array(a) => a.iter().map(scalar_str).collect::<Vec<_>>().join(","),
-        other => scalar_str(other),
+        Value::Array(a) => a
+            .iter()
+            .map(hermes_core::pyjson::py_str)
+            .collect::<Vec<_>>()
+            .join(","),
+        other => hermes_core::pyjson::py_str(other),
     }
 }
 
@@ -25,7 +28,7 @@ fn set_env_str(out: &mut Bridged, name: &str, v: String) {
 }
 
 fn lower(v: &Value) -> String {
-    scalar_str(v).to_lowercase()
+    hermes_core::pyjson::py_str(v).to_lowercase()
 }
 
 /// Telegram bridge (`_apply_yaml_config`).
@@ -50,7 +53,7 @@ pub fn telegram(yaml: &Map<String, Value>, tg: &Map<String, Value>) -> Bridged {
         set_env_str(
             &mut out,
             "TELEGRAM_MENTION_PATTERNS",
-            crate::util::py_json(p),
+            hermes_core::pyjson::dumps(p, hermes_core::pyjson::Style::DEFAULT),
         );
     }
     for (k, env) in [
@@ -91,7 +94,7 @@ pub fn telegram(yaml: &Map<String, Value>, tg: &Map<String, Value>) -> Bridged {
         set_env_str(&mut out, "TELEGRAM_REACTIONS", lower(v));
     }
     if let Some(v) = tg.get("proxy_url") {
-        let s = scalar_str(v).trim().to_string();
+        let s = hermes_core::pyjson::py_str(v).trim().to_string();
         seed(&mut out, "proxy_url", &Value::String(s.clone()));
         set_env_str(&mut out, "TELEGRAM_PROXY", s);
     }
@@ -119,7 +122,7 @@ pub fn telegram(yaml: &Map<String, Value>, tg: &Map<String, Value>) -> Bridged {
     if let Some(v) = tg.get("allow_from") {
         set_env(&mut out, "TELEGRAM_ALLOWED_USERS", v);
     }
-    let truthy = |v: Option<&Value>| v.filter(|v| crate::util::truthy_value(v)).cloned();
+    let truthy = |v: Option<&Value>| v.filter(|v| hermes_core::config::truthy(v)).cloned();
     if let Some(v) =
         truthy(tg.get("group_allow_from")).or_else(|| extra.get("group_allow_from").cloned())
     {
@@ -277,7 +280,11 @@ pub fn discord(yaml: &Map<String, Value>, dc: &Map<String, Value>) -> Bridged {
     }
     if let Some(v) = dc.get("history_backfill_limit").filter(|v| !v.is_null()) {
         out.extra.insert("history_backfill_limit".into(), v.clone());
-        set_env_str(&mut out, "DISCORD_HISTORY_BACKFILL_LIMIT", scalar_str(v));
+        set_env_str(
+            &mut out,
+            "DISCORD_HISTORY_BACKFILL_LIMIT",
+            hermes_core::pyjson::py_str(v),
+        );
     }
     if let Some(Value::Object(am)) = dc.get("allow_mentions") {
         out.extra
@@ -339,7 +346,7 @@ pub fn discord(yaml: &Map<String, Value>, dc: &Map<String, Value>) -> Bridged {
         });
         if let Some(v) = v.cloned() {
             if let Some(env) = env {
-                set_env_str(&mut out, env, scalar_str(&v));
+                set_env_str(&mut out, env, hermes_core::pyjson::py_str(&v));
             }
             out.extra.insert(primary.into(), v);
         }

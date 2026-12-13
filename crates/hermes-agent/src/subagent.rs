@@ -424,7 +424,7 @@ impl Parent {
                     let Some(o) = t.as_object() else {
                         return Ok(tool_error(&format!(
                             "Task {i} must be an object, got {}.",
-                            hermes_tools::pyjson::py_type_name(t)
+                            hermes_core::pyjson::py_type_name(t)
                         )));
                     };
                     let Some(goal) = o

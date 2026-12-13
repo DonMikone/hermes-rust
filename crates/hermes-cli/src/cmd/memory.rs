@@ -10,7 +10,7 @@ fn mark(on: bool) -> &'static str {
 }
 
 /// `cmd_status` text (built-in section, provider, hermes-rs backend).
-pub fn status_text(home: &Path, config: &hermes_core::Config) -> String {
+pub(crate) fn status_text(home: &Path, config: &hermes_core::Config) -> String {
     let b = |k: &str| config.get_bool(k).unwrap_or(true);
     let provider = config.get_str("memory.provider").unwrap_or("");
     let backend = config
@@ -141,7 +141,7 @@ fn reset_articles(home: &Path, cfg: hermes_memory::MemoryConfig, yes: bool, targ
             println!(
                 "    ◆ {} ({d}) — {} articles",
                 t.as_str(),
-                crate::thousands(count(t) as i64)
+                hermes_core::group_thousands(count(t) as i64)
             );
         }
     }
@@ -160,7 +160,7 @@ fn reset_articles(home: &Path, cfg: hermes_memory::MemoryConfig, yes: bool, targ
     }
     println!(
         "  ✓ Removed {} articles",
-        crate::thousands(doomed.len() as i64)
+        hermes_core::group_thousands(doomed.len() as i64)
     );
     println!("\n  Memory reset complete. New sessions will start with a blank slate.\n");
     0
@@ -198,7 +198,10 @@ fn reset(home: &Path, yes: bool, target: &str) -> i32 {
     println!("\n  This will permanently erase the following memory files:");
     for (f, d) in &existing {
         let size = std::fs::metadata(mem.join(f)).map(|m| m.len()).unwrap_or(0);
-        println!("    ◆ {f} ({d}) — {} bytes", crate::thousands(size as i64));
+        println!(
+            "    ◆ {f} ({d}) — {} bytes",
+            hermes_core::group_thousands(size as i64)
+        );
     }
     if !yes && !confirmed() {
         return 0;
@@ -225,7 +228,7 @@ fn ask_import() -> bool {
 }
 
 /// `memory backend <name> [--import|--no-import]`.
-pub fn switch(home: &Path, backend: &str, import: Option<bool>) -> i32 {
+pub(crate) fn switch(home: &Path, backend: &str, import: Option<bool>) -> i32 {
     let config = hermes_core::Config::load(home).unwrap_or_default();
     let mcfg = match hermes_memory::MemoryConfig::from_config(&config) {
         Ok(c) => c,
@@ -277,7 +280,7 @@ pub fn switch(home: &Path, backend: &str, import: Option<bool>) -> i32 {
 }
 
 /// Entry.
-pub fn run(home: &Path, a: MemoryArgs) -> i32 {
+pub(crate) fn run(home: &Path, a: MemoryArgs) -> i32 {
     match a.command.unwrap_or(MemoryCmd::Status) {
         MemoryCmd::Status => {
             let config = hermes_core::Config::load(home).unwrap_or_default();

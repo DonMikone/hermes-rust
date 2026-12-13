@@ -13,8 +13,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Map, Value, json};
 
-use crate::pyjson;
 use crate::redact::{Redact, redact_sensitive_text};
+use hermes_core::pyjson;
 
 pub const MAX_OUTPUT_CHARS: usize = 200_000;
 pub const COMPLETION_OUTPUT_CHARS: usize = 2000;
@@ -31,12 +31,6 @@ const WATCH_GLOBAL_COOLDOWN_SECONDS: f64 = 30.0;
 const RESULT_RETENTION_SECONDS: f64 = 7.0 * 24.0 * 3600.0;
 const MAX_RETAINED_RESULTS: usize = 64;
 const HEARTBEAT_OUTPUT_CHARS: usize = 2000;
-
-fn now() -> f64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0.0, |d| d.as_secs_f64())
-}
 
 /// One tracked background process.
 pub struct Session {
@@ -318,13 +312,13 @@ impl ProcessRegistry {
             parent_session_id: sp.parent_session_id.to_owned(),
             pid: Some(child.id()),
             cwd: sp.cwd.map(str::to_owned),
-            started_at: now(),
+            started_at: hermes_core::now(),
             persist_on_release: sp.persist_on_release,
             pty: sp.pty && local,
             local,
             state: Mutex::new(SessionState {
                 completion_reason: "exited".into(),
-                heartbeat_last: now(),
+                heartbeat_last: hermes_core::now(),
                 ..Default::default()
             }),
             done: Condvar::new(),
@@ -389,14 +383,14 @@ impl ProcessRegistry {
         {
             let mut st = s.state.lock().unwrap_or_else(|e| e.into_inner());
             st.heartbeat_seconds = seconds;
-            st.heartbeat_last = now();
+            st.heartbeat_last = hermes_core::now();
         }
         let reg = self.clone();
         self.heartbeat_started.get_or_init(move || {
             std::thread::spawn(move || {
                 loop {
                     std::thread::sleep(HEARTBEAT_TICK);
-                    let t = now();
+                    let t = hermes_core::now();
                     let due: Vec<Arc<Session>> = reg
                         .running
                         .lock()
@@ -552,7 +546,7 @@ impl ProcessRegistry {
         if hits.is_empty() {
             return;
         }
-        let t = now();
+        let t = hermes_core::now();
         let (suppressed, lifetime_exhausted) = {
             let mut st = s.state.lock().unwrap_or_else(|e| e.into_inner());
             if st.watch_cooldown_until > 0.0 && t < st.watch_cooldown_until {
@@ -636,7 +630,7 @@ impl ProcessRegistry {
                 return;
             }
             st.exited = true;
-            st.exited_at = now();
+            st.exited_at = hermes_core::now();
             st.exit_code = code;
             st.completion_reason = reason.into();
             if !source.is_empty() {
@@ -779,7 +773,7 @@ impl ProcessRegistry {
         m.insert("pid".into(), s.pid.map_or(Value::Null, Value::from));
         m.insert(
             "uptime_seconds".into(),
-            ((now() - s.started_at) as i64).into(),
+            ((hermes_core::now() - s.started_at) as i64).into(),
         );
         m.insert("output_preview".into(), s.tail(1000).into());
         if s.exited() {
@@ -882,7 +876,10 @@ impl ProcessRegistry {
         let mut base = format!(
             "Wait window of {effective}s elapsed — the process is still running. This is not an error."
         );
-        base.push_str(&format!(" Uptime: {}s.", (now() - s.started_at) as i64));
+        base.push_str(&format!(
+            " Uptime: {}s.",
+            (hermes_core::now() - s.started_at) as i64
+        ));
         base.push_str(if notify {
             " notify_on_complete is set: you will be notified on exit — do more work instead of waiting again."
         } else {
@@ -1075,7 +1072,7 @@ impl ProcessRegistry {
                 );
                 m.insert(
                     "uptime_seconds".into(),
-                    ((now() - s.started_at) as i64).into(),
+                    ((hermes_core::now() - s.started_at) as i64).into(),
                 );
                 m.insert(
                     "status".into(),
@@ -1108,24 +1105,6 @@ impl ProcessRegistry {
             .collect()
     }
 
-    /// Running processes of `task_id` not marked `persist_on_release` (agent release sweep).
-    pub fn kill_all_for_task(&self, task_id: &str, source: &str) -> usize {
-        let ids: Vec<String> = self
-            .running
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .values()
-            .filter(|s| {
-                (s.task_id == task_id || s.owner_task_id == task_id) && !s.persist_on_release
-            })
-            .map(|s| s.id.clone())
-            .collect();
-        for id in &ids {
-            self.kill(id, source);
-        }
-        ids.len()
-    }
-
     /// Hand a running process to another owner (`process_manage handoff`).
     pub fn transfer(&self, id: &str, note: &str) -> bool {
         match self.get(id) {
@@ -1139,13 +1118,9 @@ impl ProcessRegistry {
         }
     }
 
-    pub fn count_running(&self) -> usize {
-        self.running.lock().unwrap_or_else(|e| e.into_inner()).len()
-    }
-
     fn prune(&self) {
         let mut f = self.finished.lock().unwrap_or_else(|e| e.into_inner());
-        let t = now();
+        let t = hermes_core::now();
         f.retain(|s| {
             t - s.state.lock().unwrap_or_else(|e| e.into_inner()).exited_at < FINISHED_TTL_SECONDS
         });
@@ -1299,7 +1274,7 @@ fn exit_code_of(s: std::process::ExitStatus) -> i32 {
 
 /// `json.dump(indent=2, ensure_ascii=False)`.
 pub fn json_indent2(v: &Value) -> String {
-    pyjson::dumps_indent(v, 2, false)
+    pyjson::dumps(v, pyjson::Style::UNICODE.indent(2))
 }
 
 #[cfg(test)]

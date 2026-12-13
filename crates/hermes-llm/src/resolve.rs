@@ -654,7 +654,7 @@ fn extra_headers(v: Option<&Value>) -> Vec<(String, String)> {
         .map(|o| {
             o.iter()
                 .filter(|(_, v)| !v.is_null())
-                .map(|(k, v)| (k.clone(), hermes_core::config::py_display(v)))
+                .map(|(k, v)| (k.clone(), hermes_core::pyjson::py_str(v)))
                 .collect()
         })
         .unwrap_or_default()

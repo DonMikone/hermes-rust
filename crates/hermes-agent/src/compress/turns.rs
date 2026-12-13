@@ -53,7 +53,9 @@ pub fn classify_summary_content(
 }
 
 pub fn has_summary_metadata(m: &Message) -> bool {
-    hermes_tools::pyjson::truthy(m.extra.get(COMPRESSED_SUMMARY_KEY))
+    m.extra
+        .get(COMPRESSED_SUMMARY_KEY)
+        .is_some_and(hermes_core::config::truthy)
 }
 
 /// `_is_context_summary_message`. Paraphrased echoes count only for assistant output.
@@ -144,7 +146,7 @@ const SCAFFOLDING_PREFIXES: [&str; 5] = [
 pub fn is_user_role_scaffolding(m: &Message) -> bool {
     SCAFFOLDING_FLAGS
         .iter()
-        .any(|f| hermes_tools::pyjson::truthy(m.extra.get(*f)))
+        .any(|f| m.extra.get(*f).is_some_and(hermes_core::config::truthy))
         || SCAFFOLDING_PREFIXES
             .iter()
             .any(|p| text_of(m).trim().starts_with(p))

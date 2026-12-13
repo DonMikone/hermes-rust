@@ -11,10 +11,10 @@ use hermes_state::{ListOptions, OpenOptions, SearchQuery, Store};
 use regex::Regex;
 use serde_json::{Map, Value, json};
 
-use crate::pyjson;
 use crate::redact::redact_derived_text;
 use crate::registry::tool_fail as fail;
 use crate::spec::{ToolCtx, ToolResult};
+use hermes_core::pyjson;
 
 type Rec = Map<String, Value>;
 
@@ -45,7 +45,7 @@ fn ok(payload: Vec<(&str, Value)>) -> String {
     for (k, v) in payload {
         m.insert(k.into(), v);
     }
-    pyjson::to_string(&Value::Object(m))
+    pyjson::dumps(&Value::Object(m), pyjson::Style::UNICODE)
 }
 
 /// `check_session_search_requirements`: the profile directory exists (not cached).
@@ -226,7 +226,7 @@ fn slim_tool_calls(tc: &Value, cap: usize) -> Value {
                 {
                     let text = a
                         .as_str()
-                        .map_or_else(|| pyjson::to_string(&a), str::to_owned);
+                        .map_or_else(|| pyjson::dumps(&a, pyjson::Style::UNICODE), str::to_owned);
                     if text.chars().count() > cap {
                         c["function"]["arguments"] =
                             format!("{}…", text.chars().take(cap).collect::<String>()).into();
@@ -277,7 +277,7 @@ fn shape(
         m.get("timestamp").cloned().unwrap_or(Value::Null),
     );
     for k in ["tool_name", "tool_calls", "tool_call_id"] {
-        if let Some(v) = m.get(k).filter(|v| pyjson::truthy(Some(v))) {
+        if let Some(v) = m.get(k).filter(|v| hermes_core::config::truthy(v)) {
             e.insert(k.into(), v.clone());
         }
     }
@@ -312,31 +312,15 @@ fn shape(
     Value::Object(e)
 }
 
-fn profile_root(home: &Path) -> PathBuf {
-    match home.parent() {
-        Some(p) if p.file_name().is_some_and(|n| n == "profiles") => p
-            .parent()
-            .map_or_else(|| home.to_path_buf(), Path::to_path_buf),
-        _ => home.to_path_buf(),
-    }
-}
-
-fn active_profile_name(home: &Path) -> String {
-    match home.parent() {
-        Some(p) if p.file_name().is_some_and(|n| n == "profiles") => home
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default(),
-        _ => "default".into(),
-    }
-}
-
 /// `_session_link`.
 fn link(ctx_home: &Path, sid: &str, profile: Option<&str>) -> String {
     let name = profile
         .map(str::trim)
         .filter(|p| !p.is_empty())
-        .map_or_else(|| active_profile_name(ctx_home), str::to_owned);
+        .map_or_else(
+            || hermes_core::home::profile_layout_name(ctx_home).unwrap_or_else(|| "default".into()),
+            str::to_owned,
+        );
     if name.is_empty() {
         format!("@session:{sid}")
     } else {
@@ -378,7 +362,7 @@ fn parse_bound(v: Option<&Value>) -> Result<Option<i64>, String> {
     let err = || {
         format!(
             "invalid time bound: {} (expected ISO date/datetime like 2026-07-01, or a relative duration like 7d, 24h, 2w)",
-            crate::files::v4a::py_repr(&text)
+            hermes_core::pyjson::py_repr_str(&text)
         )
     };
     if let Ok(d) = chrono::DateTime::parse_from_rfc3339(&text) {
@@ -667,11 +651,14 @@ fn derived_snippet(fts: Option<&Value>, anchor: Option<&Rec>) -> String {
     let mut sources = vec![content_text(&redact_value(
         anchor.get("content").unwrap_or(&Value::Null),
     ))];
-    if let Some(tc) = anchor.get("tool_calls").filter(|v| pyjson::truthy(Some(v))) {
+    if let Some(tc) = anchor
+        .get("tool_calls")
+        .filter(|v| hermes_core::config::truthy(v))
+    {
         let r = redact_tool_calls(tc);
         sources.push(
             r.as_str()
-                .map_or_else(|| pyjson::to_string(&r), str::to_owned),
+                .map_or_else(|| pyjson::dumps(&r, pyjson::Style::UNICODE), str::to_owned),
         );
     }
     let probes: Vec<String> = if terms.is_empty() {
@@ -763,7 +750,7 @@ fn hydrate(db: &Db, root: &str, hit: &Rec, detail: &str) -> Option<Rec> {
     let mv = |k: &str| {
         meta.as_ref()
             .and_then(|m| m.get(k))
-            .filter(|v| pyjson::truthy(Some(v)))
+            .filter(|v| hermes_core::config::truthy(v))
             .cloned()
     };
     let title = redact_derived_text(
@@ -790,7 +777,7 @@ fn hydrate(db: &Db, root: &str, hit: &Rec, detail: &str) -> Option<Rec> {
                 mv("model")
                     .or_else(|| {
                         hit.get("model")
-                            .filter(|v| pyjson::truthy(Some(v)))
+                            .filter(|v| hermes_core::config::truthy(v))
                             .cloned()
                     })
                     .unwrap_or_else(|| "unknown".into()),
@@ -1059,7 +1046,7 @@ fn discover(
                         "model",
                         meta.as_ref()
                             .and_then(|m| m.get("model"))
-                            .filter(|v| pyjson::truthy(Some(v)))
+                            .filter(|v| hermes_core::config::truthy(v))
                             .cloned()
                             .unwrap_or_else(|| "unknown".into()),
                     ),
@@ -1385,7 +1372,7 @@ fn open_profile(home: &Path, profile: &str) -> Result<Option<(Store, PathBuf)>, 
     {
         return Err(format!("invalid profile name '{name}'"));
     }
-    let root = profile_root(home);
+    let root = hermes_core::home::profile_layout_root(home);
     let dir = if name == "default" {
         root
     } else {

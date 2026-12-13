@@ -19,10 +19,10 @@ use futures::FutureExt;
 use futures::future::BoxFuture;
 use serde_json::{Map, Value, json};
 
-use crate::pyjson;
 use crate::redact::{Redact, is_secret_file_arg, redact_sensitive_text};
 use crate::registry::{tool_error, tool_error_with, upstream_const, upstream_schema, upstream_str};
 use crate::spec::{ToolCtx, ToolResult};
+use hermes_core::pyjson;
 use ops::Limits;
 
 const DEFAULT_MAX_READ_CHARS: usize = 100_000;
@@ -102,11 +102,8 @@ pub(crate) fn search_files_schema(_: &ToolCtx) -> Value {
 /// `get_subprocess_home` for `~` expansion.
 pub fn subprocess_home(ctx: &ToolCtx) -> PathBuf {
     let mode = crate::terminal::env::tenv(ctx, "TERMINAL_HOME_MODE", "auto");
-    hermes_core::home::get_subprocess_home(&ctx.home, &mode).unwrap_or_else(|| {
-        std::env::var_os("HOME")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("/"))
-    })
+    hermes_core::home::get_subprocess_home(&ctx.home, &mode)
+        .unwrap_or_else(|| std::env::home_dir().unwrap_or_else(|| PathBuf::from("/")))
 }
 
 pub fn expand_tilde(ctx: &ToolCtx, path: &str) -> String {
@@ -215,7 +212,7 @@ fn apply_char_budget(
     rd.insert("next_offset".into(), next.into());
     let mut hint = format!(
         "Output truncated at the {}-char read budget after {kept} line(s) (showing lines {offset}-{} of {}). Use offset={next} to continue.",
-        ops::group(max as u64),
+        hermes_core::group_thousands(max as u64),
         next - 1,
         pyjson::py_str(total_lines)
     );
@@ -291,8 +288,8 @@ fn read_extracted_document(
     let data = match std::fs::metadata(resolved) {
         Ok(m) if m.len() > extract::MAX_DOCUMENT_BYTES => Err(format!(
             "Document too large to convert ({} bytes, limit is {})",
-            ops::group(m.len()),
-            ops::group(extract::MAX_DOCUMENT_BYTES)
+            hermes_core::group_thousands(m.len()),
+            hermes_core::group_thousands(extract::MAX_DOCUMENT_BYTES)
         )),
         Ok(_) => std::fs::read(resolved).map_err(|e| e.to_string()),
         Err(e) => Err(e.to_string()),
@@ -378,7 +375,7 @@ fn read_extracted_document(
             .read_tracker
             .update_read_timestamp(&rs, &ctx.task_id);
     }
-    Some(pyjson::to_string(&Value::Object(rd)))
+    Some(pyjson::dumps(&Value::Object(rd), pyjson::Style::UNICODE))
 }
 
 fn guardrail(msg: &str, mut extra: Map<String, Value>) -> String {
@@ -419,17 +416,17 @@ pub fn read_file_tool(ctx: &ToolCtx, path: &str, offset_arg: &Value, limit_arg: 
     if let Some(kind) = special_file_kind(&resolved) {
         return pyjson::dumps(
             &json!({"success": false, "note": format!("'{path}' is {kind}, not a regular file — reading it would block indefinitely, so no read was attempted. Use terminal utilities if you need to interact with it.")}),
-            true,
+            pyjson::Style::DEFAULT,
         );
     }
     if let Some(e) = safety::get_read_block_error(path, &resolved, &ctx.home) {
         return tool_error(&e);
     }
     if resolved.is_dir() {
-        return pyjson::to_string(&Value::Object(ops::directory_listing(
-            &resolved,
-            get_max_read_chars(ctx),
-        )));
+        return pyjson::dumps(
+            &Value::Object(ops::directory_listing(&resolved, get_max_read_chars(ctx))),
+            pyjson::Style::UNICODE,
+        );
     }
     if let Some(r) = read_extracted_document(ctx, path, &resolved, offset, limit, tail) {
         return r;
@@ -467,9 +464,12 @@ pub fn read_file_tool(ctx: &ToolCtx, path: &str, offset_arg: &Value, limit_arg: 
                 extra,
             );
         }
-        return pyjson::to_string(&json!({
-            "status": "unchanged", "message": READ_DEDUP_STATUS_MESSAGE, "path": path, "dedup": true, "content_returned": false,
-        }));
+        return pyjson::dumps(
+            &json!({
+                "status": "unchanged", "message": READ_DEDUP_STATUS_MESSAGE, "path": path, "dedup": true, "content_returned": false,
+            }),
+            pyjson::Style::UNICODE,
+        );
     }
     let mut result = ops::read_file(&rs, offset, limit, limits);
     if let Some(t) = tail
@@ -489,11 +489,11 @@ pub fn read_file_tool(ctx: &ToolCtx, path: &str, offset_arg: &Value, limit_arg: 
             "read",
             &rs,
             &ctx.task_id,
-            pyjson::to_string(&Value::Object(rd.clone())),
+            pyjson::dumps(&Value::Object(rd.clone()), pyjson::Style::UNICODE),
         );
     }
     if !err.is_empty() || result.is_binary {
-        return pyjson::to_string(&Value::Object(rd));
+        return pyjson::dumps(&Value::Object(rd), pyjson::Style::UNICODE);
     }
     let max = get_max_read_chars(ctx);
     if result.content.chars().count() > max {
@@ -527,7 +527,7 @@ pub fn read_file_tool(ctx: &ToolCtx, path: &str, offset_arg: &Value, limit_arg: 
     {
         rd.insert(
             "_hint".into(),
-            format!("This file is large ({} bytes). Consider reading only the section you need with offset and limit to keep context usage efficient.", ops::group(result.file_size)).into(),
+            format!("This file is large ({} bytes). Consider reading only the section you need with offset and limit to keep context usage efficient.", hermes_core::group_thousands(result.file_size)).into(),
         );
     }
     let total_lines = rd.get("total_lines").and_then(Value::as_u64);
@@ -570,7 +570,7 @@ pub fn read_file_tool(ctx: &ToolCtx, path: &str, offset_arg: &Value, limit_arg: 
     if count >= 3 {
         rd.insert("_warning".into(), format!("You have read this exact file region {count} times consecutively. The content has not changed since your last read. Use the information you already have. If you are stuck in a loop, stop reading and proceed with writing or responding.").into());
     }
-    pyjson::to_string(&Value::Object(rd))
+    pyjson::dumps(&Value::Object(rd), pyjson::Style::UNICODE)
 }
 
 pub(crate) fn handle_read_file(ctx: ToolCtx, args: Value) -> BoxFuture<'static, ToolResult> {
@@ -672,7 +672,7 @@ fn protected_instruction_reason(ctx: &ToolCtx, path: &str, extra: &[String]) -> 
         if ["agents.md", "claude.md", "soul.md", ".cursorrules"].contains(&key.as_str())
             || extra
                 .iter()
-                .any(|p| search::fnmatch(&key, &p.to_lowercase()))
+                .any(|p| hermes_core::fnmatch::fnmatchcase(&key, &p.to_lowercase()))
         {
             return Some(base);
         }
@@ -705,7 +705,7 @@ async fn check_protected_instruction_write(ctx: &ToolCtx, paths: &[String]) -> O
         .and_then(Value::as_array)
         .map(|a| {
             a.iter()
-                .filter(|p| pyjson::truthy(Some(p)))
+                .filter(|p| hermes_core::config::truthy(p))
                 .map(pyjson::py_str)
                 .collect()
         })
@@ -902,11 +902,11 @@ fn whole_file_rewrite_hint(resolved: &str, new_content: &str) -> Option<String> 
     }
     Some(format!(
         "{} of {} lines were already on disk ({}% unchanged); ~{} line(s) actually changed. Re-sending a {}-char file costs output tokens for every unchanged line; for edits like this use patch (old_string/new_string), which sends only the changed region.",
-        ops::group(unchanged as u64),
-        ops::group(new_lines.len() as u64),
+        hermes_core::group_thousands(unchanged as u64),
+        hermes_core::group_thousands(new_lines.len() as u64),
         (ratio * 100.0).round() as i64,
-        ops::group((denom - unchanged) as u64),
-        ops::group(n as u64)
+        hermes_core::group_thousands((denom - unchanged) as u64),
+        hermes_core::group_thousands(n as u64)
     ))
 }
 
@@ -936,10 +936,13 @@ pub async fn write_file_tool(ctx: &ToolCtx, path: &str, content: &str) -> String
     let lock = ctx.state.path_locks.lock(&resolved);
     let _g = lock.lock().await;
     if let Some(b) = stale_overwrite_blocker(ctx, path, &resolved) {
-        return pyjson::to_string(&json!({
-            "error": format!("Refusing to overwrite {path}: {b} The file was NOT modified. Reload the current contents with read_file (every page, for a file that needs offset/limit), merge the requested change, then call write_file again. For small edits, prefer patch so existing unrelated changes are preserved."),
-            "stale_write_blocked": true, "path": path, "resolved_path": resolved,
-        }));
+        return pyjson::dumps(
+            &json!({
+                "error": format!("Refusing to overwrite {path}: {b} The file was NOT modified. Reload the current contents with read_file (every page, for a file that needs offset/limit), merge the requested change, then call write_file again. For small edits, prefer patch so existing unrelated changes are preserved."),
+                "stale_write_blocked": true, "path": path, "resolved_path": resolved,
+            }),
+            pyjson::Style::UNICODE,
+        );
     }
     let warning = staleness_warning(ctx, path, &resolved);
     let hint = whole_file_rewrite_hint(&resolved, content);
@@ -966,7 +969,7 @@ pub async fn write_file_tool(ctx: &ToolCtx, path: &str, content: &str) -> String
         tracker.mark_full_write_baseline(&resolved, &ctx.task_id, w.content_sha256.as_deref());
         tracker.update_read_timestamp(&resolved, &ctx.task_id);
     }
-    pyjson::to_string(&Value::Object(rd))
+    pyjson::dumps(&Value::Object(rd), pyjson::Style::UNICODE)
 }
 
 pub(crate) fn handle_write_file(ctx: ToolCtx, args: Value) -> BoxFuture<'static, ToolResult> {
@@ -1005,7 +1008,7 @@ fn collect_v4a_header_paths(
         if p.split(['/', '\\']).any(|c| c == "..") {
             return Err(tool_error(&format!(
                 "V4A patch header contains '..' traversal: {}. Use the agent's cwd-relative path (no '..') or an absolute path in '*** Update File:' / '*** Add File:' / '*** Delete File:' / '*** Move File:' headers.",
-                v4a::py_repr(&p)
+                hermes_core::pyjson::py_repr_str(&p)
             )));
         }
         all.push(p.clone());
@@ -1102,7 +1105,9 @@ pub async fn patch_tool(ctx: &ToolCtx, args: &Map<String, Value>) -> String {
                 .iter()
                 .find(|(raw, _)| raw == p)
                 .map_or(p.clone(), |(_, r)| r.clone());
-            let replace_all = pyjson::truthy(args.get("replace_all"));
+            let replace_all = args
+                .get("replace_all")
+                .is_some_and(hermes_core::config::truthy);
             tokio::task::spawn_blocking(move || {
                 ops::patch_replace(&target, &old, &new, replace_all, &home)
             })
@@ -1201,12 +1206,12 @@ pub async fn patch_tool(ctx: &ToolCtx, args: &Map<String, Value>) -> String {
             failures = tracker.record_patch_failure(&ctx.task_id, &r);
         }
         if failures >= 3 {
-            rd.insert("_hint".into(), format!("This is failure #{failures} patching {}. Stop retrying with variations of the same old_string. Either: (1) re-read the file fresh to verify current content, (2) use a longer / more unique old_string with surrounding context lines, or (3) re-read the file in full, then use write_file to replace it if the targeted region is hard to anchor.", v4a::py_repr(path.as_deref().unwrap_or(""))).into());
+            rd.insert("_hint".into(), format!("This is failure #{failures} patching {}. Stop retrying with variations of the same old_string. Either: (1) re-read the file fresh to verify current content, (2) use a longer / more unique old_string with surrounding context lines, or (3) re-read the file in full, then use write_file to replace it if the targeted region is hard to anchor.", hermes_core::pyjson::py_repr_str(path.as_deref().unwrap_or(""))).into());
         } else if !e.contains("Did you mean one of these sections?") {
             rd.insert("_hint".into(), "old_string not found. Use read_file to verify the current content, or search_files to locate the text.".into());
         }
     }
-    pyjson::to_string(&Value::Object(rd))
+    pyjson::dumps(&Value::Object(rd), pyjson::Style::UNICODE)
 }
 
 pub(crate) fn handle_patch(ctx: ToolCtx, args: Value) -> BoxFuture<'static, ToolResult> {
@@ -1309,7 +1314,7 @@ pub fn search_tool(
             "search",
             &rs,
             &ctx.task_id,
-            pyjson::to_string(&Value::Object(rd.clone())),
+            pyjson::dumps(&Value::Object(rd.clone()), pyjson::Style::UNICODE),
         );
     }
     if count >= 3 {
@@ -1371,7 +1376,7 @@ pub fn search_tool(
                     )
                     .is_some()
                 }) {
-                    return pyjson::to_string(&Value::Object(rd));
+                    return pyjson::dumps(&Value::Object(rd), pyjson::Style::UNICODE);
                 }
                 let mut skipped: Vec<String> = all
                     .into_iter()
@@ -1399,7 +1404,7 @@ pub fn search_tool(
         }
         rd.insert("complete".into(), note.into());
     }
-    pyjson::to_string(&Value::Object(rd))
+    pyjson::dumps(&Value::Object(rd), pyjson::Style::UNICODE)
 }
 
 pub(crate) fn handle_search_files(ctx: ToolCtx, args: Value) -> BoxFuture<'static, ToolResult> {
@@ -1416,7 +1421,7 @@ pub(crate) fn handle_search_files(ctx: ToolCtx, args: Value) -> BoxFuture<'stati
             Some(Value::String(p)) if p.trim().is_empty() => ".".to_owned(),
             Some(v) => pyjson::py_str(v),
         };
-        let pattern = args.get("pattern").filter(|p| pyjson::truthy(Some(p))).map(pyjson::py_str).unwrap_or_default();
+        let pattern = args.get("pattern").filter(|p| hermes_core::config::truthy(p)).map(pyjson::py_str).unwrap_or_default();
         if target != "files" && pattern.is_empty() {
             return Ok(tool_error("search_files is missing required argument(s): pattern. The tool was NOT invoked. A content search needs text or a regex to look for; to list files use target='files'."));
         }

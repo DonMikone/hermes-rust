@@ -23,7 +23,7 @@ fn api_service(home: &Path, config: &hermes_core::Config) -> OwnerService {
 }
 
 /// `gateway run`.
-pub fn run_foreground(
+pub(crate) fn run_foreground(
     home: &Path,
     verbose: u8,
     quiet: bool,
@@ -105,7 +105,7 @@ pub fn run_foreground(
 }
 
 /// `/platforms` and `status`: connected platforms from `gateway_state.json`.
-pub fn platforms_text(home: &Path) -> String {
+pub(crate) fn platforms_text(home: &Path) -> String {
     let Some(st) = hermes_gateway::status::read_runtime_status(home) else {
         return "Gateway is not running.".into();
     };
@@ -136,7 +136,7 @@ fn print_json(v: &Value) {
 }
 
 /// Entry.
-pub fn run(home: &Path, a: GatewayArgs) -> i32 {
+pub(crate) fn run(home: &Path, a: GatewayArgs) -> i32 {
     if a.accept_hooks {
         // SAFETY: single-threaded before the runtime starts.
         unsafe { std::env::set_var("HERMES_ACCEPT_HOOKS", "1") };

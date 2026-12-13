@@ -11,13 +11,13 @@ use serde_json::{Map, Value, json};
 use crate::builtin::{self, ENTRY_DELIMITER, PATCH_DROP_HINT, chars, obj, render_block, usage_pct};
 use crate::fsutil::FileLock;
 use crate::okf::Okf;
-use crate::pyjson::{dumps, py_str, truthy};
 use crate::sqlite::Db;
 use crate::threat::{self, Scope};
 use crate::tool::bound_error_text;
-use crate::{
-    Backend, GateDecision, MemoryConfig, MemoryError, Target, WriteGate, group_thousands, mirror,
-};
+use crate::{Backend, GateDecision, MemoryConfig, MemoryError, Target, WriteGate, mirror};
+use hermes_core::config::truthy;
+use hermes_core::group_thousands;
+use hermes_core::pyjson::{Style, dumps, py_str};
 
 /// Max chars of an article description (one line).
 pub const DESCRIPTION_MAX: usize = 160;
@@ -416,7 +416,10 @@ impl ArticleMemory {
 
     /// Run one `memory` tool call; returns the JSON result string.
     pub fn handle(&mut self, args: &Value, gate: &mut dyn WriteGate) -> String {
-        dumps(&Value::Object(self.dispatch(args, Some(gate))), false)
+        dumps(
+            &Value::Object(self.dispatch(args, Some(gate))),
+            Style::UNICODE,
+        )
     }
 
     /// Replay a staged write, bypassing the gate.
@@ -427,7 +430,7 @@ impl ArticleMemory {
     fn dispatch(&mut self, args: &Value, gate: Option<&mut dyn WriteGate>) -> Map<String, Value> {
         let action = args
             .get("action")
-            .filter(|v| truthy(Some(v)))
+            .filter(|v| truthy(v))
             .map(py_str)
             .unwrap_or_default();
         let result = match action.as_str() {

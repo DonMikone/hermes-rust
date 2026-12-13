@@ -136,7 +136,7 @@ pub async fn health_detailed(State(st): State<ApiState>, headers: HeaderMap) -> 
         .and_then(Value::as_object)
         .cloned()
         .unwrap_or_default();
-    let now = util::now();
+    let now = hermes_core::now();
     let api_status = json!({"active_runs": st.inflight(), "metrics_today": {}, "last_heartbeat": now,
         "started_at": st.started_at});
     let mut api_platform = platforms

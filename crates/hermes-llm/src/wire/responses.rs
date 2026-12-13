@@ -4,10 +4,11 @@
 //! ponytail: no native server-side compaction (`context_management`) and no web-search backend
 //! swap; ChatGPT-Codex OAuth backend specifics are out of scope.
 
-use super::{bound_cache_key_field, cache_scope, content_cache_key, sha256_hex};
+use super::{bound_cache_key_field, cache_scope, content_cache_key};
 use crate::effort::{self as e, py_str};
 use crate::transport::ChatRequest;
 use crate::url;
+use hermes_core::sha256_hex;
 use serde_json::{Map, Value, json};
 
 /// `DEFAULT_AGENT_IDENTITY`: instructions when the history carries no system prompt.
@@ -57,7 +58,7 @@ fn canonical_from_fc(item: Option<&str>) -> Option<String> {
 pub fn deterministic_call_id(name: &str, args: &str, index: usize) -> String {
     format!(
         "call_{}",
-        &sha256_hex(&format!("{name}:{args}:{index}"))[..12]
+        &sha256_hex(format!("{name}:{args}:{index}"))[..12]
     )
 }
 

@@ -185,10 +185,7 @@ pub fn spawn_unmanaged_gateway(
         .append(true)
         .open(logs.join("gateway-stdio.log"))?;
     let mut cmd = std::process::Command::new(exe);
-    let is_named = home
-        .parent()
-        .is_some_and(|p| p.file_name().is_some_and(|n| n == "profiles"));
-    if !is_named {
+    if hermes_core::home::profile_layout_name(home).is_none() {
         cmd.args(["--profile", "default"]);
     }
     cmd.args(["gateway", "run", "--quiet"]);

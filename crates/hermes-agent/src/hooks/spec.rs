@@ -1,6 +1,6 @@
 //! `hooks:` config parsing (`agent/shell_hooks.py::_parse_hooks` / `_parse_single_entry`).
 
-use hermes_tools::pyjson::py_type_name;
+use hermes_core::pyjson::py_type_name;
 use serde_json::Value;
 use tracing::warn;
 
@@ -195,7 +195,7 @@ pub fn parse_single_entry(event: &str, index: usize, raw: &Value) -> Option<Shel
         Some(v) => py_int(v).unwrap_or_else(|| {
             warn!(
                 "{p}.timeout must be an int (got {}); using default {DEFAULT_TIMEOUT_SECONDS}s",
-                hermes_core::yaml11::py_repr(v)
+                hermes_core::pyjson::py_repr(v)
             );
             DEFAULT_TIMEOUT_SECONDS as i64
         }),
@@ -215,7 +215,7 @@ pub fn parse_single_entry(event: &str, index: usize, raw: &Value) -> Option<Shel
         Some(v) => {
             warn!(
                 "{p}.fail_closed must be a boolean (got {}); using default false (fail open)",
-                hermes_core::yaml11::py_repr(v)
+                hermes_core::pyjson::py_repr(v)
             );
             false
         }

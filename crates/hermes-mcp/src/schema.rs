@@ -9,8 +9,7 @@ use serde_json::{Map, Value, json};
 use tracing::warn;
 
 use crate::util::{
-    html_escape_noquote, read_json_lenient, sha256_hex, strip_tool_metadata_text, truthy,
-    write_json_atomic,
+    html_escape_noquote, read_json_lenient, strip_tool_metadata_text, write_json_atomic,
 };
 
 pub const MCP_TOOL_NAME_PREFIX: &str = "mcp__";
@@ -50,7 +49,10 @@ pub fn prefixed_tool_name(server: &str, tool: &str) -> String {
             full.len()
         );
     }
-    let suffix = format!("_{}", &sha256_hex(full.as_bytes())[..TOOL_NAME_HASH]);
+    let suffix = format!(
+        "_{}",
+        &hermes_core::sha256_hex(full.as_bytes())[..TOOL_NAME_HASH]
+    );
     format!("{}{suffix}", &full[..TOOL_NAME_MAX - suffix.len()])
 }
 
@@ -250,7 +252,9 @@ fn repair_object_shape(node: &Value, object_root: bool) -> Value {
                 }
             }
             if object_root || repaired.contains_key("properties") || map.contains_key("type") {
-                if !truthy(repaired.get("type"))
+                if !repaired
+                    .get("type")
+                    .is_some_and(hermes_core::config::truthy)
                     && (repaired.contains_key("properties") || repaired.contains_key("required"))
                 {
                     repaired.insert("type".into(), Value::String("object".into()));
@@ -283,7 +287,7 @@ fn repair_object_shape(node: &Value, object_root: bool) -> Value {
 /// One input-schema form valid on OpenAI, Anthropic, Gemini and Moonshot (`_normalize_mcp_input_schema`).
 pub fn normalize_input_schema(schema: Option<&Value>) -> Value {
     let empty = || json!({"type": "object", "properties": {}});
-    let Some(schema) = schema.filter(|s| truthy(Some(s))) else {
+    let Some(schema) = schema.filter(|s| hermes_core::config::truthy(s)) else {
         return empty();
     };
     let normalized = rewrite_local_refs(schema);
@@ -695,7 +699,7 @@ pub fn get_cached_entry(
         entry.get("ttl_ms").and_then(Value::as_f64),
         entry.get("written_at").and_then(Value::as_f64),
     ) {
-        let now = chrono::Utc::now().timestamp_micros() as f64 / 1e6;
+        let now = hermes_core::now();
         if (now - written) * 1000.0 >= ttl {
             return None;
         }
@@ -719,10 +723,7 @@ pub fn write_cache_entry(
     entry.insert("utility_tools".into(), Value::Array(utility_tools));
     if let Some(ttl) = ttl_ms {
         entry.insert("ttl_ms".into(), json!(ttl));
-        entry.insert(
-            "written_at".into(),
-            json!(chrono::Utc::now().timestamp_micros() as f64 / 1e6),
-        );
+        entry.insert("written_at".into(), json!(hermes_core::now()));
     }
     if let Some(scope) = cache_scope.filter(|s| !s.is_empty()) {
         entry.insert("cache_scope".into(), Value::String(scope.into()));
@@ -734,7 +735,11 @@ pub fn write_cache_entry(
         return Ok(());
     }
     data.insert(server.into(), Value::Object(entry));
-    write_json_atomic(&cache_path(home), &Value::Object(data), Some(0o600))
+    write_json_atomic(
+        &cache_path(home),
+        &Value::Object(data),
+        hermes_core::fsutil::Mode::Force(0o600),
+    )
 }
 
 /// `tools` / `utility_tools` lists of a cache entry (`tools_from_cache_entry`).

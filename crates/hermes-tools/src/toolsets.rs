@@ -57,9 +57,6 @@ pub const HERMES_CORE_TOOLS: &[&str] = &[
 
 const WEBHOOK_SAFE_TOOLS: &[&str] = &["web_search", "web_extract", "vision_analyze", "clarify"];
 
-/// Toolsets a client adds to its own sessions, never config.
-pub const CLIENT_SURFACE_TOOLSETS: [&str; 3] = ["project", "desktop_ui", "catalog"];
-
 /// One toolset definition.
 #[derive(Debug, Clone)]
 pub struct Toolset {
@@ -1022,7 +1019,7 @@ pub fn parse_config_string_list(v: &Value) -> Vec<String> {
             }
             vec![s.clone()]
         }
-        Value::Array(a) => a.iter().map(crate::pyjson::py_str).collect(),
+        Value::Array(a) => a.iter().map(hermes_core::pyjson::py_str).collect(),
         _ => vec![],
     }
 }
@@ -1030,7 +1027,7 @@ pub fn parse_config_string_list(v: &Value) -> Vec<String> {
 /// `parse_platform_toolsets_value`.
 fn parse_platform_toolsets_value(v: &Value) -> Option<Vec<String>> {
     match v {
-        Value::Array(a) => Some(a.iter().map(crate::pyjson::py_str).collect()),
+        Value::Array(a) => Some(a.iter().map(hermes_core::pyjson::py_str).collect()),
         Value::String(s) if s.trim().starts_with('[') => parse_list_literal(s),
         _ => None,
     }
@@ -1145,7 +1142,7 @@ fn mcp_server_enabled(cfg: &Value) -> bool {
             s.trim().to_lowercase().as_str(),
             "false" | "0" | "no" | "off" | ""
         ),
-        v => crate::pyjson::truthy(v),
+        v => v.is_some_and(hermes_core::config::truthy),
     }
 }
 
@@ -1185,10 +1182,10 @@ fn context_engine_active(config: &Value) -> bool {
         Some(Value::Object(c)) => {
             let name = c
                 .get("engine")
-                .filter(|v| crate::pyjson::truthy(Some(v)))
+                .filter(|v| hermes_core::config::truthy(v))
                 .map_or_else(
                     || "compressor".to_owned(),
-                    |v| crate::pyjson::py_str(v).trim().to_lowercase(),
+                    |v| hermes_core::pyjson::py_str(v).trim().to_lowercase(),
                 );
             !name.is_empty() && name != "compressor"
         }
@@ -1251,7 +1248,7 @@ pub fn get_platform_tools(
     {
         tracing::warn!(
             "platform_toolsets.{platform} is {}, expected a YAML list of toolset names (e.g. [terminal, file, web]) - falling back to the platform default. Run `hermes tools` to reconfigure.",
-            crate::pyjson::py_str(v)
+            hermes_core::pyjson::py_str(v)
         );
     }
     let explicitly_configured = parsed.is_some();
@@ -1339,7 +1336,7 @@ pub fn get_platform_tools(
     if let Some(d) = config
         .get("agent")
         .and_then(|a| a.get("disabled_toolsets"))
-        .filter(|d| crate::pyjson::truthy(Some(d)))
+        .filter(|d| hermes_core::config::truthy(d))
     {
         let names: Vec<String> = parse_config_string_list(d)
             .into_iter()

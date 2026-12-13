@@ -2,9 +2,8 @@
 //! byte formatting. Serialized straight from the borrowed kwargs: the conversation history in a
 //! `pre_llm_call` payload is never copied.
 
-use std::io;
-
 use hermes_core::config::truthy;
+use hermes_core::pyjson::{Style, to_string};
 use serde::Serialize;
 use serde::ser::{SerializeMap, Serializer};
 use serde_json::{Map, Value};
@@ -100,42 +99,14 @@ pub fn serialize_payload(
     profile: &str,
     cwd: &str,
 ) -> String {
-    py_dumps(&Payload {
-        event,
-        kwargs,
-        profile,
-        cwd,
-        delivery: None,
-    })
-}
-
-/// `json.dumps(v, ensure_ascii=False)`: `", "` and `": "` separators.
-pub fn py_dumps<T: Serialize + ?Sized>(v: &T) -> String {
-    let mut buf = Vec::with_capacity(256);
-    let mut ser = serde_json::Serializer::with_formatter(&mut buf, PyFormatter);
-    v.serialize(&mut ser)
-        .expect("JSON values serialize infallibly");
-    String::from_utf8(buf).expect("serde_json writes UTF-8")
-}
-
-struct PyFormatter;
-
-impl serde_json::ser::Formatter for PyFormatter {
-    fn begin_array_value<W: ?Sized + io::Write>(
-        &mut self,
-        w: &mut W,
-        first: bool,
-    ) -> io::Result<()> {
-        if first { Ok(()) } else { w.write_all(b", ") }
-    }
-    fn begin_object_key<W: ?Sized + io::Write>(
-        &mut self,
-        w: &mut W,
-        first: bool,
-    ) -> io::Result<()> {
-        if first { Ok(()) } else { w.write_all(b", ") }
-    }
-    fn begin_object_value<W: ?Sized + io::Write>(&mut self, w: &mut W) -> io::Result<()> {
-        w.write_all(b": ")
-    }
+    to_string(
+        &Payload {
+            event,
+            kwargs,
+            profile,
+            cwd,
+            delivery: None,
+        },
+        Style::UNICODE,
+    )
 }

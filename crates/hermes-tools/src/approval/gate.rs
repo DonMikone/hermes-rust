@@ -22,7 +22,7 @@ use std::sync::{LazyLock, Mutex, MutexGuard};
 
 /// `HERMES_YOLO_MODE`, frozen at first use (a skill must not flip it mid-process).
 static YOLO_FROZEN: LazyLock<bool> =
-    LazyLock::new(|| std::env::var("HERMES_YOLO_MODE").is_ok_and(|v| cx::is_truthy(&v)));
+    LazyLock::new(|| std::env::var("HERMES_YOLO_MODE").is_ok_and(|v| hermes_core::truthy_str(&v)));
 
 const DENIAL_TALLY_MAX_SESSIONS: usize = 256;
 
@@ -169,11 +169,6 @@ pub fn clear_session(session_key: &str) {
 
 fn yolo_active(ctx: &ToolCtx) -> bool {
     yolo_frozen() || is_session_yolo_enabled(&session_key(ctx))
-}
-
-/// Process `--yolo`, session `/yolo` or `approvals.mode: off`.
-pub fn is_approval_bypass_active(ctx: &ToolCtx) -> bool {
-    yolo_active(ctx) || cx::approval_mode(ctx) == "off"
 }
 
 // --- permanent allowlist ---------------------------------------------------------------------
@@ -1279,14 +1274,13 @@ pub async fn request_tool_approval(
     reason: &str,
     rule_key: &str,
 ) -> Map<String, Value> {
-    use sha2::{Digest, Sha256};
     let description = if reason.is_empty() {
         format!("Plugin requires approval for {tool_name}")
     } else {
         reason.to_string()
     };
     let rule_key = if rule_key.is_empty() {
-        let h = crate::files::tracking::hex(&Sha256::digest(description.as_bytes()));
+        let h = hermes_core::sha256_hex(description.as_bytes());
         format!("{tool_name}:{}", &h[..12])
     } else {
         rule_key.to_string()
@@ -1317,9 +1311,4 @@ pub async fn request_tool_approval(
         pattern_keys: Vec::new(),
     };
     run_approval_gate(ctx, args).await
-}
-
-#[doc(hidden)]
-pub fn reset_state_for_tests() {
-    *state() = State::default();
 }

@@ -65,7 +65,7 @@ pub mod extra_fire {
     pub fn is_extra(job: &Job) -> bool {
         job.get("fire_claim")
             .and_then(Value::as_object)
-            .is_some_and(|c| crate::jobs::truthy(c.get(CLAIM_KEY)))
+            .is_some_and(|c| c.get(CLAIM_KEY).is_some_and(hermes_core::config::truthy))
     }
 
     /// Run-now markers of a trigger that landed while this extra fire was in flight.
@@ -112,7 +112,6 @@ pub mod extra_fire {
 /// Hold fires while a provider's usage window is known to be closed (#89376).
 pub mod quota_hold {
     use serde_json::Value;
-    use std::sync::LazyLock;
 
     use crate::clock::{Dt, Zone, isoformat, parse_aware, seconds_after};
     use crate::schedule::{compute_next_run, schedule_cadence_seconds, zone_for_job};
@@ -121,14 +120,6 @@ pub mod quota_hold {
     pub const STATE_KEY: &str = "quota_hold_until";
     pub const SCHEDULE_EXPR_KEY: &str = "quota_hold_cron_expr";
     pub const HOLD_SLACK_SECONDS: f64 = 60.0;
-
-    /// The wait hint of a rate-limited provider error text (`retry after <N>s`).
-    pub fn retry_after_seconds(text: &str) -> Option<f64> {
-        static RE: LazyLock<regex::Regex> =
-            LazyLock::new(|| regex::Regex::new(r"(?i)retry after (\d+)s").unwrap());
-        let n: f64 = RE.captures(text)?[1].parse().ok()?;
-        (n > 0.0).then_some(n)
-    }
 
     /// True while the job is parked inside a provider window.
     pub fn hold_active(job: &Job, now: &Dt, store: &CronStore) -> bool {
@@ -184,7 +175,7 @@ pub mod quota_hold {
         let recover = kind == Some("cron")
             && !blocked
             && recover_consumed_fire
-            && !crate::jobs::truthy(job.get(STATE_KEY))
+            && !job.get(STATE_KEY).is_some_and(hermes_core::config::truthy)
             && schedule_cadence_seconds(&schedule, store.clock()).is_some_and(|c| {
                 c != 0.0
                     && crate::clock::elapsed_seconds(&natural.expect("not blocked"), &end)
@@ -295,9 +286,15 @@ pub mod retry {
     }
 
     fn retry_cause(job: &Job) -> &'static str {
-        if crate::jobs::truthy(job.get("_session_storage_busy")) {
+        if job
+            .get("_session_storage_busy")
+            .is_some_and(hermes_core::config::truthy)
+        {
             STORAGE_BUSY_CAUSE
-        } else if crate::jobs::truthy(job.get("_model_unreachable")) {
+        } else if job
+            .get("_model_unreachable")
+            .is_some_and(hermes_core::config::truthy)
+        {
             MODEL_UNREACHABLE_CAUSE
         } else {
             normalize_cause(state(job, "cause").and_then(Value::as_str))
@@ -306,10 +303,16 @@ pub mod retry {
 
     /// `flag_transient_retry_failure`'s gate: a run the re-run cannot repeat is never flagged.
     pub fn may_flag(job: &Job) -> bool {
-        !(crate::jobs::truthy(job.get("script"))
-            || crate::jobs::truthy(job.get("monitor_script"))
-            || crate::jobs::truthy(job.get("monitor_url"))
-            || crate::jobs::truthy(job.get("manual_run_prompt"))
+        !(job.get("script").is_some_and(hermes_core::config::truthy)
+            || job
+                .get("monitor_script")
+                .is_some_and(hermes_core::config::truthy)
+            || job
+                .get("monitor_url")
+                .is_some_and(hermes_core::config::truthy)
+            || job
+                .get("manual_run_prompt")
+                .is_some_and(hermes_core::config::truthy)
             || super::extra_fire::is_extra(job))
     }
 

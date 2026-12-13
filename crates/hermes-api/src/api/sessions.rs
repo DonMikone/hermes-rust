@@ -79,7 +79,7 @@ pub fn session_response(row: &Map<String, Value>) -> Value {
             out.insert(k.to_string(), v);
         }
     }
-    let present = |k: &str| util::truthy(row.get(k));
+    let present = |k: &str| row.get(k).is_some_and(hermes_core::config::truthy);
     out.insert(
         "has_system_prompt".into(),
         json!(present("system_prompt") || present("system_prompt_hash")),
@@ -211,7 +211,7 @@ pub async fn list(
 /// `_normalize_session_source`.
 pub fn normalize_source(v: Option<&Value>) -> String {
     let t = v
-        .map(util::py_str)
+        .map(hermes_core::pyjson::py_str)
         .unwrap_or_default()
         .trim()
         .to_lowercase();
@@ -242,7 +242,7 @@ impl RuntimeRequest {
     fn from_body(cfg: &super::ApiServerConfig, body: &Map<String, Value>) -> Self {
         let pick = |a: &str, b: &str| {
             body.get(a)
-                .filter(|v| util::truthy(Some(v)))
+                .filter(|v| hermes_core::config::truthy(v))
                 .or_else(|| body.get(b))
         };
         let raw_model = routing::clean_runtime_id(pick("model", "model_id"), 200);
@@ -387,7 +387,7 @@ impl RuntimeRequest {
     fn lock_record(&self) -> Value {
         json!({"provider": self.provider.clone().unwrap_or_default(), "model": self.model.clone().unwrap_or_default(),
             "model_options": self.model_options, "route_source": self.route_source,
-            "confirmed": self.require_lock, "updated_at": util::now()})
+            "confirmed": self.require_lock, "updated_at": hermes_core::now()})
     }
 
     /// `requested` block (always present: upstream passes a non-empty dict).
@@ -419,10 +419,13 @@ pub async fn create(State(st): State<ApiState>, headers: HeaderMap, body: Bytes)
     let s = ok_or_return!(store(&st));
     let raw_id = body
         .get("id")
-        .filter(|v| util::truthy(Some(v)))
-        .or_else(|| body.get("session_id").filter(|v| util::truthy(Some(v))));
+        .filter(|v| hermes_core::config::truthy(v))
+        .or_else(|| {
+            body.get("session_id")
+                .filter(|v| hermes_core::config::truthy(v))
+        });
     let session_id = match raw_id {
-        Some(v) => util::py_str(v).trim().to_string(),
+        Some(v) => hermes_core::pyjson::py_str(v).trim().to_string(),
         None => format!("api_{}_{}", util::now_secs(), &util::hex_uuid()[..8]),
     };
     if session_id.is_empty() || util::has_control(&session_id) || util::is_path_unsafe(&session_id)
@@ -469,7 +472,10 @@ pub async fn create(State(st): State<ApiState>, headers: HeaderMap, body: Bytes)
         Err(_) => return db_unavailable(),
         Ok(None) => {}
     }
-    let title = body.get("title").filter(|v| !v.is_null()).map(util::py_str);
+    let title = body
+        .get("title")
+        .filter(|v| !v.is_null())
+        .map(hermes_core::pyjson::py_str);
     let ns = hermes_state::NewSession {
         id: session_id.clone(),
         source,
@@ -562,7 +568,7 @@ pub async fn patch(
         let t = if t.is_null() {
             String::new()
         } else {
-            util::py_str(t)
+            hermes_core::pyjson::py_str(t)
         };
         if let Err(e) = s.set_session_title(&id, Some(&t)) {
             return err_code(&e.to_string(), 400, "invalid_title");
@@ -581,8 +587,11 @@ pub async fn patch(
     if let Some(v) = b("unread") {
         let _ = s.set_session_read(&id, !v);
     }
-    if let Some(r) = body.get("end_reason").filter(|v| util::truthy(Some(v))) {
-        let _ = s.end_session(&id, &util::py_str(r));
+    if let Some(r) = body
+        .get("end_reason")
+        .filter(|v| hermes_core::config::truthy(v))
+    {
+        let _ = s.end_session(&id, &hermes_core::pyjson::py_str(r));
     }
     let row = s.get_session(&id).ok().flatten().unwrap_or(row);
     json_response(
@@ -764,8 +773,8 @@ pub async fn fork(
     let fork_id = body
         .get("id")
         .or_else(|| body.get("session_id"))
-        .filter(|v| util::truthy(Some(v)))
-        .map(util::py_str)
+        .filter(|v| hermes_core::config::truthy(v))
+        .map(hermes_core::pyjson::py_str)
         .unwrap_or_else(|| format!("api_{}_{}", util::now_secs(), &util::hex_uuid()[..8]))
         .trim()
         .to_string();
@@ -784,7 +793,7 @@ pub async fn fork(
         Err(_) => return db_unavailable(),
     }
     let title = match body.get("title").filter(|v| !v.is_null()) {
-        Some(t) => util::py_str(t),
+        Some(t) => hermes_core::pyjson::py_str(t),
         None => {
             let base = src
                 .get("title")
@@ -850,7 +859,7 @@ fn prepare(
     // `body.get("system_message") or body.get("instructions")`.
     let system_prompt = match body
         .get("system_message")
-        .filter(|v| util::truthy(Some(v)))
+        .filter(|v| hermes_core::config::truthy(v))
         .or_else(|| body.get("instructions"))
     {
         None | Some(Value::Null) => None,
@@ -1063,7 +1072,7 @@ async fn run_stream(
         m.entry("session_id").or_insert_with(|| json!(p.session_id));
         m.entry("run_id").or_insert_with(|| json!(run_id));
         m.entry("seq").or_insert_with(|| json!(seq));
-        m.entry("ts").or_insert_with(|| json!(util::now()));
+        m.entry("ts").or_insert_with(|| json!(hermes_core::now()));
         if *alive
             && tx
                 .send(util::sse_frame(&Value::Object(m), Some(name), None, false))

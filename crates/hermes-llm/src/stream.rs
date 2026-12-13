@@ -6,8 +6,8 @@
 //! reported as `length`, like upstream's unrepairable case).
 
 use crate::transport::{LlmError, StreamEvent, Transport};
-use crate::wire::py_json;
 use crate::{Message, wire};
+use hermes_core::pyjson::{Style, dumps};
 use serde_json::{Map, Value, json};
 
 /// One SSE event (`event:` name and joined `data:` lines).
@@ -678,7 +678,7 @@ impl AnthropicAcc {
                     details.push(clean.clone().unwrap_or_else(|| b.clone()));
                 }
                 "tool_use" => calls.push(json!({"id": b.get("id"), "type": "function", "function": {
-                    "name": b.get("name"), "arguments": py_json(b.get("input").unwrap_or(&json!({})))}})),
+                    "name": b.get("name"), "arguments": dumps(b.get("input").unwrap_or(&json!({})), Style::DEFAULT)}})),
                 _ => {}
             }
             if let Some(c) = clean {
@@ -935,7 +935,6 @@ fn derive_fc_id(call_id: &str, item_id: Option<&str>) -> String {
     if !sanitized.is_empty() {
         return format!("fc_{}", sanitized.chars().take(48).collect::<String>());
     }
-    use sha2::Digest;
     let seed = if source.is_empty() {
         item_id.unwrap_or("").to_string()
     } else {
@@ -947,11 +946,7 @@ fn derive_fc_id(call_id: &str, item_id: Option<&str>) -> String {
         seed
     };
     // upstream uses sha1; any stable 24-hex digest satisfies the API's `fc_` id contract.
-    let h: String = sha2::Sha256::digest(seed.as_bytes())
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
-    format!("fc_{}", &h[..24])
+    format!("fc_{}", &hermes_core::sha256_hex(seed)[..24])
 }
 
 /// `_normalize_codex_response` → `(assistant message, finish_reason)`.

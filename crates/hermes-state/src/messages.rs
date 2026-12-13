@@ -4,10 +4,13 @@
 
 use crate::lineage::{resume_lineage_ids_on, turn_lease_key};
 use crate::pyfmt::{self, PyVal};
-use crate::sessions::{json_param, truthy};
+use crate::sessions::json_param;
 use crate::store::Patience;
 use crate::upstream_sql as sql;
-use crate::{Error, Record, Result, Store, now, placeholders, query_records, rec_str};
+use crate::{Error, Record, Result, Store, placeholders, query_records, rec_str};
+use hermes_core::config::truthy;
+use hermes_core::now;
+use hermes_core::pyjson::{Style, dumps};
 use regex::Regex;
 use rusqlite::types::Value as Sql;
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
@@ -98,10 +101,7 @@ pub fn encode_content(content: Option<&Value>) -> Sql {
         Some(Value::Number(n)) => n
             .as_i64()
             .map_or_else(|| Sql::Real(n.as_f64().unwrap_or(0.0)), Sql::Integer),
-        Some(v) => Sql::Text(format!(
-            "{CONTENT_JSON_PREFIX}{}",
-            pyfmt::json_dumps(v, false)
-        )),
+        Some(v) => Sql::Text(format!("{CONTENT_JSON_PREFIX}{}", dumps(v, Style::DEFAULT))),
     }
 }
 
@@ -390,7 +390,7 @@ fn encode_display_metadata(v: Option<&Value>) -> Option<String> {
         Value::Object(o) => o.clone(),
         _ => return None,
     };
-    Some(pyfmt::json_dumps(&Value::Object(obj), false))
+    Some(dumps(&Value::Object(obj), Style::DEFAULT))
 }
 
 /// `_decode_display_metadata`: one or two string layers to an object; anything else is None.
@@ -411,7 +411,7 @@ fn reasoning_json_text(v: Option<&Value>) -> Sql {
     match v.filter(|v| truthy(v)) {
         None => Sql::Null,
         Some(Value::String(s)) => Sql::Text(s.clone()),
-        Some(v) => Sql::Text(pyfmt::json_dumps(v, false)),
+        Some(v) => Sql::Text(dumps(v, Style::DEFAULT)),
     }
 }
 
@@ -503,7 +503,7 @@ fn message_row_params(
     let tool_calls_sql = tool_calls
         .as_ref()
         .filter(|t| truthy(t))
-        .map_or(Sql::Null, |t| Sql::Text(pyfmt::json_dumps(t, false)));
+        .map_or(Sql::Null, |t| Sql::Text(dumps(t, Style::DEFAULT)));
     let tool_name = scalar(msg.get("tool_name"));
     let tool_call_id = scalar(msg.get("tool_call_id"));
     let mut display_metadata = msg.get("display_metadata").cloned();
@@ -577,12 +577,12 @@ fn message_row_params(
         if absorbed.is_empty() {
             Sql::Null
         } else {
-            Sql::Text(pyfmt::json_dumps(&Value::from(absorbed), false))
+            Sql::Text(dumps(&Value::from(absorbed), Style::DEFAULT))
         },
         if call_uids.is_empty() {
             Sql::Null
         } else {
-            Sql::Text(pyfmt::json_dumps(&Value::Object(call_uids), true))
+            Sql::Text(dumps(&Value::Object(call_uids), Style::DEFAULT.sorted()))
         },
         tool_call_uid_or_none(msg).map_or(Sql::Null, Sql::Text),
     ]
@@ -1286,18 +1286,6 @@ impl Store {
                 .into_iter()
                 .map(|r| row_to_message_dict(r, false))
                 .collect(),
-        })
-    }
-
-    /// Ordered ids of the session's active rows.
-    pub fn get_active_message_ids(&self, session_id: &str) -> Result<Vec<i64>> {
-        self.read(|c| {
-            let mut stmt = c.prepare(
-                "SELECT id FROM messages WHERE session_id = ? AND active = 1 ORDER BY id",
-            )?;
-            Ok(stmt
-                .query_map([session_id], |r| r.get(0))?
-                .collect::<rusqlite::Result<_>>()?)
         })
     }
 

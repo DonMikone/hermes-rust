@@ -8,8 +8,8 @@ use std::time::Duration;
 use regex::Regex;
 use serde_json::{Map, Value, json};
 
-use crate::pyjson;
 use crate::spec::ToolCtx;
+use hermes_core::pyjson;
 
 pub const SEARCH_LIMIT_CAP: i64 = 20;
 const USER_AGENT: &str = "hermes-agent";
@@ -177,7 +177,7 @@ pub fn explicit_selection(ctx: &ToolCtx, name: &str) -> bool {
 
 /// `web.keyless_fallback` (default on).
 pub fn keyless_enabled(ctx: &ToolCtx) -> bool {
-    web_cfg(ctx, "keyless_fallback").is_none_or(|v| pyjson::truthy(Some(v)))
+    web_cfg(ctx, "keyless_fallback").is_none_or(hermes_core::config::truthy)
 }
 
 /// `provider_tier`: `free` | `paid` | `auto`.
@@ -1004,7 +1004,7 @@ pub async fn extract(
                             let res = by.iter().find(|x| s(x, "url") == u);
                             let text = res.map_or("", |x| s(x, "text"));
                             let mut d = json!({"url": u, "title": "", "content": text, "raw_content": text, "metadata": {"sourceURL": u}});
-                            let err = res.and_then(|x| x.get("error")).filter(|e| pyjson::truthy(Some(e)));
+                            let err = res.and_then(|x| x.get("error")).filter(|e| hermes_core::config::truthy(e));
                             if err.is_some() || text.is_empty() {
                                 d["error"] = err.map_or_else(|| "no content returned".into(), pyjson::py_str).into();
                             }
@@ -1406,7 +1406,7 @@ pub fn parse_mcp_body(body: &str) -> Result<String, String> {
         let Ok(data) = serde_json::from_str::<Value>(c) else {
             continue;
         };
-        if let Some(err) = data.get("error").filter(|e| pyjson::truthy(Some(e))) {
+        if let Some(err) = data.get("error").filter(|e| hermes_core::config::truthy(e)) {
             return Err(err
                 .get("message")
                 .map_or_else(|| pyjson::py_str(err), pyjson::py_str));
@@ -1417,7 +1417,10 @@ pub fn parse_mcp_body(body: &str) -> Result<String, String> {
             .filter(|c| c.is_object())
             .map(|c| s(c, "text").to_owned())
             .collect();
-        if pyjson::truthy(result.get("isError")) {
+        if result
+            .get("isError")
+            .is_some_and(hermes_core::config::truthy)
+        {
             let joined = texts
                 .iter()
                 .filter(|t| !t.is_empty())
@@ -1762,11 +1765,11 @@ pub async fn search_with_failover(ctx: &ToolCtx, name: &str, query: &str, limit:
     let mut last = Value::Null;
     for v in &order {
         let r = keyless_search_one(v, query, limit).await;
-        let throttled = !pyjson::truthy(r.get("success"))
+        let throttled = !r.get("success").is_some_and(hermes_core::config::truthy)
             && search_failover_eligible(r.get("error").and_then(Value::as_str).unwrap_or(""));
         if !throttled {
             let mut r = r;
-            if pyjson::truthy(r.get("success")) && *v != name {
+            if r.get("success").is_some_and(hermes_core::config::truthy) && *v != name {
                 r["data"]["served_by"] = (*v).into();
             }
             return r;

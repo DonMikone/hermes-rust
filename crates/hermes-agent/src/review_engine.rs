@@ -167,7 +167,7 @@ fn stop_note(entry: &Map<String, Value>, has_text: bool) -> String {
         .get("error")
         .filter(|e| hermes_core::config::truthy(e))
     {
-        hermes_core::config::py_display(e)
+        hermes_core::pyjson::py_str(e)
     } else if !status.is_empty() && status != "completed" {
         format!("reviewer ended with status '{status}'")
     } else if entry

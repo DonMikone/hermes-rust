@@ -5,8 +5,8 @@
 //! State lives in `state.db` `state_meta` under `goal:<session_id>` (same JSON as upstream).
 
 use futures::future::BoxFuture;
-use hermes_state::{Store, now};
-use hermes_tools::files::tracking::hex;
+use hermes_core::now;
+use hermes_state::Store;
 use hermes_tools::terminal::process::ProcessRegistry;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
@@ -83,11 +83,6 @@ fn truncate(text: &str, limit: usize) -> String {
             text.chars().take(limit).collect::<String>()
         )
     }
-}
-
-/// Python `repr()` of a str (single quotes unless the text holds one and no double).
-fn py_repr(s: &str) -> String {
-    hermes_core::yaml11::py_repr(&Value::String(s.to_string()))
 }
 
 // ── contract ──────────────────────────────────────────────────────────────────────────────
@@ -171,7 +166,7 @@ fn value_str(v: &Value) -> String {
     match v {
         Value::Null | Value::Bool(false) => String::new(),
         Value::String(s) => s.clone(),
-        other => hermes_core::config::py_display(other),
+        other => hermes_core::pyjson::py_str(other),
     }
 }
 
@@ -279,7 +274,7 @@ fn file_sha256(p: &Path) -> Result<String, String> {
         return Err(format!("{} is no longer a regular file", p.display()));
     }
     let bytes = std::fs::read(p).map_err(|e| e.to_string())?;
-    Ok(hex(&Sha256::digest(&bytes)))
+    Ok(hermes_core::sha256_hex(&bytes))
 }
 
 /// `freeze_digest`: SHA-256 of a file, or of every entry under a directory.
@@ -350,7 +345,7 @@ pub fn freeze_digest(path: &str, cwd: Option<&Path>, adding: bool) -> Result<Str
             h.update(format!("{kind}\0{rel}\0{value}\n").as_bytes());
         }
     }
-    Ok(hex(&h.finalize()))
+    Ok(hermes_core::hex(&h.finalize()))
 }
 
 /// `run_gate`: `(passed, exit_code, output_tail)`; a timeout kills the process and is exit -1.
@@ -489,7 +484,7 @@ impl GoalState {
             "contract": self.contract.to_value(),
             "gates": self.gates.iter().map(GoalGate::to_value).collect::<Vec<_>>(),
         });
-        hermes_state::pyfmt::json_dumps(&v, false)
+        hermes_core::pyjson::dumps(&v, hermes_core::pyjson::Style::DEFAULT)
     }
 
     /// `from_json`.
@@ -735,7 +730,10 @@ pub fn parse_judge_response(raw: &str) -> (String, String, bool, Option<WaitDire
     let Some(d) = extract_json_object(raw) else {
         return (
             "continue".into(),
-            format!("judge reply was not JSON: {}", py_repr(&truncate(raw, 200))),
+            format!(
+                "judge reply was not JSON: {}",
+                hermes_core::pyjson::py_repr_str(&truncate(raw, 200))
+            ),
             true,
             None,
         );
@@ -856,7 +854,7 @@ fn render_background_block(procs: &[Value]) -> String {
             {
                 let list = w
                     .iter()
-                    .map(|x| py_repr(x.as_str().unwrap_or("")))
+                    .map(|x| hermes_core::pyjson::py_repr_str(x.as_str().unwrap_or("")))
                     .collect::<Vec<_>>()
                     .join(", ");
                 let hit = if p["watch_hit"] == true {
@@ -1039,24 +1037,6 @@ pub fn last_user_message_from_db(store: &Store, session_id: &str) -> Value {
         .unwrap_or_else(|| Value::String(String::new()))
 }
 
-/// `_pid_alive`: never signals the target.
-pub fn pid_alive(pid: i64) -> bool {
-    if pid <= 0 || pid > i64::from(i32::MAX) {
-        return false;
-    }
-    #[cfg(unix)]
-    {
-        // SAFETY: signal 0 only performs the existence/permission check.
-        let rc = unsafe { libc::kill(pid as libc::pid_t, 0) };
-        rc == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
-    }
-    #[cfg(not(unix))]
-    {
-        // ponytail: no Windows liveness probe; a pid barrier then lapses after the 30-minute cap.
-        true
-    }
-}
-
 // ── manager ───────────────────────────────────────────────────────────────────────────────
 
 /// What a goal manager reads besides its row: the judge, the process registry (wait barriers and
@@ -1191,7 +1171,7 @@ impl GoalManager {
                     let r = s.waiting_reason.clone().unwrap_or(format!("session {ws}"));
                     return format!("⏳ Goal (parked on {r}, {meta}): {}", s.goal);
                 }
-                if let Some(pid) = s.waiting_on_pid.filter(|p| pid_alive(*p)) {
+                if let Some(pid) = s.waiting_on_pid.filter(|p| hermes_core::pid_alive(*p)) {
                     let r = s.waiting_reason.clone().unwrap_or(format!("pid {pid}"));
                     return format!("⏳ Goal (parked on {r}, {meta}): {}", s.goal);
                 }
@@ -1558,7 +1538,7 @@ impl GoalManager {
         if pid <= 0 {
             return Err("pid must be a positive integer".into());
         }
-        if !pid_alive(pid) {
+        if !hermes_core::pid_alive(pid) {
             return Err("pid is not alive on this host".into());
         }
         self.park(reason, |s| s.waiting_on_pid = Some(pid))
@@ -1610,7 +1590,7 @@ impl GoalManager {
         let mut still = if let Some(ws) = &s.waiting_on_session {
             self.env.session_waiting(ws)
         } else if let Some(pid) = s.waiting_on_pid {
-            pid_alive(pid)
+            hermes_core::pid_alive(pid)
         } else if s.waiting_until != 0.0 {
             let mut st = now() < s.waiting_until;
             if st && s.waiting_on_delegations > 0 && active_delegations < s.waiting_on_delegations {
@@ -2009,7 +1989,12 @@ fn gate(mgr: &mut GoalManager, arg: &str) -> GoalCommandResult {
         })(),
         "remove" | "rm" => rest
             .parse::<i64>()
-            .map_err(|_| format!("invalid literal for int() with base 10: {}", py_repr(&rest)))
+            .map_err(|_| {
+                format!(
+                    "invalid literal for int() with base 10: {}",
+                    hermes_core::pyjson::py_repr_str(&rest)
+                )
+            })
             .and_then(|n| mgr.remove_gate(n))
             .map(|c| format!("✓ Gate removed: $ {c}")),
         _ => mgr
@@ -2045,7 +2030,7 @@ pub async fn dispatch_goal_command(
         let mut r = exact(mgr, &verb);
         r.output += &format!(
             "\n(ignored {}: a control command never sets goal text — use /goal -- <text> when the goal really starts with a control word.)",
-            py_repr(&rest)
+            hermes_core::pyjson::py_repr_str(&rest)
         );
         return r;
     }

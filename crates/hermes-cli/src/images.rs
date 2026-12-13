@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
 /// MIME type by extension (`png`, `jpg/jpeg`, `gif`, `webp`, `bmp`).
-pub fn mime_for(path: &Path) -> Option<&'static str> {
+pub(crate) fn mime_for(path: &Path) -> Option<&'static str> {
     let ext = path.extension()?.to_str()?.to_ascii_lowercase();
     Some(match ext.as_str() {
         "png" => "image/png",
@@ -19,7 +19,7 @@ pub fn mime_for(path: &Path) -> Option<&'static str> {
 }
 
 /// A content part carrying `path` as a base64 data URL.
-pub fn image_part(path: &Path) -> Result<Value, String> {
+pub(crate) fn image_part(path: &Path) -> Result<Value, String> {
     let mime =
         mime_for(path).ok_or_else(|| format!("Not a supported image type: {}", path.display()))?;
     let bytes = std::fs::read(path).map_err(|e| format!("Cannot read {}: {e}", path.display()))?;
@@ -28,19 +28,19 @@ pub fn image_part(path: &Path) -> Result<Value, String> {
 }
 
 /// Expand `~` and resolve a user-typed path against the cwd.
-pub fn resolve_path(raw: &str) -> PathBuf {
+pub(crate) fn resolve_path(raw: &str) -> PathBuf {
     let raw = raw.trim().trim_matches(['"', '\'']);
     if let Some(rest) = raw.strip_prefix("~/")
-        && let Some(home) = std::env::var_os("HOME")
+        && let Some(home) = std::env::home_dir()
     {
-        return PathBuf::from(home).join(rest);
+        return home.join(rest);
     }
     PathBuf::from(raw)
 }
 
 /// Save the clipboard image (if any) under `<home>/image_cache/` and return its path.
 /// macOS: `osascript` (PNGf); Wayland: `wl-paste`; X11: `xclip`; Windows: PowerShell.
-pub fn paste_clipboard_image(home: &Path) -> Option<PathBuf> {
+pub(crate) fn paste_clipboard_image(home: &Path) -> Option<PathBuf> {
     let dir = home.join("image_cache");
     std::fs::create_dir_all(&dir).ok()?;
     let out = dir.join(format!(

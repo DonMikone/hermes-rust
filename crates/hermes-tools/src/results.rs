@@ -3,9 +3,9 @@
 
 use serde_json::{Map, Value};
 
-use crate::pyjson;
 use crate::registry::Registry;
 use crate::spec::ToolCtx;
+use hermes_core::pyjson;
 
 pub const DEFAULT_RESULT_SIZE_CHARS: usize = 100_000;
 pub const DEFAULT_TURN_BUDGET_CHARS: usize = 200_000;
@@ -24,8 +24,8 @@ const PREVIEW_MARKER_SLACK: usize = 96;
 pub fn truncation_notice(omitted: usize, total: usize, label: &str, unit: &str) -> String {
     format!(
         "\n\n... [{label} TRUNCATED - {} {unit} omitted out of {} total] ...\n\n",
-        crate::files::ops::group(omitted as u64),
-        crate::files::ops::group(total as u64)
+        hermes_core::group_thousands(omitted as u64),
+        hermes_core::group_thousands(total as u64)
     )
 }
 
@@ -193,7 +193,10 @@ pub(crate) fn sorted(v: &Value) -> Value {
 fn metadata_block(tag: &str, close: &str, fields: &Map<String, Value>) -> String {
     format!(
         "{tag}\n{}\n{close}",
-        pyjson::dumps_indent(&sorted(&Value::Object(fields.clone())), 1, false)
+        pyjson::dumps(
+            &sorted(&Value::Object(fields.clone())),
+            pyjson::Style::UNICODE.indent(1)
+        )
     )
 }
 
@@ -325,7 +328,7 @@ fn head_tail_preview(page: &Pageable, max_chars: usize) -> Option<(String, bool)
         format!(
             "{}{head}\n[... {} chars elided ...]\n{tail}",
             page.lead,
-            crate::files::ops::group(hidden as u64)
+            hermes_core::group_thousands(hidden as u64)
         ),
         true,
     ))
@@ -333,7 +336,6 @@ fn head_tail_preview(page: &Pageable, max_chars: usize) -> Option<(String, bool)
 
 /// `_safe_result_filename`.
 fn safe_result_filename(id: &str) -> String {
-    use sha2::{Digest, Sha256};
     let raw = if id.is_empty() { "tool_result" } else { id };
     let mut stem: String = String::new();
     let mut prev_bad = false;
@@ -354,7 +356,7 @@ fn safe_result_filename(id: &str) -> String {
         stem_t
     };
     if changed || stem.chars().count() > 120 {
-        let digest = &crate::files::tracking::hex(&Sha256::digest(raw.as_bytes()))[..12];
+        let digest = &hermes_core::sha256_hex(raw.as_bytes())[..12];
         let s: String = stem.chars().take(120).collect();
         let s = s.trim_end_matches(['.', '_', '-']);
         stem = format!("{}_{digest}", if s.is_empty() { "tool_result" } else { s });
@@ -387,7 +389,7 @@ fn persisted_message(preview: &str, has_more: bool, original_size: usize, path: 
     };
     format!(
         "{PERSISTED_OUTPUT_TAG}\nThis tool result was too large ({} characters, {size}).\nFull output saved to: {path}\nUse the read_file tool with offset and limit to access specific sections of this output.\nRecovery: page through the saved file with read_file (offset/limit) or process it with execute_code — do NOT re-request the same data from the remote API; the archive is kept while this session's transcript references it. If it is missing, inspect the current state before retrying — the call that produced it may already have taken effect.\n\nPreview (first {} chars):\n{preview}{}\n{PERSISTED_OUTPUT_CLOSING_TAG}",
-        crate::files::ops::group(original_size as u64),
+        hermes_core::group_thousands(original_size as u64),
         preview.chars().count(),
         if has_more { "\n..." } else { "" }
     )
@@ -428,7 +430,7 @@ pub fn maybe_persist_tool_result(
         Some(path) => persisted_message(&preview, has_more, persisted.chars().count(), &path),
         None => format!(
             "{preview}\n\n[Truncated: tool response was {} chars. Full output could not be saved to sandbox.]",
-            crate::files::ops::group(n as u64)
+            hermes_core::group_thousands(n as u64)
         ),
     }
 }
@@ -613,7 +615,10 @@ mod tests {
             .map(|i| format!("row {i}"))
             .collect::<Vec<_>>()
             .join("\n");
-        let content = pyjson::to_string(&json!({"output": out, "exit_code": 1, "error": null}));
+        let content = pyjson::dumps(
+            &json!({"output": out, "exit_code": 1, "error": null}),
+            pyjson::Style::UNICODE,
+        );
         let p = pageable_text(&content);
         assert!(p.lead.starts_with("<tool-result-metadata>\n{\n \"error\": null,\n \"exit_code\": 1,\n \"text_field\": \"output\"\n}"));
         let (prev, more) = head_tail_preview(&p, 1500).unwrap();

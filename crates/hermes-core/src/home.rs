@@ -10,7 +10,7 @@ use crate::constants::{
     is_legacy_template_soul, is_profile_id,
 };
 use crate::fsutil;
-use crate::yaml11::py_repr;
+use crate::pyjson::py_repr;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::fs;

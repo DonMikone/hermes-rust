@@ -238,9 +238,9 @@ pub fn resolve_stdio_command(command: &str, env: &mut Vec<(String, String)>) -> 
 fn expand_user(path: &str) -> String {
     if let Some(rest) = path.strip_prefix('~')
         && (rest.is_empty() || rest.starts_with(['/', '\\']))
-        && let Ok(home) = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE"))
+        && let Some(home) = std::env::home_dir()
     {
-        return format!("{home}{rest}");
+        return format!("{}{rest}", home.display());
     }
     path.to_owned()
 }
@@ -636,7 +636,7 @@ pub fn resolve_client_cert(
         else {
             return Err(McpError::Other(format!(
                 "{prefix}{label} must be a non-empty string path (got {})",
-                v.map_or("NoneType", crate::errors::py_type_name)
+                v.map_or("NoneType", hermes_core::pyjson::py_type_name)
             )));
         };
         let expanded = expand_user(p.trim());

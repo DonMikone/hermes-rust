@@ -4,7 +4,6 @@ use super::context;
 use super::detection::ansi_c::expand_ansi_c_quotes;
 use super::detection::budget;
 use super::detection::deny_projection::deny_projection_variants;
-use super::detection::fnmatch::fnmatchcase;
 use super::detection::patterns::{
     Capped, FALLBACK_MATCH_SUFFIX, MALFORMED_EXEC_DESCRIPTION, PARSER_LIMIT_DESCRIPTION,
     command_detection_variants,
@@ -12,6 +11,7 @@ use super::detection::patterns::{
 use super::detection::shlex;
 use super::pyre::Re;
 use crate::ToolCtx;
+use hermes_core::fnmatch::fnmatchcase;
 use serde_json::{Map, Value, json};
 use std::path::Path;
 use std::sync::LazyLock;

@@ -8,16 +8,15 @@ use std::collections::HashMap;
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use futures::future::BoxFuture;
 use regex::Regex;
 use serde_json::{Map, Value, json};
-use sha2::{Digest, Sha256};
 
-use crate::pyjson;
 use crate::registry::{tool_error, tool_fail};
 use crate::spec::{ToolCtx, ToolResult};
+use hermes_core::pyjson;
 use providers::{Provider, env, web_cfg, web_cfg_str};
 
 pub const DEFAULT_EXTRACT_CHAR_LIMIT: usize = 15_000;
@@ -29,7 +28,7 @@ const EXTRACT_BACKENDS_HINT: &str = "firecrawl, tavily, keenable, exa, or parall
 const SSRF_BLOCKED: &str = "Blocked: URL targets a private or internal network address";
 
 fn dumps2(v: &Value) -> String {
-    pyjson::dumps_indent(v, 2, false)
+    pyjson::dumps(v, pyjson::Style::UNICODE.indent(2))
 }
 
 // ------------------------------------------------------------------ backend selection
@@ -195,7 +194,7 @@ pub fn check(ctx: &ToolCtx) -> bool {
 // ------------------------------------------------------------------ caches
 
 fn cache_enabled(ctx: &ToolCtx) -> bool {
-    web_cfg(ctx, "cache_enabled").is_none_or(|v| pyjson::truthy(Some(v)))
+    web_cfg(ctx, "cache_enabled").is_none_or(hermes_core::config::truthy)
 }
 
 fn ttl(ctx: &ToolCtx) -> Duration {
@@ -250,7 +249,7 @@ impl Cache {
     }
 
     fn store(&self, ctx: &ToolCtx, key: MemoKey, v: &Value) {
-        if !cache_enabled(ctx) || !pyjson::truthy(v.get("success")) {
+        if !cache_enabled(ctx) || !v.get("success").is_some_and(hermes_core::config::truthy) {
             return;
         }
         let mut m = self.memo.lock().unwrap_or_else(|e| e.into_inner());
@@ -301,7 +300,7 @@ fn host_slug(url: &str) -> String {
 }
 
 fn sha_hex(s: &str) -> String {
-    crate::files::tracking::hex(&Sha256::digest(s.as_bytes()))
+    hermes_core::sha256_hex(s.as_bytes())
 }
 
 fn url_digest(url: &str, format: Option<&str>, provider: &str) -> String {
@@ -365,12 +364,6 @@ fn cacheable(ctx: &ToolCtx, url: &str) -> bool {
     !exempt
 }
 
-fn now_secs() -> f64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0.0, |d| d.as_secs_f64())
-}
-
 fn load_index(dir: &Path) -> Map<String, Value> {
     std::fs::read_to_string(dir.join("extract-index.json"))
         .ok()
@@ -394,7 +387,7 @@ fn save_index(dir: &Path, mut index: Map<String, Value>) {
     }
     let _ = hermes_core::fsutil::atomic_write(
         &dir.join("extract-index.json"),
-        pyjson::to_string(&Value::Object(index)).as_bytes(),
+        pyjson::dumps(&Value::Object(index), pyjson::Style::UNICODE).as_bytes(),
         hermes_core::fsutil::Mode::PreserveOr(0o644),
     );
 }
@@ -421,7 +414,7 @@ fn extract_cache_get(
             .and_then(Value::as_object)
             .cloned()?
     };
-    if now_secs()
+    if hermes_core::now()
         - entry
             .get("fetched_at")
             .and_then(Value::as_f64)
@@ -456,7 +449,7 @@ fn extract_cache_get(
         "final_url".into(),
         entry
             .get("final_url")
-            .filter(|v| pyjson::truthy(Some(v)))
+            .filter(|v| hermes_core::config::truthy(v))
             .cloned()
             .unwrap_or_else(|| url.into()),
     );
@@ -496,7 +489,7 @@ fn extract_cache_put(
     let mut idx = load_index(&dir);
     idx.insert(
         url_digest(url, format, provider),
-        json!({"url": url, "file": file.to_string_lossy(), "title": title, "fetched_at": now_secs(), "content_sha256": content_sha(content)}),
+        json!({"url": url, "file": file.to_string_lossy(), "title": title, "fetched_at": hermes_core::now(), "content_sha256": content_sha(content)}),
     );
     save_index(&dir, idx);
     true
@@ -649,9 +642,11 @@ fn allow_private_urls(ctx: &ToolCtx) -> bool {
     match env.as_str() {
         "true" | "1" | "yes" => true,
         "false" | "0" | "no" => false,
-        _ => ["security", "browser"]
-            .iter()
-            .any(|s| pyjson::truthy(ctx.config.get(&format!("{s}.allow_private_urls")))),
+        _ => ["security", "browser"].iter().any(|s| {
+            ctx.config
+                .get(&format!("{s}.allow_private_urls"))
+                .is_some_and(hermes_core::config::truthy)
+        }),
     }
 }
 
@@ -778,7 +773,7 @@ pub fn check_website_access(ctx: &ToolCtx, url: &str) -> Option<PolicyBlock> {
     }
     for (pattern, source) in rules {
         let hit = if pattern.contains('*') {
-            crate::files::search::fnmatch(&host, &pattern)
+            hermes_core::fnmatch::fnmatchcase(&host, &pattern)
         } else {
             host == pattern || host.ends_with(&format!(".{pattern}"))
         };
@@ -855,8 +850,8 @@ fn store_full_text(home: &Path, url: &str, content: &str) -> Option<String> {
                 .chars()
                 .take(MAX_STORED_TEXT_CHARS)
                 .collect::<String>(),
-            crate::files::ops::group(MAX_STORED_TEXT_CHARS as u64),
-            crate::files::ops::group(total as u64)
+            hermes_core::group_thousands(MAX_STORED_TEXT_CHARS as u64),
+            hermes_core::group_thousands(total as u64)
         )
     } else {
         content.to_owned()
@@ -891,9 +886,9 @@ fn truncate_with_footer(home: &Path, content: &str, url: &str, limit: usize) -> 
         format!("{rule} [TRUNCATED] {rule}"),
         format!(
             "Showing {} chars (head) + {} chars (tail) of {} total clean characters.",
-            crate::files::ops::group(head.chars().count() as u64),
-            crate::files::ops::group(tail.chars().count() as u64),
-            crate::files::ops::group(chars.len() as u64)
+            hermes_core::group_thousands(head.chars().count() as u64),
+            hermes_core::group_thousands(tail.chars().count() as u64),
+            hermes_core::group_thousands(chars.len() as u64)
         ),
     ];
     match store_full_text(home, url, content) {
@@ -961,7 +956,7 @@ fn truncate_results(home: &Path, results: &mut [Value], limit: usize) {
             .find(|s| !s.is_empty())
             .unwrap_or("")
             .to_owned();
-        if pyjson::truthy(r.get("error")) {
+        if r.get("error").is_some_and(hermes_core::config::truthy) {
             if let Some(body) = r
                 .get("content")
                 .and_then(Value::as_str)
@@ -1025,7 +1020,7 @@ fn result_entry(url: &str, err: &str) -> Value {
 // ------------------------------------------------------------------ rescue
 
 fn rescue_eligible(ctx: &ToolCtx, p: Provider) -> bool {
-    let enabled = web_cfg(ctx, "keyless_rescue").is_none_or(|v| pyjson::truthy(Some(v)))
+    let enabled = web_cfg(ctx, "keyless_rescue").is_none_or(hermes_core::config::truthy)
         && providers::keyless_enabled(ctx);
     if !enabled {
         return false;
@@ -1052,7 +1047,7 @@ fn rescue_eligible(ctx: &ToolCtx, p: Provider) -> bool {
 
 async fn rescue_search(ctx: &ToolCtx, name: &str, err: &str, query: &str, limit: i64) -> Value {
     let mut r = providers::search_with_failover(ctx, name, query, limit).await;
-    if pyjson::truthy(r.get("success")) {
+    if r.get("success").is_some_and(hermes_core::config::truthy) {
         let e: String = (if err.is_empty() { "unknown error" } else { err })
             .chars()
             .take(300)
@@ -1099,18 +1094,22 @@ async fn rescue_extract(
             results
                 .get(*i)?
                 .get("error")
-                .filter(|e| pyjson::truthy(Some(e)))
+                .filter(|e| hermes_core::config::truthy(e))
                 .map(pyjson::py_str)
         })
         .next()
         .unwrap_or_else(|| "extract failed".into());
     let mut rescued = providers::extract_with_failover(ctx, name, &rescue_urls).await;
-    if !rescued.is_empty() && rescued.iter().all(|r| pyjson::truthy(r.get("error"))) {
+    if !rescued.is_empty()
+        && rescued
+            .iter()
+            .all(|r| r.get("error").is_some_and(hermes_core::config::truthy))
+    {
         return results;
     }
     for r in rescued
         .iter_mut()
-        .filter(|r| !pyjson::truthy(r.get("error")))
+        .filter(|r| !r.get("error").is_some_and(hermes_core::config::truthy))
     {
         if !r.get("metadata").is_some_and(Value::is_object) {
             r["metadata"] = json!({});
@@ -1177,7 +1176,9 @@ pub async fn web_search(ctx: &ToolCtx, query: &str, limit: i64) -> String {
                 None => {
                     let fetch = bucket_limit(limit);
                     let r = providers::search(ctx, p, query, fetch).await;
-                    if !pyjson::truthy(r.get("success")) && rescue_eligible(ctx, p) {
+                    if !r.get("success").is_some_and(hermes_core::config::truthy)
+                        && rescue_eligible(ctx, p)
+                    {
                         let e = r.get("error").map(pyjson::py_str).unwrap_or_default();
                         rescue_search(ctx, p.name(), &e, query, fetch).await
                     } else {
@@ -1243,7 +1244,7 @@ pub async fn web_extract(
         let u = match item {
             Value::Object(m) => m
                 .get("url")
-                .filter(|v| pyjson::truthy(Some(v)))
+                .filter(|v| hermes_core::config::truthy(v))
                 .or(m.get("href"))
                 .and_then(Value::as_str),
             Value::String(s) => Some(s.as_str()),
@@ -1259,7 +1260,7 @@ pub async fn web_extract(
         if crate::redact::url_carries_secret(u) || crate::redact::url_carries_secret(&n) {
             return pyjson::dumps(
                 &json!({"success": false, "error": "Blocked: URL contains what appears to be an API key or token. Secrets must not be sent in URLs."}),
-                true,
+                pyjson::Style::DEFAULT,
             );
         }
         norm.push(n);
@@ -1281,20 +1282,23 @@ pub async fn web_extract(
         let provider = match Provider::by_name(&backend) {
             Some(p) if p.supports_extract() => p,
             Some(p) => {
-                return pyjson::to_string(
+                return pyjson::dumps(
                     &json!({"success": false, "error": format!("{} is a search-only backend and cannot extract URL content. Set web.extract_backend to {EXTRACT_BACKENDS_HINT}", p.display_name())}),
+                    pyjson::Style::UNICODE,
                 );
             }
             None if !backend.is_empty() && selection_exists(ctx) => {
-                return pyjson::to_string(
+                return pyjson::dumps(
                     &json!({"success": false, "error": strict_selection_error("extract", &backend)}),
+                    pyjson::Style::UNICODE,
                 );
             }
             None => match active_provider(ctx, "extract") {
                 Some(p) => p,
                 None => {
-                    return pyjson::to_string(
+                    return pyjson::dumps(
                         &json!({"success": false, "error": format!("No web extract provider configured. Set web.extract_backend to {EXTRACT_BACKENDS_HINT}")}),
+                        pyjson::Style::UNICODE,
                     );
                 }
             },
@@ -1418,7 +1422,8 @@ async fn dispatch_extract(
         }
         Some(r) => {
             let whole_failed = !r.is_empty()
-                && r.iter().all(|x| pyjson::truthy(x.get("error")))
+                && r.iter()
+                    .all(|x| x.get("error").is_some_and(hermes_core::config::truthy))
                 && !r.iter().any(|x| {
                     providers::is_origin_http_error(
                         x.get("error").and_then(Value::as_str).unwrap_or(""),
@@ -1437,7 +1442,10 @@ async fn dispatch_extract(
         let Some(u) = f.get("url").and_then(Value::as_str).map(str::to_owned) else {
             continue;
         };
-        if u.is_empty() || urls.contains(&u) || pyjson::truthy(f.get("error")) {
+        if u.is_empty()
+            || urls.contains(&u)
+            || f.get("error").is_some_and(hermes_core::config::truthy)
+        {
             continue;
         }
         let title = f.get("title").cloned().unwrap_or_else(|| "".into());
@@ -1468,7 +1476,7 @@ async fn dispatch_extract(
             .filter_map(Value::as_str)
             .find(|s| !s.is_empty())
             .unwrap_or("");
-        if content.is_empty() || pyjson::truthy(f.get("error")) {
+        if content.is_empty() || f.get("error").is_some_and(hermes_core::config::truthy) {
             continue;
         }
         let title = f.get("title").and_then(Value::as_str).unwrap_or("");

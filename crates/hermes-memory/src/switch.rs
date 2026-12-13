@@ -9,8 +9,9 @@ use std::path::{Path, PathBuf};
 
 use crate::articles::{self, Article, Store, derive_description, derive_title};
 use crate::builtin::{self, ENTRY_DELIMITER, chars, file_name};
-use crate::fsutil::{self, FileLock};
+use crate::fsutil::FileLock;
 use crate::{Backend, MemoryConfig, MemoryError, Target, memories_dir, mirror};
+use hermes_core::fsutil::{Mode, atomic_write};
 
 /// Outcome of [`switch_backend`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -160,7 +161,11 @@ pub fn switch_backend(
             entries.reverse();
             let path = dir.join(file_name(target));
             let _file_lock = FileLock::acquire(&path)?;
-            fsutil::atomic_write(&path, entries.join(ENTRY_DELIMITER).as_bytes(), ".mem_")?;
+            atomic_write(
+                &path,
+                entries.join(ENTRY_DELIMITER).as_bytes(),
+                Mode::OverwriteAs(0o600),
+            )?;
         }
         let _ = fs::remove_file(dir.join(mirror::STATE_FILE));
         return Ok(report);

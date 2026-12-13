@@ -1,8 +1,7 @@
 //! Private local bootstrap grants (upstream `gateway/runtime_bootstrap.py::TicketStore`):
 //! one-use, 30 s tickets minted on the control socket and redeemed at the WebSocket upgrade.
 
-use crate::{Guard, hex};
-use base64::Engine;
+use crate::Guard;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Mutex;
@@ -70,14 +69,8 @@ pub struct TicketStore {
 }
 
 /// `secrets.token_urlsafe(32)`.
-pub fn token_urlsafe32() -> String {
-    let mut b = [0u8; 32];
-    getrandom::fill(&mut b).expect("os rng");
-    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(b)
-}
-
 fn key(ticket: &str) -> String {
-    hex(&Sha256::digest(ticket.as_bytes()))
+    hermes_core::hex(&Sha256::digest(ticket.as_bytes()))
 }
 
 impl TicketStore {
@@ -88,11 +81,6 @@ impl TicketStore {
             profile_ids: profile_ids.into_iter().collect(),
             entries: Mutex::new(HashMap::new()),
         }
-    }
-
-    /// Add a served profile (multiplex hot-serve).
-    pub fn serve_profile(&mut self, id: &str) {
-        self.profile_ids.insert(id.to_string());
     }
 
     /// Mint a one-use ticket.
@@ -120,7 +108,7 @@ impl TicketStore {
         if entries.len() >= MAX_ENTRIES {
             return Err(TicketError::Capacity);
         }
-        let ticket = token_urlsafe32();
+        let ticket = hermes_core::token_urlsafe(32);
         entries.insert(
             key(&ticket),
             (

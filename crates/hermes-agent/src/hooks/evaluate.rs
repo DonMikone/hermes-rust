@@ -1,6 +1,7 @@
 //! Exit-code / stdout → directive (`_evaluate_result`, `_parse_response` and the per-event parsers).
 
-use hermes_core::config::{py_display, truthy};
+use hermes_core::config::truthy;
+use hermes_core::pyjson::py_str;
 use serde_json::{Map, Value, json};
 use tracing::{debug, info, warn};
 
@@ -187,7 +188,7 @@ fn parse_pre_verify(data: &Map<String, Value>) -> Option<Value> {
     // "continue" (Hermes) / "block" (Claude-Code Stop) both mean keep going.
     let action = or(data.get("action"), data.get("decision"))
         .filter(|v| truthy(v))
-        .map(py_display)
+        .map(py_str)
         .unwrap_or_default();
     let action = action.trim().to_lowercase();
     let message = or(data.get("message"), data.get("reason"));

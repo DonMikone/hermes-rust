@@ -147,7 +147,7 @@ pub fn spill_if_oversized(
     };
     let mut parts = vec![format!(
         "[{source} output truncated — {} chars; full content {}",
-        thousands(total),
+        hermes_core::group_thousands(total),
         match &saved {
             Some(p) => format!("saved to {}]", p.display()),
             None => "unavailable — spill write failed]".to_owned(),
@@ -163,17 +163,4 @@ pub fn spill_if_oversized(
         parts.push(text.chars().skip(total.saturating_sub(tail)).collect());
     }
     parts.join("\n")
-}
-
-/// Python `f"{n:,}"`.
-fn thousands(n: usize) -> String {
-    let s = n.to_string();
-    let mut out = String::with_capacity(s.len() + s.len() / 3);
-    for (i, c) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    out
 }

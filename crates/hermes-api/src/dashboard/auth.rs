@@ -110,7 +110,7 @@ impl BasicAuth {
             config
                 .get(&format!("dashboard.basic_auth.{k}"))
                 .filter(|v| !v.is_null())
-                .map(util::py_str)
+                .map(hermes_core::pyjson::py_str)
                 .unwrap_or_default()
         };
         let username =
@@ -124,7 +124,7 @@ impl BasicAuth {
         }
         let secret = Some(cfg("secret"))
             .filter(|s| !s.trim().is_empty())
-            .unwrap_or_else(|| util::token_urlsafe(32));
+            .unwrap_or_else(|| hermes_core::token_urlsafe(32));
         let session_ttl = config
             .get_i64("dashboard.basic_auth.session_ttl_seconds")
             .filter(|n| *n > 0)
@@ -140,12 +140,12 @@ impl BasicAuth {
 
     /// Check a login (always hashes, so an unknown user costs the same).
     pub fn check(&self, username: &str, password: &str) -> bool {
-        let user_ok = util::secrets_match(username, &self.username);
+        let user_ok = hermes_core::secrets_match(username, &self.username);
         let pw_ok = if !self.password_hash.is_empty() {
             verify_password(&self.password_hash, password)
         } else {
             let _ = verify_password(&hash_password("x"), "y");
-            util::secrets_match(password, &self.password)
+            hermes_core::secrets_match(password, &self.password)
         };
         user_ok && pw_ok
     }
@@ -204,7 +204,7 @@ impl Auth {
         let session_token = std::env::var("HERMES_DASHBOARD_SESSION_TOKEN")
             .ok()
             .filter(|t| !t.is_empty())
-            .unwrap_or_else(|| util::token_urlsafe(32));
+            .unwrap_or_else(|| hermes_core::token_urlsafe(32));
         Self {
             auth_required,
             session_token,
@@ -230,7 +230,7 @@ impl Auth {
         if t.len() >= MAX_WINDOW_TICKETS {
             return None;
         }
-        let ticket = util::token_urlsafe(32);
+        let ticket = hermes_core::token_urlsafe(32);
         t.insert(ticket.clone(), now + self.ttl);
         Some(ticket)
     }
@@ -247,7 +247,7 @@ impl Auth {
 
     /// `/api/auth/ws-ticket`.
     pub fn mint_ws_ticket(&self) -> String {
-        let t = util::token_urlsafe(32);
+        let t = hermes_core::token_urlsafe(32);
         let now = Instant::now();
         let mut m = self.ws_tickets.lock().unwrap_or_else(|e| e.into_inner());
         m.retain(|_, exp| *exp > now);
@@ -268,8 +268,8 @@ impl Auth {
     pub fn has_valid_token(&self, headers: &HeaderMap) -> bool {
         let h = |k: &str| headers.get(k).and_then(|v| v.to_str().ok()).unwrap_or("");
         let tok = h(SESSION_HEADER);
-        (!tok.is_empty() && util::secrets_match(tok, &self.session_token))
-            || util::secrets_match(
+        (!tok.is_empty() && hermes_core::secrets_match(tok, &self.session_token))
+            || hermes_core::secrets_match(
                 h("authorization"),
                 &format!("Bearer {}", self.session_token),
             )
@@ -327,7 +327,7 @@ fn browser_says_other_page(headers: &HeaderMap) -> bool {
 }
 
 fn now_secs() -> u64 {
-    util::now() as u64
+    hermes_core::now() as u64
 }
 
 /// One cookie value.
@@ -444,7 +444,7 @@ pub async fn launch_page(State(st): State<super::DashState>, headers: HeaderMap)
         return detail(404, "Private Webapp window handoff is unavailable");
     }
     let p = prefix(&headers);
-    let nonce = util::token_urlsafe(16);
+    let nonce = hermes_core::token_urlsafe(16);
     let base = serde_json::to_string(&p)
         .unwrap_or_default()
         .replace("</", "<\\/");

@@ -12,8 +12,8 @@ pub mod responses;
 
 use crate::transport::{ChatRequest, Transport};
 use crate::{effort, profiles, url};
+use hermes_core::sha256_hex;
 use serde_json::{Map, Value, json};
-use sha2::{Digest, Sha256};
 
 /// Reasoning carrier bits an assistant wire copy may carry.
 pub const RC: u8 = 1;
@@ -242,95 +242,6 @@ pub fn reapply_reasoning_echo(messages: &mut [Value], pad: bool, carriers: Optio
     }
 }
 
-/// Python `json.dumps(v, sort_keys=True, ensure_ascii=False, separators=(",", ":"))`.
-pub fn canonical_json(v: &Value) -> String {
-    fn sorted(v: &Value) -> Value {
-        match v {
-            Value::Object(o) => {
-                let mut keys: Vec<&String> = o.keys().collect();
-                keys.sort();
-                Value::Object(
-                    keys.into_iter()
-                        .map(|k| (k.clone(), sorted(&o[k])))
-                        .collect(),
-                )
-            }
-            Value::Array(a) => Value::Array(a.iter().map(sorted).collect()),
-            other => other.clone(),
-        }
-    }
-    serde_json::to_string(&sorted(v)).unwrap_or_default()
-}
-
-/// Python `json.dumps(v)` with default settings (`", "`/`": "` separators, `ensure_ascii`, insertion order).
-pub fn py_json(v: &Value) -> String {
-    fn esc(s: &str, out: &mut String) {
-        out.push('"');
-        for c in s.chars() {
-            match c {
-                '"' => out.push_str("\\\""),
-                '\\' => out.push_str("\\\\"),
-                '\n' => out.push_str("\\n"),
-                '\r' => out.push_str("\\r"),
-                '\t' => out.push_str("\\t"),
-                '\u{8}' => out.push_str("\\b"),
-                '\u{c}' => out.push_str("\\f"),
-                c if (c as u32) < 0x20 || (c as u32) > 0x7f => {
-                    let mut buf = [0u16; 2];
-                    for u in c.encode_utf16(&mut buf) {
-                        out.push_str(&format!("\\u{u:04x}"));
-                    }
-                }
-                c => out.push(c),
-            }
-        }
-        out.push('"');
-    }
-    fn go(v: &Value, out: &mut String) {
-        match v {
-            Value::Null => out.push_str("null"),
-            Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
-            Value::Number(n) => match n.as_f64().filter(|_| n.is_f64()) {
-                Some(f) if f.is_finite() && f.fract() == 0.0 && f.abs() < 1e16 => {
-                    out.push_str(&format!("{f:.1}"))
-                }
-                _ => out.push_str(&n.to_string()),
-            },
-            Value::String(s) => esc(s, out),
-            Value::Array(a) => {
-                out.push('[');
-                for (i, x) in a.iter().enumerate() {
-                    if i > 0 {
-                        out.push_str(", ");
-                    }
-                    go(x, out);
-                }
-                out.push(']');
-            }
-            Value::Object(o) => {
-                out.push('{');
-                for (i, (k, x)) in o.iter().enumerate() {
-                    if i > 0 {
-                        out.push_str(", ");
-                    }
-                    esc(k, out);
-                    out.push_str(": ");
-                    go(x, out);
-                }
-                out.push('}');
-            }
-        }
-    }
-    let mut out = String::new();
-    go(v, &mut out);
-    out
-}
-
-pub(super) fn sha256_hex(s: &str) -> String {
-    let d = Sha256::digest(s.as_bytes());
-    d.iter().map(|b| format!("{b:02x}")).collect()
-}
-
 /// `_cache_scope_from_session_id`: cron fires share one scope per job.
 pub fn cache_scope(session_id: Option<&str>) -> String {
     let sid = session_id.unwrap_or("");
@@ -400,11 +311,14 @@ pub fn content_cache_key(instructions: &str, tools: &[Value], scope: &str) -> Op
                 .unwrap_or_default()
         };
         sorted.sort_by_key(|t| key(t));
-        canonical_json(&Value::Array(sorted.into_iter().cloned().collect()))
+        hermes_core::pyjson::dumps(
+            &Value::Array(sorted.into_iter().cloned().collect()),
+            hermes_core::pyjson::Style::UNICODE.sorted().compact(),
+        )
     };
     Some(format!(
         "pck_{}",
-        &sha256_hex(&format!("{scope}\0{instructions}\0{tools_part}"))[..24]
+        &sha256_hex(format!("{scope}\0{instructions}\0{tools_part}"))[..24]
     ))
 }
 

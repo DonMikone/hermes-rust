@@ -13,16 +13,16 @@ use super::split::split_command_line;
 
 /// `os.path.expanduser` for a leading `~` / `~/`.
 pub(crate) fn expanduser(s: &str) -> String {
-    let home = || std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE"));
+    let home = std::env::home_dir;
     if s == "~" {
-        return home().unwrap_or_else(|_| s.into());
+        return home().map_or_else(|| s.into(), |h| h.to_string_lossy().into_owned());
     }
     match (
         s.strip_prefix("~/")
             .or_else(|| s.strip_prefix("~\\").filter(|_| cfg!(windows))),
         home(),
     ) {
-        (Some(rest), Ok(h)) => Path::new(&h).join(rest).to_string_lossy().into_owned(),
+        (Some(rest), Some(h)) => h.join(rest).to_string_lossy().into_owned(),
         _ => s.to_owned(),
     }
 }

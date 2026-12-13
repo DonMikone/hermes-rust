@@ -140,7 +140,7 @@ fn uninstall(home: &Path, name: &str, yes: bool) -> i32 {
 }
 
 fn find_project_root() -> Option<PathBuf> {
-    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let home = std::env::home_dir();
     let mut cur = std::env::current_dir().ok()?;
     loop {
         if cur.join(".git").exists() {
@@ -229,7 +229,7 @@ fn trust(home: &Path, path: Option<&str>, untrust: bool) -> i32 {
 }
 
 /// Entry.
-pub fn run(home: &Path, a: SkillsArgs) -> i32 {
+pub(crate) fn run(home: &Path, a: SkillsArgs) -> i32 {
     match a.command.unwrap_or(SkillsCmd::List {
         source: "all".into(),
         enabled_only: false,

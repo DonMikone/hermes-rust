@@ -125,18 +125,8 @@ fn number(value: &Value, place: &str) -> Result<f64, String> {
         },
         _ => Err(format!(
             "{place} must be a non-negative number, not {}",
-            py_repr(value)
+            hermes_core::pyjson::py_repr(value)
         )),
-    }
-}
-
-fn py_repr(value: &Value) -> String {
-    match value {
-        Value::String(s) => format!("'{s}'"),
-        Value::Bool(true) => "True".into(),
-        Value::Bool(false) => "False".into(),
-        Value::Null => "None".into(),
-        other => other.to_string(),
     }
 }
 
@@ -219,7 +209,7 @@ pub fn parse_cost_policy(
         Some(other) => {
             return Err(format!(
                 "{place} cost_unit must be a short non-empty label, not {}",
-                py_repr(other)
+                hermes_core::pyjson::py_repr(other)
             ));
         }
     };

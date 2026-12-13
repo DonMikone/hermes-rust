@@ -6,7 +6,10 @@ use std::io::Write;
 use std::path::Path;
 
 /// Apply the installer's config writes (`hermes_rs.stt.quant`, `stt.provider`, …).
-pub fn apply_config(home: &Path, writes: Vec<(String, serde_json::Value)>) -> Result<(), String> {
+pub(crate) fn apply_config(
+    home: &Path,
+    writes: Vec<(String, serde_json::Value)>,
+) -> Result<(), String> {
     for (k, v) in writes {
         hermes_core::config::write_config_key(home, &k, Some(v)).map_err(|e| e.to_string())?;
     }
@@ -14,7 +17,7 @@ pub fn apply_config(home: &Path, writes: Vec<(String, serde_json::Value)>) -> Re
 }
 
 /// `stt install [--quant Q] [--language L]`; returns the exit code.
-pub async fn install(home: &Path, quant: Option<&str>, language: Option<&str>) -> i32 {
+pub(crate) async fn install(home: &Path, quant: Option<&str>, language: Option<&str>) -> i32 {
     let config = hermes_core::Config::load(home).unwrap_or_default();
     let quant = match quant {
         Some(q) => q.to_string(),
@@ -69,7 +72,7 @@ pub async fn install(home: &Path, quant: Option<&str>, language: Option<&str>) -
 }
 
 /// Entry.
-pub fn run(home: &Path, a: SttArgs) -> i32 {
+pub(crate) fn run(home: &Path, a: SttArgs) -> i32 {
     match a.command {
         SttCmd::Install { quant, language } => {
             if let Err(code) = crate::python_owner_guard(home) {

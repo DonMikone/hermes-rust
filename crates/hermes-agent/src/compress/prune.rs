@@ -3,6 +3,7 @@
 //! stale-tail demotion (`context_compressor.py`, `context_compressor_prune.py`, `context_compressor_tail.py`).
 
 use super::text::*;
+use hermes_core::pyjson::py_str;
 use hermes_llm::Message;
 use serde_json::{Map, Value};
 use std::collections::{HashMap, HashSet};
@@ -272,7 +273,7 @@ fn arg(args: &Map<String, Value>, key: &str, default: &str) -> String {
 fn failure_suffix(reason: Option<&Value>, label: &str) -> String {
     let preview = match reason {
         None | Some(Value::Null) => String::new(),
-        Some(v) if !hermes_tools::pyjson::truthy(Some(v)) => String::new(),
+        Some(v) if !hermes_core::config::truthy(v) => String::new(),
         Some(v) => head(
             &py_str(v).split_whitespace().collect::<Vec<_>>().join(" "),
             80,
@@ -288,7 +289,9 @@ fn failure_suffix(reason: Option<&Value>, label: &str) -> String {
 
 fn payload_failure_suffix(p: &Map<String, Value>) -> String {
     let error = p.get("error");
-    if !hermes_tools::pyjson::truthy(error) && p.get("success") != Some(&Value::Bool(false)) {
+    if !error.is_some_and(hermes_core::config::truthy)
+        && p.get("success") != Some(&Value::Bool(false))
+    {
         return String::new();
     }
     failure_suffix(error, "FAILED")
@@ -446,11 +449,14 @@ fn clarify_summary(content: &str) -> String {
         return "[clarify] asked user a question".into();
     }
     let ser = if answers.len() == 1 {
-        hermes_tools::pyjson::dumps(&Value::String(answers.remove(0)), false)
+        hermes_core::pyjson::dumps(
+            &Value::String(answers.remove(0)),
+            hermes_core::pyjson::Style::UNICODE,
+        )
     } else {
-        hermes_tools::pyjson::dumps(
+        hermes_core::pyjson::dumps(
             &Value::Array(answers.into_iter().map(Value::String).collect()),
-            false,
+            hermes_core::pyjson::Style::UNICODE,
         )
     };
     elide(
@@ -481,7 +487,7 @@ pub fn summarize_tool_result(tool: &str, raw_args: &str, content: &str) -> Strin
         return r;
     }
     let n = clen(content);
-    let len = commas(n as i64);
+    let len = hermes_core::group_thousands(n as i64);
     let out_text = tool_output_text(tool, content);
     let lines = if out_text.trim().is_empty() {
         0
@@ -502,7 +508,7 @@ pub fn summarize_tool_result(tool: &str, raw_args: &str, content: &str) -> Strin
             if !f.is_empty() {
                 return format!("[write_file] {}{f}", arg(&args, "path", "?"));
             }
-            let written = if hermes_tools::pyjson::truthy(args.get("content")) {
+            let written = if args.get("content").is_some_and(hermes_core::config::truthy) {
                 (str_arg(&args, "content", "").matches('\n').count() + 1).to_string()
             } else {
                 "?".into()
@@ -530,8 +536,10 @@ pub fn summarize_tool_result(tool: &str, raw_args: &str, content: &str) -> Strin
                 .get("patch")
                 .and_then(Value::as_str)
                 .is_some_and(|b| !b.trim().is_empty());
-            let replace = hermes_tools::pyjson::truthy(args.get("path"))
-                || hermes_tools::pyjson::truthy(args.get("old_string"));
+            let replace = args.get("path").is_some_and(hermes_core::config::truthy)
+                || args
+                    .get("old_string")
+                    .is_some_and(hermes_core::config::truthy);
             let shape = if body != replace {
                 if body { "patch" } else { "replace" }
             } else if body {
@@ -573,7 +581,7 @@ pub fn summarize_tool_result(tool: &str, raw_args: &str, content: &str) -> Strin
                 Some(Value::Object(o)) => o
                     .get("url")
                     .or_else(|| o.get("href"))
-                    .filter(|v| hermes_tools::pyjson::truthy(Some(v)))
+                    .filter(|v| hermes_core::config::truthy(v))
                     .map_or("?".into(), py_str),
                 _ => "?".into(),
             };
@@ -796,7 +804,7 @@ fn lean_recovery_stub(tool: &str, len: usize, session_id: &str) -> String {
     format!(
         "[{} output demoted at compaction — {} chars preserved in session history.{hint}]",
         if tool.is_empty() { "tool" } else { tool },
-        commas(len as i64)
+        hermes_core::group_thousands(len as i64)
     )
 }
 
@@ -862,7 +870,10 @@ pub fn rewrite(m: &mut Message, content: Value) {
 
 fn tool_result_parts(content: Option<&Value>) -> Option<&Value> {
     match content {
-        Some(Value::Object(o)) if hermes_tools::pyjson::truthy(o.get("_multimodal")) => {
+        Some(Value::Object(o))
+            if o.get("_multimodal")
+                .is_some_and(hermes_core::config::truthy) =>
+        {
             o.get("content")
         }
         c => c,
@@ -897,11 +908,12 @@ fn replace_image_parts(content: Option<&Value>, placeholder: &str) -> Option<Val
 /// `_strip_images_from_tool_msg`: true when rewritten.
 fn strip_images_from_tool_msg(m: &mut Message) -> bool {
     if let Some(Value::Object(o)) = &m.content
-        && hermes_tools::pyjson::truthy(o.get("_multimodal"))
+        && o.get("_multimodal")
+            .is_some_and(hermes_core::config::truthy)
     {
         let summary = o
             .get("text_summary")
-            .filter(|v| hermes_tools::pyjson::truthy(Some(v)))
+            .filter(|v| hermes_core::config::truthy(v))
             .map_or("[screenshot removed to save context]".to_string(), py_str);
         rewrite(
             m,
@@ -961,7 +973,7 @@ pub fn strip_historical_media(msgs: &mut [Message], spared: &std::ops::Range<usi
             continue;
         }
         if m.role == "tool"
-            && matches!(&m.content, Some(Value::Object(o)) if hermes_tools::pyjson::truthy(o.get("_multimodal")))
+            && matches!(&m.content, Some(Value::Object(o)) if o.get("_multimodal").is_some_and(hermes_core::config::truthy))
         {
             if content_has_images(tool_result_parts(m.content.as_ref())) {
                 strip_images_from_tool_msg(m);
@@ -1011,7 +1023,10 @@ pub fn demote_tool_result_at(
     }
     match &m.content {
         Some(Value::Array(_)) => return strip_images_from_tool_msg(&mut msgs[i]),
-        Some(Value::Object(o)) if hermes_tools::pyjson::truthy(o.get("_multimodal")) => {
+        Some(Value::Object(o))
+            if o.get("_multimodal")
+                .is_some_and(hermes_core::config::truthy) =>
+        {
             return strip_images_from_tool_msg(&mut msgs[i]);
         }
         _ => {}
@@ -1047,7 +1062,7 @@ fn unread_excerpt_stub(tool: &str, args: &str, content: &str) -> String {
         "{summary} — the full output was demoted unread; its first {n} and last {n} chars follow. Re-read the rest from the source (or page it with a narrower command) rather than re-running this call.\n--- begin excerpt ---\n{}\n--- end of head / start of tail ---\n{}\n--- end excerpt ---",
         head(&out, UNREAD_STUB_EXCERPT_CHARS),
         tail(&out, UNREAD_STUB_EXCERPT_CHARS),
-        n = commas(UNREAD_STUB_EXCERPT_CHARS as i64)
+        n = hermes_core::group_thousands(UNREAD_STUB_EXCERPT_CHARS as i64)
     )
 }
 

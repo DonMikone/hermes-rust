@@ -11,9 +11,10 @@ use tokio::sync::mpsc;
 use tracing::{debug, warn};
 
 use super::consent::utc_now_iso;
-use super::payload::{Payload, py_dumps};
+use super::payload::Payload;
 use super::spec::{ToolMatcher, py_int};
 use super::{TOOL_EVENTS, VALID_HOOKS};
+use hermes_core::pyjson::{Style, to_string};
 
 pub const DEFAULT_TIMEOUT_SECONDS: u64 = 10;
 pub const MAX_TIMEOUT_SECONDS: i64 = 60;
@@ -122,7 +123,7 @@ pub fn parse_single_target(index: usize, raw: &Value) -> Option<WebhookTarget> {
             Some(e) => events.push(e.to_owned()),
             None => warn!(
                 "{p}: unknown event {} ignored (valid: {valid_list})",
-                hermes_core::yaml11::py_repr(ev)
+                hermes_core::pyjson::py_repr(ev)
             ),
         }
     }
@@ -151,7 +152,7 @@ pub fn parse_single_target(index: usize, raw: &Value) -> Option<WebhookTarget> {
         Some(v) => py_int(v).unwrap_or_else(|| {
             warn!(
                 "{p}.timeout must be an int (got {}); using default {DEFAULT_TIMEOUT_SECONDS}s",
-                hermes_core::yaml11::py_repr(v)
+                hermes_core::pyjson::py_repr(v)
             );
             DEFAULT_TIMEOUT_SECONDS as i64
         }),
@@ -207,7 +208,7 @@ pub fn hmac_sha256_hex(key: &[u8], body: &[u8]) -> String {
         .chain_update(pad(0x5c))
         .chain_update(inner)
         .finalize();
-    outer.iter().map(|b| format!("{b:02x}")).collect()
+    hermes_core::hex(&outer)
 }
 
 /// One queued POST.
@@ -231,13 +232,16 @@ pub fn build_delivery(
 ) -> Delivery {
     let delivery_id = uuid::Uuid::new_v4().simple().to_string();
     let ts = utc_now_iso();
-    let body = py_dumps(&Payload {
-        event,
-        kwargs,
-        profile,
-        cwd,
-        delivery: Some((&delivery_id, &ts)),
-    })
+    let body = to_string(
+        &Payload {
+            event,
+            kwargs,
+            profile,
+            cwd,
+            delivery: Some((&delivery_id, &ts)),
+        },
+        Style::UNICODE,
+    )
     .into_bytes();
     let mut headers = vec![
         ("Content-Type", "application/json".to_owned()),

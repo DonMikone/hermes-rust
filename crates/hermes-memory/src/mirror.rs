@@ -8,12 +8,12 @@ use std::path::Path;
 use std::sync::LazyLock;
 
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
 use crate::articles::{Article, Store, derive_description, derive_title};
 use crate::builtin::{ENTRY_DELIMITER, chars, file_name, parse_entries};
 use crate::fsutil::{self, FileLock};
 use crate::{MemoryConfig, MemoryError, Target};
+use hermes_core::fsutil::{Mode, atomic_write};
 
 pub const STATE_FILE: &str = ".mirror-state.json";
 
@@ -23,13 +23,6 @@ struct FileState {
     sha256: String,
     /// SHA-256 of each mirrored entry.
     entries: Vec<String>,
-}
-
-fn sha(s: &str) -> String {
-    Sha256::digest(s.as_bytes())
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
 }
 
 /// Entries mirrored for `target` (longest prefix of the prompt order within the char limit) and
@@ -139,14 +132,19 @@ pub(crate) fn sync(
         let previous = state.get(name);
         if import
             && let Some(raw) = &raw
-            && previous.is_none_or(|p| p.sha256 != sha(raw))
+            && previous.is_none_or(|p| p.sha256 != hermes_core::sha256_hex(raw))
         {
             let mut known: HashSet<String> = previous
                 .map(|p| p.entries.iter().cloned().collect())
                 .unwrap_or_default();
-            known.extend(mirror_entries(store, cfg, target)?.0.iter().map(|e| sha(e)));
+            known.extend(
+                mirror_entries(store, cfg, target)?
+                    .0
+                    .iter()
+                    .map(hermes_core::sha256_hex),
+            );
             for entry in parse_entries(raw) {
-                if !known.contains(&sha(&entry)) {
+                if !known.contains(&hermes_core::sha256_hex(&entry)) {
                     import_entry(store, target, &entry, now)?;
                 }
             }
@@ -154,19 +152,23 @@ pub(crate) fn sync(
         let (entries, _) = mirror_entries(store, cfg, target)?;
         let text = entries.join(ENTRY_DELIMITER);
         if raw.as_deref() != Some(text.as_str()) && (raw.is_some() || !text.is_empty()) {
-            fsutil::atomic_write(&path, text.as_bytes(), ".mem_")?;
+            atomic_write(&path, text.as_bytes(), Mode::OverwriteAs(0o600))?;
         }
         state.insert(
             name.to_owned(),
             FileState {
-                sha256: sha(&text),
-                entries: entries.iter().map(|e| sha(e)).collect(),
+                sha256: hermes_core::sha256_hex(&text),
+                entries: entries.iter().map(hermes_core::sha256_hex).collect(),
             },
         );
     }
     let json = serde_json::to_string_pretty(&state).map_err(std::io::Error::other)?;
     if old_state.as_deref() != Some(json.as_str()) {
-        fsutil::atomic_write(&dir.join(STATE_FILE), json.as_bytes(), ".mirror_")?;
+        atomic_write(
+            &dir.join(STATE_FILE),
+            json.as_bytes(),
+            Mode::OverwriteAs(0o600),
+        )?;
     }
     Ok(())
 }

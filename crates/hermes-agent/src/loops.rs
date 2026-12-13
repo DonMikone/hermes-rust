@@ -6,16 +6,15 @@
 
 use crate::goals::{GoalEnv, GoalManager, JudgeFn, judge_goal, plural};
 use hermes_core::Config;
-use hermes_state::{Store, now};
+use hermes_core::now;
+use hermes_state::Store;
 use serde_json::{Map, Value, json};
-use sha2::{Digest, Sha256};
 use std::sync::{Arc, LazyLock};
 
 pub const DEFAULT_MIN_INTERVAL_SECONDS: i64 = 30;
 pub const DEFAULT_MAX_TICKS: i64 = 100;
 pub const DEFAULT_SELF_PACED_FLOOR_SECONDS: i64 = 60;
 pub const DEFAULT_SELF_PACED_CEILING_SECONDS: i64 = 15 * 60;
-pub const LOOP_COMPLETE_MARKER: &str = "LOOP_COMPLETE";
 const META_PREFIX: &str = "loop:";
 
 pub const WAKEUP_PROMPT_TEMPLATE: &str = "[/loop wakeup #{tick}{cadence}]\nRecurring task: {prompt}\n\nThis is an automatic wakeup from the /loop the user set. Perform the task now against the CURRENT state (re-check files, processes, or services fresh — do not assume anything from earlier iterations still holds). Report concisely what you found or did this iteration.\nIf the task is now complete, no longer applicable, or the thing you were watching has finished, say so and end your reply with LOOP_COMPLETE on its own line — that stops the loop.";
@@ -108,7 +107,7 @@ pub fn parse_loop_args(text: &str) -> LoopArgs {
             _ => {
                 r.error = Some(format!(
                     "--times expects a positive integer, got {}",
-                    hermes_core::yaml11::py_repr(&Value::String(val))
+                    hermes_core::pyjson::py_repr(&Value::String(val))
                 ));
                 return r;
             }
@@ -238,7 +237,7 @@ impl LoopState {
             "paused_reason": self.paused_reason, "last_stop_reason": self.last_stop_reason,
             "route": self.route, "queued_turn": self.queued_turn, "quiet": self.quiet,
         });
-        hermes_state::pyfmt::json_dumps(&v, false)
+        hermes_core::pyjson::dumps(&v, hermes_core::pyjson::Style::DEFAULT)
     }
 
     pub fn from_json(raw: &str) -> Option<Self> {
@@ -344,7 +343,7 @@ fn digest_response(response: &str) -> String {
     let t = DATE.replace_all(&t, "");
     let t = DUR.replace_all(&t, "");
     let t = WS.replace_all(&t, " ");
-    hermes_tools::files::tracking::hex(&Sha256::digest(t.as_bytes()))
+    hermes_core::sha256_hex(t.as_bytes())
 }
 
 fn dash(r: &Option<String>) -> String {

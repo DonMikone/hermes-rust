@@ -46,8 +46,9 @@ pub fn profile_suffix(home: &Path, native_home: &Path, default_root: &Path) -> S
     if home == native_home {
         return String::new();
     }
-    profile_name_from_home(home, default_root)
-        .unwrap_or_else(|| crate::hex(&Sha256::digest(home.to_string_lossy().as_bytes())[..4]))
+    profile_name_from_home(home, default_root).unwrap_or_else(|| {
+        hermes_core::hex(&Sha256::digest(home.to_string_lossy().as_bytes())[..4])
+    })
 }
 
 /// `--profile <name>` arguments for a named profile home.
@@ -1076,7 +1077,7 @@ mod tests {
         // Outside the profile root (Docker /opt/data, temp homes): short path hash.
         let other = profile_suffix(Path::new("/opt/data"), root, root);
         assert_eq!(other.len(), 8);
-        assert_eq!(other, crate::hex(&Sha256::digest(b"/opt/data")[..4]));
+        assert_eq!(other, hermes_core::hex(&Sha256::digest(b"/opt/data")[..4]));
         assert_eq!(
             profile_name_from_home(&root.join("profiles/Bad Name"), root),
             None

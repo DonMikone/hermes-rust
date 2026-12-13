@@ -676,7 +676,7 @@ impl ServerTask {
             cwd: cfg.get("cwd").and_then(Value::as_str).map(PathBuf::from),
         };
         *self.resolved_identity.lock().expect("identity") =
-            Some(crate::util::sha256_hex(format!("{launch:?}").as_bytes()));
+            Some(hermes_core::sha256_hex(format!("{launch:?}").as_bytes()));
         let (tx, rx) = mpsc::unbounded_channel();
         let stdio = StdioTransport::spawn(&self.name, &self.env.home, &launch, tx).await?;
         let (events_tx, events_rx) = mpsc::unbounded_channel();
@@ -747,7 +747,7 @@ impl ServerTask {
             cfg.get("ssl_verify"),
             resolve_client_cert(&self.name, &cfg.cfg)?.as_ref(),
         )?;
-        *self.resolved_identity.lock().expect("identity") = Some(crate::util::sha256_hex(
+        *self.resolved_identity.lock().expect("identity") = Some(hermes_core::sha256_hex(
             format!("{url}{headers:?}").as_bytes(),
         ));
         Ok(HttpSettings {
@@ -1514,7 +1514,7 @@ fn header_auth_key(cfg: &ServerConfig, profile: &str) -> String {
     if let Some(ih) = cfg.identity_header(profile) {
         headers.push(ih);
     }
-    crate::util::sha256_hex(
+    hermes_core::sha256_hex(
         format!(
             "{:?}|{headers:?}|{}|{:?}|{:?}",
             cfg.url(),

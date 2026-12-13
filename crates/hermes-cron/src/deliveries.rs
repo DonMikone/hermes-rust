@@ -10,10 +10,9 @@ use serde_json::{Map, Value};
 use crate::Result;
 use crate::ledger::{add_column_if_missing, in_txn, open_db, row_map};
 use crate::procs::{owner_is_live, process_start_time, process_token};
-use crate::store::{CronStore, Job, py_json_with};
+use crate::store::{CronStore, Job};
 
 pub const MAX_TERMINAL_DELIVERIES: i64 = 1000;
-pub const DEFAULT_DELIVERY_WAIT_TIMEOUT_SECONDS: f64 = 300.0;
 const TERMINAL: [&str; 4] = ["delivered", "failed", "unknown", "suppressed"];
 
 /// Rows this process is sending right now (`_ACTIVE_DELIVERIES`).
@@ -129,7 +128,7 @@ fn job_json(job: &Job) -> String {
         .into_iter()
         .map(|(k, v)| (k.clone(), sort_value(v)))
         .collect();
-    py_json_with(&Value::Object(m), false)
+    hermes_core::pyjson::dumps(&Value::Object(m), hermes_core::pyjson::Style::UNICODE)
 }
 
 fn sort_value(v: &Value) -> Value {
@@ -388,7 +387,10 @@ pub fn drain(
         };
         let id = row.execution_id.clone();
         let error = send(&mut row);
-        let suppressed = crate::jobs::truthy(row.job.get("_notification_all_targets_suppressed"));
+        let suppressed = row
+            .job
+            .get("_notification_all_targets_suppressed")
+            .is_some_and(hermes_core::config::truthy);
         let finished = finish(store, &id, error.as_deref(), suppressed);
         active().remove(&id);
         if finished? {
@@ -501,53 +503,6 @@ fn settle_job_record(
     job.insert("last_delivery_error".into(), err_v);
     txn.save(jobs, &[], false)?;
     Ok(true)
-}
-
-/// `_terminalize_wait_timeout`: a still-pending row stays queued (deferral, `""`); a row caught
-/// mid-send is fenced `unknown`.
-pub fn terminalize_wait_timeout(store: &CronStore, execution_id: &str) -> Result<String> {
-    let now = store.now_iso();
-    txn(store, |c| {
-        let status: Option<String> = c
-            .query_row(
-                "SELECT status FROM deliveries WHERE execution_id=?",
-                [execution_id],
-                |r| r.get(0),
-            )
-            .optional()?;
-        if status.as_deref() == Some("pending") {
-            tracing::warn!(
-                "Cron delivery {execution_id}: no live gateway within the wait budget; left queued for the next gateway"
-            );
-            return Ok(String::new());
-        }
-        c.execute(
-            "UPDATE deliveries SET status='unknown', finished_at=?, error=? WHERE execution_id=? AND status='delivering'",
-            params![now, "timed out while gateway delivery was in progress; outcome is unknown and was not retried", execution_id],
-        )?;
-        let row = c
-            .query_row(
-                "SELECT status, error FROM deliveries WHERE execution_id=?",
-                [execution_id],
-                row_map,
-            )
-            .optional()?;
-        prune_terminal(c)?;
-        Ok(match row {
-            None => "timed out waiting for live gateway delivery".into(),
-            Some(r) => {
-                let st = r.get("status").and_then(Value::as_str).unwrap_or("");
-                if matches!(st, "delivered" | "suppressed") {
-                    String::new()
-                } else {
-                    r.get("error")
-                        .and_then(Value::as_str)
-                        .filter(|e| !e.is_empty())
-                        .map_or_else(|| format!("delivery {st}"), str::to_owned)
-                }
-            }
-        })
-    })
 }
 
 /// Whether a status is terminal.

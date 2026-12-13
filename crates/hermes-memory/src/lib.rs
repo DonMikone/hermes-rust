@@ -14,7 +14,6 @@ pub mod builtin;
 mod fsutil;
 pub mod mirror;
 pub mod okf;
-mod pyjson;
 pub mod sqlite;
 pub mod switch;
 pub mod threat;
@@ -106,18 +105,6 @@ impl Default for MemoryConfig {
     }
 }
 
-/// Upstream `utils.env.is_truthy_value`.
-fn is_truthy_value(v: Option<&Value>, default: bool) -> bool {
-    match v {
-        None | Some(Value::Null) => default,
-        Some(Value::String(s)) => matches!(
-            s.trim().to_lowercase().as_str(),
-            "1" | "true" | "yes" | "on"
-        ),
-        other => pyjson::truthy(other),
-    }
-}
-
 fn as_usize(v: Option<&Value>, default: usize) -> usize {
     match v {
         Some(Value::Number(n)) => n.as_u64().map_or(default, |n| n as usize),
@@ -134,7 +121,7 @@ impl MemoryConfig {
         let backend = match cfg.get("hermes_rs.memory.backend") {
             None | Some(Value::Null) => Backend::Builtin,
             Some(v) => {
-                let s = pyjson::py_str(v);
+                let s = hermes_core::pyjson::py_str(v);
                 Backend::parse(s.trim()).ok_or_else(|| {
                     format!("hermes_rs.memory.backend: unknown backend '{s}' (valid: builtin, okf, sqlite)")
                 })?
@@ -143,8 +130,11 @@ impl MemoryConfig {
         Ok(MemoryConfig {
             memory_char_limit: as_usize(cfg.get("memory.memory_char_limit"), d.memory_char_limit),
             user_char_limit: as_usize(cfg.get("memory.user_char_limit"), d.user_char_limit),
-            memory_enabled: is_truthy_value(cfg.get("memory.memory_enabled"), true),
-            user_profile_enabled: is_truthy_value(cfg.get("memory.user_profile_enabled"), true),
+            memory_enabled: hermes_core::config::truthy_or(cfg.get("memory.memory_enabled"), true),
+            user_profile_enabled: hermes_core::config::truthy_or(
+                cfg.get("memory.user_profile_enabled"),
+                true,
+            ),
             backend,
             article_char_limit: as_usize(
                 cfg.get("hermes_rs.memory.article_char_limit"),
@@ -208,18 +198,6 @@ impl WriteGate for NoGate {
 }
 
 /// `1234567` → `"1,234,567"` (Python `f"{n:,}"`).
-pub(crate) fn group_thousands(n: usize) -> String {
-    let s = n.to_string();
-    let mut out = String::with_capacity(s.len() + s.len() / 3);
-    for (i, c) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    out
-}
-
 /// `<home>/memories`.
 pub fn memories_dir(home: &Path) -> PathBuf {
     home.join("memories")
@@ -318,14 +296,6 @@ impl Memory {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn thousands_grouping() {
-        assert_eq!(group_thousands(0), "0");
-        assert_eq!(group_thousands(999), "999");
-        assert_eq!(group_thousands(2200), "2,200");
-        assert_eq!(group_thousands(1234567), "1,234,567");
-    }
 
     #[test]
     fn config_resolution() {

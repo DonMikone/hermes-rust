@@ -5,8 +5,9 @@
 // ponytail: the curator-backup tarball fill (`fill_snapshot_from_curator_backup`) is out with the
 // curator; delete captures are the on-disk package only.
 
+use hermes_core::fsutil::{Mode, atomic_write};
+use hermes_core::pyjson::py_str;
 use serde_json::{Map, Value, json};
-use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -67,18 +68,13 @@ pub fn derive_actor(env: &Env) -> &'static str {
 }
 
 fn store_blob(env: &Env, data: &[u8]) -> std::io::Result<String> {
-    let digest = hex(&Sha256::digest(data));
+    let digest = hermes_core::sha256_hex(data);
     let dest = blobs_dir(env).join(&digest);
     if !dest.exists() {
-        fs::create_dir_all(blobs_dir(env))?;
-        let tmp = dest.with_file_name(format!(".tmp-{}-{digest}", &new_id()[..8]));
-        fs::write(&tmp, data)?;
-        fs::rename(&tmp, &dest)?;
+        atomic_write(&dest, data, Mode::Preserve)?;
     }
     Ok(digest)
 }
-
-pub use crate::files::tracking::hex;
 
 /// A fresh 12-hex id (`uuid4().hex[:12]`).
 pub fn new_id() -> String {
@@ -195,7 +191,10 @@ pub fn append_entry(
             .create(true)
             .append(true)
             .open(&path)?;
-        f.write_all((crate::pyjson::to_string(&entry) + "\n").as_bytes())?;
+        f.write_all(
+            (hermes_core::pyjson::dumps(&entry, hermes_core::pyjson::Style::UNICODE) + "\n")
+                .as_bytes(),
+        )?;
         drop(f);
         maintain_size(env);
         Ok(())
@@ -236,17 +235,12 @@ fn read_ledger(env: &Env) -> Option<Vec<u8>> {
     Some(s.strip_prefix('\u{feff}').unwrap_or(s).as_bytes().to_vec())
 }
 
-fn rewrite_ledger(path: &Path, lines: &[Vec<u8>], op: &str) -> std::io::Result<usize> {
+fn rewrite_ledger(path: &Path, lines: &[Vec<u8>]) -> std::io::Result<usize> {
     let mut data = lines.join(&b"\n"[..]);
     if !lines.is_empty() {
         data.push(b'\n');
     }
-    let tmp = path.with_file_name(format!(
-        "{}.{op}.tmp",
-        path.file_name().unwrap_or_default().to_string_lossy()
-    ));
-    fs::write(&tmp, &data)?;
-    fs::rename(&tmp, path)?;
+    atomic_write(path, &data, Mode::Preserve)?;
     Ok(data.len())
 }
 
@@ -306,7 +300,10 @@ fn compact_locked(env: &Env) -> (usize, usize, usize) {
                     let (b, a) = delta(&b, &a);
                     row["before"] = Value::Array(b);
                     row["after"] = Value::Array(a);
-                    out.push(crate::pyjson::to_string(&row).into_bytes());
+                    out.push(
+                        hermes_core::pyjson::dumps(&row, hermes_core::pyjson::Style::UNICODE)
+                            .into_bytes(),
+                    );
                 } else {
                     out.push(line.as_bytes().to_vec());
                 }
@@ -321,7 +318,7 @@ fn compact_locked(env: &Env) -> (usize, usize, usize) {
     if joined == raw {
         return (kept, raw.len(), raw.len());
     }
-    match rewrite_ledger(&ledger_path(env), &out, "compact") {
+    match rewrite_ledger(&ledger_path(env), &out) {
         Ok(n) => (kept, raw.len(), n),
         Err(_) => (kept, raw.len(), raw.len()),
     }
@@ -347,7 +344,7 @@ fn trim_oldest_locked(env: &Env, max_bytes: usize) -> usize {
     }
     kept.reverse();
     let dropped = lines.len() - kept.len();
-    if dropped == 0 || rewrite_ledger(&ledger_path(env), &kept, "trim").is_err() {
+    if dropped == 0 || rewrite_ledger(&ledger_path(env), &kept).is_err() {
         return 0;
     }
     dropped

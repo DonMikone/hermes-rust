@@ -263,7 +263,7 @@ pub fn task_extra_body(ctx: &Ctx, task: &str) -> Map<String, Value> {
         }
         None => tracing::warn!(
             "auxiliary.{task}.reasoning_effort {} is not a valid level (none, minimal, low, medium, high, xhigh, max, ultra) — ignoring",
-            hermes_core::yaml11::py_repr(effort)
+            hermes_core::pyjson::py_repr(effort)
         ),
     }
     out
@@ -959,7 +959,7 @@ pub fn extract_content_or_reasoning(msg: &Message, max_reasoning_chars: Option<u
                 .iter()
                 .find_map(|k| d.get(*k).filter(|v| hermes_core::config::truthy(v)));
             if let Some(s) = s {
-                let s = hermes_core::config::py_display(s).trim().to_string();
+                let s = hermes_core::pyjson::py_str(s).trim().to_string();
                 if !parts.contains(&s) {
                     parts.push(s);
                 }

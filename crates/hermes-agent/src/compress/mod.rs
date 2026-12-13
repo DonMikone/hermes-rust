@@ -22,6 +22,8 @@ pub mod text;
 pub mod turns;
 
 use futures::future::BoxFuture;
+use hermes_core::now;
+use hermes_core::pyjson::write_repr;
 use hermes_llm::Message;
 use hermes_llm::auxiliary::{AuxRequest, AuxResponse};
 use hermes_llm::error::{ApiError, ClassifiedError, ClassifyCtx, FailoverReason, classify};
@@ -43,45 +45,9 @@ use turns::*;
 
 pub const COMPACTION_STATUS: &str =
     "🗜️ Compacting context — summarizing earlier conversation so I can continue...";
-pub const COMPACTION_HEARTBEAT_STATUS: &str =
-    "🗜️ Compacting context — still summarizing earlier conversation so I can continue...";
 pub const COMPACTION_DONE_STATUS: &str = "✓ Context compaction complete — continuing turn...";
 pub const COMPRESSION_REFUSED_WOULD_GROW_WARNING: &str = "⚠️ Compression refused: the generated summary would have GROWN the conversation instead of shrinking it. No messages were dropped — conversation continues unchanged.";
 
-/// `🗜️ Context too large (~{tokens:,} tokens) — compressing ({attempt}/{cap})...`
-pub fn retry_too_large_status(tokens: usize, attempt: usize, cap: usize) -> String {
-    format!(
-        "🗜️ Context too large (~{} tokens) — compressing ({attempt}/{cap})...",
-        commas(tokens as i64)
-    )
-}
-/// `📦 Preflight compression: ~{tokens:,} tokens >= {threshold:,} threshold. This may take a moment.`
-pub fn preflight_status(tokens: usize, threshold: usize) -> String {
-    format!(
-        "📦 Preflight compression: ~{} tokens >= {} threshold. This may take a moment.",
-        commas(tokens as i64),
-        commas(threshold as i64)
-    )
-}
-/// `💤 Resumed after {idle_seconds}s idle — compacting ~{tokens:,} tokens before continuing.`
-pub fn idle_compaction_status(idle_seconds: u64, tokens: usize) -> String {
-    format!(
-        "💤 Resumed after {idle_seconds}s idle — compacting ~{} tokens before continuing.",
-        commas(tokens as i64)
-    )
-}
-/// `⚠ Context is over the compression threshold ... ({reason}) ...`
-pub fn overflow_blocked_warning(tokens: usize, threshold: usize, reason: &str) -> String {
-    format!(
-        "⚠ Context is over the compression threshold (~{} tokens >= {}) but compression is currently blocked ({reason}). The model may stop responding. Run /new to start a fresh session or /compress to retry immediately.",
-        commas(tokens as i64),
-        commas(threshold as i64)
-    )
-}
-/// `⚠️  Session compressed {n} times — accuracy may degrade. Consider /new to start fresh.`
-pub fn repeated_compression_warning(count: u32) -> Option<String> {
-    (count >= 2).then(|| format!("⚠️  Session compressed {count} times — accuracy may degrade. Consider /new to start fresh."))
-}
 /// `compression_aborted_warning`.
 pub fn compression_aborted_warning(summary_error: Option<&str>) -> String {
     format!(
@@ -110,7 +76,6 @@ const TIMEOUT_COOLDOWN_LADDER: [f64; 3] = [60.0, 300.0, 900.0];
 const CONSECUTIVE_OVERLOAD_ABORT_ESCALATION: u32 = 3;
 const FEASIBILITY_SKIP_MIDDLE_FRACTION: f64 = 0.10;
 const RESTART_HANDOFF_PROBE_EXTRA_MESSAGES: usize = 4;
-pub const SPLIT_FAILURE_COOLDOWN_SECONDS: f64 = 60.0;
 const SUMMARY_MISSING_CREDENTIAL_MARKERS: [&str; 3] = [
     "no api key was found",
     "no api key found",
@@ -234,7 +199,7 @@ fn cfg_flag(v: Option<&Value>, default: bool) -> bool {
     let s = match v {
         None => return default,
         Some(Value::Bool(b)) => return *b,
-        Some(v) => hermes_tools::pyjson::py_str(v),
+        Some(v) => hermes_core::pyjson::py_str(v),
     };
     matches!(s.to_lowercase().as_str(), "true" | "1" | "yes")
 }
@@ -430,11 +395,7 @@ pub struct Outcome {
     pub savings_pct: f64,
 }
 
-impl Outcome {
-    pub fn made_progress(&self) -> bool {
-        self.kind == OutcomeKind::Compressed
-    }
-}
+impl Outcome {}
 
 // ── failure classification ────────────────────────────────────────────────────────────────
 
@@ -530,7 +491,9 @@ fn classify_failure(e: &Fail, v: &ClassifiedError, status: Option<u16>) -> Failu
             || err.contains("timed out"),
         json_decode: err.contains("expecting value"),
         streaming_closed: v.reason == FailoverReason::SslCertVerification
-            || hermes_tools::pyjson::truthy(v.error_context.get("transport"))
+            || v.error_context
+                .get("transport")
+                .is_some_and(hermes_core::config::truthy)
             || matches!(e, Fail::Llm(LlmError::Transport(_))),
         empty_content: runtime
             && [
@@ -628,10 +591,6 @@ pub struct Compressor {
     pub pin_task_turn: bool,
 }
 
-fn now() -> f64 {
-    hermes_state::now()
-}
-
 impl Compressor {
     pub fn new(settings: Settings, model: ModelInfo) -> Self {
         let mut c = Compressor {
@@ -718,13 +677,6 @@ impl Compressor {
     }
     pub fn cooldown_remaining(&self) -> f64 {
         (self.summary_failure_cooldown_until - now()).max(0.0)
-    }
-
-    /// `on_session_reset`: per-session state cleared for /new, /reset and session end.
-    pub fn reset_session(&mut self) {
-        let fresh = Compressor::new(self.settings.clone(), self.model.clone());
-        let durable = self.durable.take();
-        *self = Compressor { durable, ..fresh };
     }
 
     // ── durable state (`DurableStateMixin`) ──
@@ -2186,18 +2138,18 @@ pub fn msg_budget_tokens(m: &Message, charge_thinking: bool) -> usize {
                 .map(|p| match p {
                     Value::Object(_) if is_image_part(p) => IMAGE_TOKEN_COST * CHARS_PER_TOKEN,
                     Value::Object(o) => o.get("text").and_then(Value::as_str).map_or(0, clen),
-                    other => clen(&hermes_tools::pyjson::py_str(other)),
+                    other => clen(&hermes_core::pyjson::py_str(other)),
                 })
                 .sum::<usize>()
                 / CHARS_PER_TOKEN
         }
         (None, None | Some(Value::Null)) => 0,
-        (None, Some(other)) => clen(&hermes_tools::pyjson::py_str(other)) / CHARS_PER_TOKEN,
+        (None, Some(other)) => clen(&hermes_core::pyjson::py_str(other)) / CHARS_PER_TOKEN,
     };
     let mut tokens = text_tokens + 10;
     for tc in tool_calls(m).iter().filter(|t| t.is_object()) {
         let mut s = String::new();
-        py_repr_value(tc, &mut s);
+        write_repr(tc, &mut s);
         tokens += estimate_tokens(&s);
     }
     if !charge_thinking {

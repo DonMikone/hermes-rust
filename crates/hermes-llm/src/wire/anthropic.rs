@@ -7,6 +7,7 @@
 use crate::effort::py_str;
 use crate::transport::ChatRequest;
 use crate::url;
+use hermes_core::pyjson::{Style, dumps};
 use serde_json::{Map, Value, json};
 
 pub const TOOL_STREAMING_BETA: &str = "fine-grained-tool-streaming-2025-05-14";
@@ -794,7 +795,7 @@ fn tool_result_content(m: &Value) -> Value {
             String::new()
         }
         Value::Bool(false) => String::new(),
-        v => super::py_json(v),
+        v => dumps(v, Style::DEFAULT),
     };
     Value::String(if s.is_empty() {
         "(no output)".into()

@@ -42,7 +42,7 @@ impl KeepAlive {
     /// Record a real reply's prompt split (the guaranteed-warm window starts now).
     pub fn note_reply(&mut self, _model: &str, cache_read: u64, prompt_tokens: u64) {
         self.last = Some((
-            hermes_state::now(),
+            hermes_core::now(),
             cache_read,
             prompt_tokens.saturating_sub(cache_read),
         ));
@@ -74,7 +74,7 @@ impl Agent {
         let model = self.provider.model().to_string();
         let api_mode = self.provider.api_mode().to_string();
         let provider = self.provider.provider().to_string();
-        let now = hermes_state::now();
+        let now = hermes_core::now();
         let started = {
             let mut w = self.warmer.warmer.lock().unwrap_or_else(|e| e.into_inner());
             w.start(StartArgs {
@@ -102,7 +102,7 @@ impl Agent {
                 tokio::time::sleep(std::time::Duration::from_secs_f64(delay)).await;
                 let run = {
                     let mut w = warmer.lock().unwrap_or_else(|e| e.into_inner());
-                    if w.admit(&pricing, false, &model, hermes_state::now())
+                    if w.admit(&pricing, false, &model, hermes_core::now())
                         .is_err()
                     {
                         return;
@@ -128,7 +128,7 @@ impl Agent {
                     cu.cache_write_tokens,
                     false,
                     None,
-                    hermes_state::now(),
+                    hermes_core::now(),
                 );
                 match next {
                     Ok(d) => delay = d,

@@ -14,10 +14,10 @@ use futures::future::BoxFuture;
 use regex::Regex;
 use serde_json::{Map, Value, json};
 
-use crate::pyjson;
 use crate::registry::tool_error;
 use crate::spec::{ToolCtx, ToolResult};
 use env::{Backend, ExecRequest, TermConfig};
+use hermes_core::pyjson;
 
 pub const FOREGROUND_MAX_TIMEOUT: i64 = 600;
 
@@ -57,11 +57,14 @@ fn error_json(
         m.insert("status".into(), s.into());
     }
     m.extend(extra);
-    pyjson::to_string(&Value::Object(m))
+    pyjson::dumps(&Value::Object(m), pyjson::Style::UNICODE)
 }
 
 fn blocked_json(error: &str, status: &str) -> String {
-    pyjson::to_string(&json!({"output": "", "exit_code": 1, "error": error, "status": status}))
+    pyjson::dumps(
+        &json!({"output": "", "exit_code": 1, "error": error, "status": status}),
+        pyjson::Style::UNICODE,
+    )
 }
 
 fn redact_error_text(ctx: &ToolCtx, s: &str) -> String {
@@ -111,12 +114,16 @@ async fn handle_inner(ctx: ToolCtx, args: Value) -> String {
         );
     }
     let notify = a.get("notify").filter(|v| !v.is_null());
-    let mut notify_on_complete = pyjson::truthy(a.get("notify_on_complete"));
+    let mut notify_on_complete = a
+        .get("notify_on_complete")
+        .is_some_and(hermes_core::config::truthy);
     let mut watch_patterns: Option<Vec<String>> = a
         .get("watch_patterns")
         .and_then(Value::as_array)
         .map(|l| l.iter().map(pyjson::py_str).collect());
-    let hb_raw = a.get("heartbeat").filter(|v| pyjson::truthy(Some(v)));
+    let hb_raw = a
+        .get("heartbeat")
+        .filter(|v| hermes_core::config::truthy(v));
     let mut heartbeat = match hb_raw {
         None => 0,
         Some(Value::Number(n)) if n.is_i64() && n.as_i64().unwrap_or(-1) >= 0 => {
@@ -128,11 +135,13 @@ async fn handle_inner(ctx: ToolCtx, args: Value) -> String {
             );
         }
     };
-    let persist = pyjson::truthy(a.get("persist_on_release"));
-    let background = pyjson::truthy(a.get("background"));
-    let pty = pyjson::truthy(a.get("pty"));
+    let persist = a
+        .get("persist_on_release")
+        .is_some_and(hermes_core::config::truthy);
+    let background = a.get("background").is_some_and(hermes_core::config::truthy);
+    let pty = a.get("pty").is_some_and(hermes_core::config::truthy);
     if !background {
-        if pyjson::truthy(notify)
+        if notify.is_some_and(hermes_core::config::truthy)
             || watch_patterns.as_ref().is_some_and(|w| !w.is_empty())
             || notify_on_complete
         {
@@ -398,11 +407,17 @@ pub async fn terminal_tool(ctx: &ToolCtx, command: Value, mut call: Call) -> Str
         return error_json(&msg, -1, Some("blocked"), extra);
     } else if !call.force {
         let desc = s("description").unwrap_or_else(|| "flagged as dangerous".into());
-        if pyjson::truthy(approval.get("user_approved")) {
+        if approval
+            .get("user_approved")
+            .is_some_and(hermes_core::config::truthy)
+        {
             approval_note = Some(format!(
                 "Command required approval ({desc}) and was approved by the user."
             ));
-        } else if pyjson::truthy(approval.get("smart_approved")) {
+        } else if approval
+            .get("smart_approved")
+            .is_some_and(hermes_core::config::truthy)
+        {
             approval_note = Some(format!(
                 "Command was flagged ({desc}) and auto-approved by smart approval."
             ));
@@ -446,8 +461,9 @@ pub async fn terminal_tool(ctx: &ToolCtx, command: Value, mut call: Call) -> Str
 }
 
 fn fatal_error(ctx: &ToolCtx, e: &str) -> String {
-    pyjson::to_string(
+    pyjson::dumps(
         &json!({"output": "", "exit_code": -1, "error": redact_error_text(ctx, &format!("Failed to execute command: {e}")), "status": "error"}),
+        pyjson::Style::UNICODE,
     )
 }
 
@@ -456,20 +472,26 @@ fn degraded(ctx: &ToolCtx, cfg: &TermConfig, d: env::Degraded, key: &str) -> Str
         return fatal_error(ctx, &d.reason);
     }
     ctx.state.terminals.evict(key);
-    pyjson::to_string(&json!({
-        "output": "", "exit_code": -1, "status": "degraded", "reason": d.reason, "retry_hint": d.retry_hint,
-        "error": format!("Terminal backend degraded: {}", d.reason),
-    }))
+    pyjson::dumps(
+        &json!({
+            "output": "", "exit_code": -1, "status": "degraded", "reason": d.reason, "retry_hint": d.retry_hint,
+            "error": format!("Terminal backend degraded: {}", d.reason),
+        }),
+        pyjson::Style::UNICODE,
+    )
 }
 
 fn with_promoted_note(result: String, requested: i64) -> String {
     let Ok(Value::Object(mut m)) = serde_json::from_str::<Value>(&result) else {
         return result;
     };
-    if pyjson::truthy(m.get("error")) {
+    if m.get("error").is_some_and(hermes_core::config::truthy) {
         return result;
     }
-    let t = if pyjson::truthy(m.get("notify_on_complete")) {
+    let t = if m
+        .get("notify_on_complete")
+        .is_some_and(hermes_core::config::truthy)
+    {
         PROMOTED_NOTE
     } else {
         PROMOTED_NOTE_POLL_ONLY
@@ -480,7 +502,7 @@ fn with_promoted_note(result: String, requested: i64) -> String {
             .replace("{cap}", &FOREGROUND_MAX_TIMEOUT.to_string())
             .into(),
     );
-    pyjson::to_string(&Value::Object(m))
+    pyjson::dumps(&Value::Object(m), pyjson::Style::UNICODE)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -525,8 +547,9 @@ fn spawn_background(
     let s = match spawned {
         Ok(s) => s,
         Err(e) => {
-            return pyjson::to_string(
+            return pyjson::dumps(
                 &json!({"output": "", "exit_code": -1, "error": redact_error_text(ctx, &format!("Failed to start background process: {e}"))}),
+                pyjson::Style::UNICODE,
             );
         }
     };
@@ -601,7 +624,7 @@ fn spawn_background(
         s.set_watch_patterns(w.clone());
         r.insert("watch_patterns".into(), w.into());
     }
-    pyjson::to_string(&Value::Object(r))
+    pyjson::dumps(&Value::Object(r), pyjson::Style::UNICODE)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -706,9 +729,7 @@ fn finalize(
     let no_user = ctx.delegate_depth > 0 || ctx.unattended == Some("single_query");
     let display_home = hermes_core::home::display_hermes_home(
         &ctx.home,
-        &std::env::var("HOME")
-            .map(std::path::PathBuf::from)
-            .unwrap_or_default(),
+        &std::env::home_dir().unwrap_or_default(),
     );
     output = guards::handle_sudo_failure(output, ctx.gateway_session, no_user, &display_home);
     let sudo_auth_failed = guards::sudo_wrong_password(&output);
@@ -784,7 +805,7 @@ fn finalize(
         m.insert("full_output_path".into(), p.clone().into());
         m.insert(
             "truncation_note".into(),
-            format!("Output exceeded the capture window (head+tail shown). Full output ({} chars) saved to {p} — search it with search_files or page it with read_file instead of re-running the command.", crate::files::ops::group(total_chars as u64)).into(),
+            format!("Output exceeded the capture window (head+tail shown). Full output ({} chars) saved to {p} — search it with search_files or page it with read_file instead of re-running the command.", hermes_core::group_thousands(total_chars as u64)).into(),
         );
     }
     if let Some(n) = approval_note.filter(|n| !n.is_empty()) {
@@ -799,7 +820,7 @@ fn finalize(
     if sudo_auth_failed {
         m.insert("sudo_auth_failed".into(), true.into());
     }
-    pyjson::to_string(&Value::Object(m))
+    pyjson::dumps(&Value::Object(m), pyjson::Style::UNICODE)
 }
 
 #[cfg(test)]

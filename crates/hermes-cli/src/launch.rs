@@ -7,23 +7,23 @@ use std::path::PathBuf;
 #[derive(Debug, Clone, Default)]
 pub struct Launch {
     /// Active Hermes home (profile directory).
-    pub home: PathBuf,
+    pub(crate) home: PathBuf,
     /// Resume this session id (`--resume` / `--continue`).
-    pub resume: Option<String>,
+    pub(crate) resume: Option<String>,
     /// `-m/--model` override.
-    pub model: Option<String>,
+    pub(crate) model: Option<String>,
     /// `--provider` override.
-    pub provider: Option<String>,
+    pub(crate) provider: Option<String>,
     /// `-t/--toolsets` (comma list, already split).
-    pub toolsets: Vec<String>,
+    pub(crate) toolsets: Vec<String>,
     /// `-s/--skills` preloaded skills.
-    pub skills: Vec<String>,
+    pub(crate) skills: Vec<String>,
     /// `--yolo`: auto-approve dangerous commands.
-    pub yolo: bool,
+    pub(crate) yolo: bool,
     /// The remaining `_POLICY` creation flags (`reasoning`, `max_turns`, `base_url`, `api_key`,
     /// `ignore_rules`, `safe_mode`, `ignore_user_config`, `checkpoints`, `accept_hooks`,
     /// `pass_session_id`) plus the documented env opt-ins; ride `session.create` as-is.
-    pub policy: Map<String, Value>,
+    pub(crate) policy: Map<String, Value>,
     /// Initial prompt to submit immediately (`chat -q` in interactive surfaces is not used).
-    pub initial_prompt: Option<String>,
+    pub(crate) initial_prompt: Option<String>,
 }

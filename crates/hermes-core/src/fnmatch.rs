@@ -111,3 +111,21 @@ pub fn fnmatchcase(name: &str, pat: &str) -> bool {
     }
     ti == toks.len()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::fnmatchcase as fnmatch;
+
+    #[test]
+    fn fnmatch_matches_python_semantics() {
+        assert!(fnmatch("read_issue", "read_*"));
+        assert!(!fnmatch("delete_issue", "read_*"));
+        assert!(fnmatch("a1", "a[0-9]"));
+        assert!(!fnmatch("a1", "a[!0-9]"));
+        assert!(fnmatch("crash_now", "crash_*"));
+        assert!(fnmatch("x?y", "x[?]y"));
+        assert!(!fnmatch("Echo", "echo"));
+        assert!(fnmatch("agents.md", "agent*.md"));
+        assert!(!fnmatch("ab", "a[!b]"));
+    }
+}

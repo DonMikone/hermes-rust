@@ -13,16 +13,8 @@ const UNATTENDED_APPROVAL_PLATFORMS: [&str; 3] = ["webhook", "msgraph_webhook", 
 pub(crate) const NOTIFIER_BLIND_APPROVAL_PLATFORMS: [&str; 2] = ["webhook", "msgraph_webhook"];
 const LOCAL_PLATFORMS: [&str; 4] = ["", "cli", "tui", "local"];
 
-/// `utils.is_truthy_value` for strings.
-pub fn is_truthy(s: &str) -> bool {
-    matches!(
-        s.trim().to_lowercase().as_str(),
-        "1" | "true" | "yes" | "on"
-    )
-}
-
 pub fn env_enabled(name: &str) -> bool {
-    std::env::var(name).is_ok_and(|v| is_truthy(&v))
+    std::env::var(name).is_ok_and(|v| hermes_core::truthy_str(&v))
 }
 
 /// The approvals block of the effective config (`{}` when absent).

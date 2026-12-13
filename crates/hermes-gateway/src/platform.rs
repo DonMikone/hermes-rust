@@ -224,11 +224,6 @@ pub fn is_chat_level_not_found(error_text: &str) -> bool {
     !any_in(&b, SUBCHAT_NOT_FOUND) && any_in(&b, CHAT_LEVEL_NOT_FOUND)
 }
 
-/// Upstream `_is_retryable_error`.
-pub fn is_retryable_error(error: Option<&str>) -> bool {
-    error.is_some_and(|e| any_in(&e.to_lowercase(), RETRYABLE_ERROR_PATTERNS))
-}
-
 /// Upstream `ExecApprovalPrompt`: one approval card.
 #[derive(Clone, Debug, Default)]
 pub struct ExecApprovalPrompt {

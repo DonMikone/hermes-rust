@@ -88,7 +88,7 @@ fn iter_entries(
             .filter(|k| {
                 e.get(*k)
                     .map(|v| {
-                        hermes_core::config::py_display(v).trim().is_empty()
+                        hermes_core::pyjson::py_str(v).trim().is_empty()
                             || !hermes_core::config::truthy(v)
                     })
                     .unwrap_or(true)
@@ -101,7 +101,7 @@ fn iter_entries(
         }
         let mut n = e.clone();
         for k in ["provider", "model"] {
-            let s = hermes_core::config::py_display(&e[k]).trim().to_string();
+            let s = hermes_core::pyjson::py_str(&e[k]).trim().to_string();
             n.insert(k.into(), Value::String(s));
         }
         let base = normalized_base_url(e.get("base_url"));
@@ -485,16 +485,6 @@ impl FallbackState {
     /// The primary is in cooldown until this monotonic time.
     pub fn rate_limited_until(&self) -> f64 {
         self.rate_limited_until
-    }
-
-    /// A new primary route (`/model` switch): the backoff ladder restarts (`route_binding.py:236`).
-    pub fn rebind_primary(&mut self, primary: Route) {
-        self.primary = primary.clone();
-        self.current = primary;
-        self.active = false;
-        self.index = 0;
-        self.backoff_count = 0;
-        self.rate_limited_until = 0.0;
     }
 
     /// `record_fallback_trigger`: remember the provider's words for the switch this failure may cause.

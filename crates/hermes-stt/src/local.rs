@@ -204,7 +204,7 @@ pub fn config_changes(exe: &Path, q: &Quant, language: Option<&str>) -> Vec<(Str
 pub type Progress<'a> = &'a mut (dyn FnMut(&str, u64, Option<u64>) + Send);
 
 /// Stream `url` into `<dir>/.<name>.part`, verify SHA-256, rename to `<dir>/<name>`. Mismatch deletes the part.
-pub(crate) async fn download_verified(
+pub async fn download_verified(
     http: &reqwest::Client,
     url: &str,
     dir: &Path,
@@ -244,7 +244,7 @@ pub(crate) async fn download_verified(
     }
     .await;
     drop(file);
-    let actual = hex(&hasher.finalize());
+    let actual = hermes_core::hex(&hasher.finalize());
     let res = streamed.and_then(|_| {
         if actual == sha256 {
             Ok(())
@@ -265,10 +265,6 @@ pub(crate) async fn download_verified(
     Ok(dest)
 }
 
-fn hex(b: &[u8]) -> String {
-    b.iter().map(|x| format!("{x:02x}")).collect()
-}
-
 fn sha256_file(p: &Path) -> std::io::Result<String> {
     let mut f = std::fs::File::open(p)?;
     let mut h = Sha256::new();
@@ -276,14 +272,15 @@ fn sha256_file(p: &Path) -> std::io::Result<String> {
     loop {
         let n = f.read(&mut buf)?;
         if n == 0 {
-            return Ok(hex(&h.finalize()));
+            return Ok(hermes_core::hex(&h.finalize()));
         }
         h.update(&buf[..n]);
     }
 }
 
-/// Unpack a verified native tarball into `dir`, stripping the top-level folder, via a staging dir + renames.
-fn extract_native(tarball: &Path, dir: &Path) -> Result<()> {
+/// Unpack a verified `.tar.gz` into `dir` (which must exist), stripping the archive's top-level
+/// folder, via a staging dir + renames; same-named entries in `dir` are replaced.
+pub fn extract_tgz(tarball: &Path, dir: &Path) -> Result<()> {
     let staging = tempfile::Builder::new()
         .prefix(".native-")
         .tempdir_in(dir)?;
@@ -356,7 +353,7 @@ pub(crate) async fn install_from(
             )
             .await?;
             let (t, d) = (tarball.clone(), dir.clone());
-            let extracted = tokio::task::spawn_blocking(move || extract_native(&t, &d))
+            let extracted = tokio::task::spawn_blocking(move || extract_tgz(&t, &d))
                 .await
                 .map_err(|e| Error::Library(e.to_string()))?;
             let _ = std::fs::remove_file(&tarball);
@@ -770,7 +767,7 @@ mod tests {
     }
 
     fn sha(b: &[u8]) -> String {
-        hex(&Sha256::digest(b))
+        hermes_core::hex(&Sha256::digest(b))
     }
 
     #[tokio::test]

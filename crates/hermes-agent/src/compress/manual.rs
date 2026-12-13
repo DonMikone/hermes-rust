@@ -3,7 +3,6 @@
 //! user-facing result lines. [`compress_now`] runs the forced compression; the caller commits
 //! (`store::commit` with `verbatim_tail`) and installs the result.
 
-use super::text::commas;
 use super::{Compressor, Outcome, OutcomeKind, Request};
 use hermes_llm::Message;
 
@@ -107,7 +106,7 @@ pub fn preview_lines(
             "Would compress {} of {} message(s) (~{} tokens currently in context).",
             head.len(),
             history.len(),
-            commas(approx_tokens as i64)
+            hermes_core::group_thousands(approx_tokens as i64)
         ),
     ];
     if args.partial && !tail.is_empty() {
@@ -192,13 +191,13 @@ pub fn feedback(
     let token_line = if (noop && after_tokens == before_tokens) || refused_would_grow {
         format!(
             "Approx request size: ~{} tokens (unchanged)",
-            commas(before_tokens as i64)
+            hermes_core::group_thousands(before_tokens as i64)
         )
     } else {
         format!(
             "Approx request size: ~{} → ~{} tokens",
-            commas(before_tokens as i64),
-            commas(after_tokens as i64)
+            hermes_core::group_thousands(before_tokens as i64),
+            hermes_core::group_thousands(after_tokens as i64)
         )
     };
     if let Some(r) = reason.filter(|_| aborted || fallback_used) {

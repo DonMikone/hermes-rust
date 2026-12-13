@@ -22,7 +22,6 @@ pub mod owner;
 pub mod pairing;
 pub mod platform;
 pub mod prune_advisor;
-mod pyjson;
 pub mod routing;
 pub mod runner;
 pub mod runtime;
@@ -49,14 +48,4 @@ impl<T> Guard<T> for std::sync::Mutex<T> {
     fn guard(&self) -> std::sync::MutexGuard<'_, T> {
         self.lock().unwrap_or_else(|e| e.into_inner())
     }
-}
-
-/// Lowercase hex of `b`.
-fn hex(b: &[u8]) -> String {
-    use std::fmt::Write;
-    b.iter()
-        .fold(String::with_capacity(b.len() * 2), |mut s, x| {
-            let _ = write!(s, "{x:02x}");
-            s
-        })
 }

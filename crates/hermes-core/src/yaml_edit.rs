@@ -5,7 +5,8 @@
 //! written by a small block emitter with ruamel's layout (mapping indent 2, sequence indent 4 /
 //! offset 2, YAML 1.1-ambiguous words double-quoted). Callers verify the result reads back.
 
-use crate::yaml11::{self, py_float};
+use crate::pyjson::py_float;
+use crate::yaml11;
 use ::yaml_edit::{AsYaml, Document, Mapping, ScalarValue, Sequence, YamlNode};
 use serde_json::{Map, Value};
 use std::fmt::Write as _;

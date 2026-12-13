@@ -544,7 +544,7 @@ pub fn store_basic_auth(home: &Path, username: &str, password: &str) -> Result<b
         .is_none_or(|s| s.trim().is_empty());
     let mut basic = json!({"username": username, "password_hash": auth::hash_password(password), "password": ""});
     if created_secret {
-        basic["secret"] = json!(util::token_urlsafe(32));
+        basic["secret"] = json!(hermes_core::token_urlsafe(32));
     }
     write_leaves(home, "dashboard.basic_auth", &basic)
         .map_err(|e| format!("Failed to write config.yaml: {e}"))?;
@@ -713,7 +713,7 @@ pub async fn serve(opts: DashboardOptions) -> ExitCode {
     };
     let port = listener.local_addr().map(|a| a.port()).unwrap_or(opts.port);
     let st = DashInner::new(home.clone(), auth::Auth::new(auth_required, basic), dir);
-    let rec = json!({"pid": std::process::id(), "host": opts.host, "port": port, "started_at": util::now(),
+    let rec = json!({"pid": std::process::id(), "host": opts.host, "port": port, "started_at": hermes_core::now(),
         "command": std::env::args().collect::<Vec<_>>().join(" ")});
     let _ = std::fs::write(pid_file(&home), rec.to_string());
     let shown = if opts.host == "0.0.0.0" || opts.host == "::" {

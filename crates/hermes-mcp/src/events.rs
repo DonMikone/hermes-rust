@@ -14,7 +14,7 @@ use tracing::warn;
 use crate::errors::McpError;
 use crate::hooks::{ConsentAnswer, ConsentRequest, Hooks};
 use crate::session::Session;
-use crate::util::{random_bytes, read_json_lenient, sha256_hex, tool_error, write_json_atomic};
+use crate::util::{random_bytes, read_json_lenient, tool_error, write_json_atomic};
 
 pub const DEFAULT_TTL_MS: u64 = 24 * 3600 * 1000;
 const REFRESH_AT_FRACTION: f64 = 0.8;
@@ -38,7 +38,10 @@ static THREAD_LOCK: Mutex<()> = Mutex::new(());
 /// Webhook route name for one subscription (`_route_name`).
 pub fn route_name(server: &str, name: &str, arguments: &Value) -> String {
     let payload = json!([server, name, arguments]);
-    let digest = sha256_hex(crate::util::py_json_sorted_default(&payload).as_bytes());
+    let digest = hermes_core::sha256_hex(
+        hermes_core::pyjson::dumps(&payload, hermes_core::pyjson::Style::DEFAULT.sorted())
+            .as_bytes(),
+    );
     let slug: String = SLUG
         .replace_all(&server.to_lowercase(), "-")
         .trim_matches('-')
@@ -183,8 +186,12 @@ impl EventStore {
         }
         let mut state = self.load_state();
         let out = mutate(&mut state);
-        write_json_atomic(&self.state_path(), &Value::Object(state), Some(0o600))
-            .map_err(|e| McpError::Other(e.to_string()))?;
+        write_json_atomic(
+            &self.state_path(),
+            &Value::Object(state),
+            hermes_core::fsutil::Mode::Force(0o600),
+        )
+        .map_err(|e| McpError::Other(e.to_string()))?;
         Ok(Some(out))
     }
 
@@ -195,7 +202,7 @@ impl EventStore {
         result: &Value,
         url: &str,
     ) -> Result<Option<Map<String, Value>>, McpError> {
-        let now = chrono::Utc::now().timestamp_micros() as f64 / 1e6;
+        let now = hermes_core::now();
         self.mutate_state(Some(route), |state| {
             let mut entry = state
                 .get(route)
@@ -214,7 +221,7 @@ impl EventStore {
             entry.insert("url".into(), json!(url));
             if let Some(c) = result
                 .get("cursor")
-                .filter(|c| crate::util::truthy(Some(c)))
+                .filter(|c| hermes_core::config::truthy(c))
             {
                 entry.insert("cursor".into(), c.clone());
             }
@@ -271,7 +278,7 @@ impl EventStore {
             write_json_atomic(
                 &self.subscriptions_path(),
                 &Value::Object(subs),
-                Some(0o600),
+                hermes_core::fsutil::Mode::Force(0o600),
             )
             .map_err(|e| McpError::Other(e.to_string()))?;
         }
@@ -311,7 +318,10 @@ fn subscribe_params(route: &str, value: &Value, base: &str, state: &Value) -> Va
         "delivery": {"mode": "webhook", "url": callback_url(base, route), "secret": value["secret"]},
         "ttlMs": event.get("ttl_ms").cloned().unwrap_or(json!(DEFAULT_TTL_MS)),
     });
-    if let Some(c) = state.get("cursor").filter(|c| crate::util::truthy(Some(c))) {
+    if let Some(c) = state
+        .get("cursor")
+        .filter(|c| hermes_core::config::truthy(c))
+    {
         params["cursor"] = c.clone();
     }
     params
@@ -379,7 +389,7 @@ pub(crate) async fn refresh_server_subscriptions(
 ) -> f64 {
     let routes = store.load_routes(server);
     let states = store.load_state();
-    let now = || chrono::Utc::now().timestamp_micros() as f64 / 1e6;
+    let now = || hermes_core::now();
     let mut next_due = f64::INFINITY;
     for route in routes.keys() {
         let mut due = refresh_due_at(states.get(route).unwrap_or(&json!({})));
@@ -458,7 +468,7 @@ pub(crate) async fn run_refresh_loop(
         )
         .await;
         force = false;
-        let now = chrono::Utc::now().timestamp_micros() as f64 / 1e6;
+        let now = hermes_core::now();
         let delay = REFRESH_MAX_SLEEP_S.min(REFRESH_MIN_SLEEP_S.max(next_due - now));
         tokio::select! {
             _ = tokio::time::sleep(Duration::from_secs_f64(delay)) => {}
@@ -493,7 +503,7 @@ pub(crate) async fn list_event_types(
         );
         cursor = result
             .get("nextCursor")
-            .filter(|c| crate::util::truthy(Some(c)))
+            .filter(|c| hermes_core::config::truthy(c))
             .cloned();
         if cursor.is_none() || pages >= MAX_LIST_PAGES {
             break;
@@ -570,7 +580,7 @@ pub(crate) async fn subscribe_event(
         existing
             .as_ref()
             .and_then(|e| e.get("secret"))
-            .filter(|s| crate::util::truthy(Some(s)))
+            .filter(|s| hermes_core::config::truthy(s))
             .cloned()
             .unwrap_or_else(|| json!(new_secret())),
     );
@@ -598,7 +608,7 @@ pub(crate) async fn subscribe_event(
         existing
             .as_ref()
             .and_then(|e| e.get("created_at"))
-            .filter(|c| crate::util::truthy(Some(c)))
+            .filter(|c| hermes_core::config::truthy(c))
             .cloned()
             .unwrap_or_else(|| json!(chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string())),
     );
@@ -732,10 +742,11 @@ pub(crate) async fn consent_error(
         None => format!("'{deliver}'"),
     };
     let name = args["name"].as_str().unwrap_or("");
-    let arguments = crate::util::py_json(
+    let arguments = hermes_core::pyjson::dumps(
         args.get("arguments")
-            .filter(|a| crate::util::truthy(Some(a)))
+            .filter(|a| hermes_core::config::truthy(a))
             .unwrap_or(&json!({})),
+        hermes_core::pyjson::Style::UNICODE,
     );
     let request = ConsentRequest {
         message: format!(

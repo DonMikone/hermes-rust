@@ -2,6 +2,8 @@
 //! re-arm/remove with upstream validation and messages, the fire claim, `mark_job_run`, the
 //! one-shot dispatch claim and the pre-run advance. All methods are blocking.
 
+use hermes_core::config::truthy;
+use hermes_core::pyjson::py_str;
 use std::path::PathBuf;
 
 use serde_json::{Map, Value, json};
@@ -13,8 +15,7 @@ use crate::notices::{sanitize_persisted_error, scrub_retained_stamps};
 use crate::policy::{extra_fire, quota_hold, retry};
 use crate::schedule::{
     ONESHOT_GRACE_SECONDS, compute_next_run, normalize_grace_minutes, normalize_repeat_value,
-    normalize_timezone, parse_schedule, prune_inherited_knobs, py_repr, py_repr_str, zone_for_job,
-    zone_for_value,
+    normalize_timezone, parse_schedule, prune_inherited_knobs, zone_for_job, zone_for_value,
 };
 use crate::store::{CronStore, Job, JobsTxn};
 use crate::{CronError, Result};
@@ -32,22 +33,6 @@ const REARM_RECURRING_ERROR: &str =
 const PAYLOAD_FIELDS: [&str; 5] = ["prompt", "script", "skill", "skills", "no_agent"];
 
 // --- record helpers -------------------------------------------------------------------------
-
-/// Python truthiness of an optional JSON value.
-pub fn truthy(v: Option<&Value>) -> bool {
-    v.is_some_and(hermes_core::config::truthy)
-}
-
-/// Python `str(value)` for a scalar.
-pub(crate) fn py_str(v: &Value) -> String {
-    match v {
-        Value::String(s) => s.clone(),
-        Value::Null => "None".into(),
-        Value::Bool(true) => "True".into(),
-        Value::Bool(false) => "False".into(),
-        other => other.to_string(),
-    }
-}
 
 /// `_coerce_job_text`: `None` → `""`, else `str(value)`.
 pub fn text(job: &Job, key: &str) -> String {
@@ -87,17 +72,13 @@ pub(crate) fn job_id(job: &Job) -> String {
 }
 
 fn enabled(job: &Job) -> bool {
-    job.get("enabled").is_none_or(|v| truthy(Some(v)))
+    job.get("enabled").is_none_or(truthy)
 }
 
 /// `_normalize_skill_list`.
 pub fn normalize_skill_list(skill: Option<&Value>, skills: Option<&Value>) -> Vec<String> {
     let raw: Vec<Value> = match skills {
-        None | Some(Value::Null) => skill
-            .filter(|s| truthy(Some(s)))
-            .cloned()
-            .into_iter()
-            .collect(),
+        None | Some(Value::Null) => skill.filter(|s| truthy(s)).cloned().into_iter().collect(),
         Some(Value::String(s)) => vec![Value::String(s.clone())],
         Some(Value::Array(a)) => a.clone(),
         Some(Value::Object(o)) => o.keys().map(|k| Value::String(k.clone())).collect(),
@@ -105,7 +86,7 @@ pub fn normalize_skill_list(skill: Option<&Value>, skills: Option<&Value>) -> Ve
     };
     let mut out: Vec<String> = Vec::new();
     for item in raw {
-        let t = if truthy(Some(&item)) {
+        let t = if truthy(&item) {
             py_str(&item)
         } else {
             String::new()
@@ -174,7 +155,7 @@ fn schedule_display_for_job(job: &Job) -> String {
 }
 
 fn has_pause_marker(job: &Job) -> bool {
-    text(job, "state").trim() == "paused" || truthy(job.get("paused_at"))
+    text(job, "state").trim() == "paused" || job.get("paused_at").is_some_and(truthy)
 }
 
 /// `is_job_runnable`: enabled and no pause marker.
@@ -198,7 +179,7 @@ pub fn effective_job_state(job: &Job) -> String {
             stored
         };
     }
-    if stored == "paused" || truthy(job.get("paused_at")) {
+    if stored == "paused" || job.get("paused_at").is_some_and(truthy) {
         return "scheduled".into();
     }
     if stored.is_empty() {
@@ -331,7 +312,7 @@ pub fn normalize_workdir(v: &Value) -> Result<Option<String>> {
     if !expanded.is_absolute() {
         return Err(CronError::Invalid(format!(
             "Cron workdir must be an absolute path (got {}). Cron jobs run detached from any shell cwd, so relative paths are ambiguous.",
-            py_repr_str(raw)
+            hermes_core::pyjson::py_repr_str(raw)
         )));
     }
     let resolved = std::fs::canonicalize(&expanded).unwrap_or_else(|_| expanded.clone());
@@ -369,7 +350,7 @@ pub fn normalize_reasoning_effort(v: &Value) -> Result<Option<String>> {
     }
     Err(CronError::Invalid(format!(
         "Invalid reasoning_effort {}. Valid levels: none, minimal, low, medium, high, xhigh, max, ultra (empty string clears the override).",
-        py_repr(v)
+        hermes_core::pyjson::py_repr(v)
     )))
 }
 
@@ -411,7 +392,7 @@ pub fn validate_schedule_knobs(schedule: &Value, timezone: &Value, grace: &Value
     if kind.and_then(Value::as_str) != Some("cron") {
         return Err(CronError::Invalid(format!(
             "grace_minutes only applies to cron schedules (a fixed wall clock that can be missed); this job's schedule kind is {}.",
-            kind.map_or_else(|| "None".into(), py_repr)
+            kind.map_or_else(|| "None".into(), hermes_core::pyjson::py_repr)
         )));
     }
     Ok(())
@@ -587,7 +568,7 @@ pub mod cancel {
         let path = marker(store, execution_id).ok_or_else(|| {
             CronError::Invalid(format!(
                 "Not a usable execution id: {}",
-                py_repr_str(execution_id)
+                hermes_core::pyjson::py_repr_str(execution_id)
             ))
         })?;
         let dir = path.parent().expect("marker has a parent");
@@ -665,7 +646,7 @@ impl CronStore {
         let model = match &model_cfg {
             Value::Object(m) => m
                 .get("default")
-                .filter(|v| truthy(Some(v)))
+                .filter(|v| truthy(v))
                 .or_else(|| m.get("model"))
                 .and_then(optional_text),
             other => optional_text(other),
@@ -696,7 +677,7 @@ impl CronStore {
             repeat = Some(1);
         }
         let deliver = o.deliver.clone().unwrap_or_else(|| {
-            if o.origin.as_ref().is_some_and(|v| truthy(Some(v))) {
+            if o.origin.as_ref().is_some_and(truthy) {
                 "origin"
             } else {
                 "local"
@@ -1040,7 +1021,7 @@ impl CronStore {
         if updates.contains_key("model") {
             return;
         }
-        let (provider, model) = if truthy(Some(&pinned)) {
+        let (provider, model) = if truthy(&pinned) {
             if optional_text(job.get("model").unwrap_or(&Value::Null)).is_some() {
                 return;
             }
@@ -1082,7 +1063,10 @@ impl CronStore {
     }
 
     fn fill_missing_next_run(&self, updated: &mut Job) -> Result<()> {
-        if !enabled(updated) || state_is(updated, "paused") || truthy(updated.get("next_run_at")) {
+        if !enabled(updated)
+            || state_is(updated, "paused")
+            || updated.get("next_run_at").is_some_and(truthy)
+        {
             return Ok(());
         }
         let schedule = updated.get("schedule").cloned().unwrap_or(Value::Null);
@@ -1129,7 +1113,7 @@ impl CronStore {
                     self.display_home(),
                     optional_text(updated.get("monitor_script").unwrap_or(&Value::Null)).as_deref(),
                     optional_text(updated.get("monitor_url").unwrap_or(&Value::Null)).as_deref(),
-                    truthy(updated.get("no_agent")),
+                    updated.get("no_agent").is_some_and(truthy),
                     optional_text(updated.get("script").unwrap_or(&Value::Null)).as_deref(),
                 )?;
             }
@@ -1208,7 +1192,7 @@ impl CronStore {
         let profile = self.clock().profile_zone();
         let stored = opt_str(&job, "next_run_at").filter(|s| !s.is_empty());
         let stored_dt = stored.as_deref().and_then(|s| parse_aware(s, profile));
-        let skip = truthy(job.get(SKIP_MISSED_ON_RESUME));
+        let skip = job.get(SKIP_MISSED_ON_RESUME).is_some_and(truthy);
         let schedule = job.get("schedule").cloned().unwrap_or(Value::Null);
         let next = if is_recurring(&job) && !skip && stored_dt.is_some_and(|d| d <= now) {
             tracing::info!(
@@ -1270,7 +1254,7 @@ impl CronStore {
             "manual_run_prompt".into(),
             opt_value(extra_prompt.filter(|p| !p.is_empty()).map(str::to_owned)),
         );
-        if truthy(job.get(SKIP_MISSED_ON_RESUME)) {
+        if job.get(SKIP_MISSED_ON_RESUME).is_some_and(truthy) {
             u.insert(SKIP_MISSED_ON_RESUME.into(), Value::Null);
         }
         self.update_job(&job_id(&job), u)
@@ -1391,7 +1375,7 @@ impl CronStore {
     fn set_alert_flag(&self, id: &str, field: &str, value: bool) -> Result<bool> {
         Ok(self
             .with_job(id, |txn, jobs, i| {
-                let prior = truthy(jobs[i].get(field));
+                let prior = jobs[i].get(field).is_some_and(truthy);
                 if value {
                     jobs[i].insert(field.into(), Value::Bool(true));
                 } else {
@@ -1408,11 +1392,6 @@ impl CronStore {
     /// `mark_preflight_alerted`: true if it already was.
     pub fn mark_preflight_alerted(&self, id: &str) -> Result<bool> {
         self.set_alert_flag(id, "preflight_alerted", true)
-    }
-
-    pub fn clear_preflight_alerted(&self, id: &str) -> Result<()> {
-        self.set_alert_flag(id, "preflight_alerted", false)
-            .map(|_| ())
     }
 
     /// `note_fire_forward_failure`: durably record a fire that could not reach the runner.
@@ -1677,7 +1656,7 @@ impl CronStore {
                 {
                     return Ok(false);
                 }
-                let outage = claim.get("outage").is_some_and(|v| truthy(Some(v)));
+                let outage = claim.get("outage").is_some_and(truthy);
                 job.insert(
                     "run_claim".into(),
                     if outage {
@@ -1771,7 +1750,7 @@ impl CronStore {
             job.insert("skills".into(), json!(new));
             job.insert("skill".into(), opt_value(new.first().cloned()));
             rewrites.push(json!({
-                "job_id": job.get("id"), "job_name": if truthy(job.get("name")) { job["name"].clone() } else { job.get("id").cloned().unwrap_or(Value::Null) },
+                "job_id": job.get("id"), "job_name": if job.get("name").is_some_and(truthy) { job["name"].clone() } else { job.get("id").cloned().unwrap_or(Value::Null) },
                 "before": before, "after": new, "mapped": mapped, "dropped": dropped,
             }));
         }
@@ -1904,7 +1883,7 @@ fn advance_after_run(job: &mut Job, now: &str, ladder_rung: bool, store: &CronSt
         None if matches!(kind.as_deref(), Some("cron" | "interval")) => {
             job.insert("next_run_at".into(), Value::Null);
             job.insert("state".into(), Value::String("error".into()));
-            if !truthy(job.get("last_error")) {
+            if !job.get("last_error").is_some_and(truthy) {
                 job.insert(
                     "last_error".into(),
                     json!("Failed to compute next run for recurring schedule (is the 'croniter' package installed in the gateway's Python env?)"),
@@ -2033,7 +2012,7 @@ pub fn format_job(job: &Job) -> Job {
     let prompt = text(job, "prompt");
     let skills = normalize_skill_list(job.get("skill"), job.get("skills"));
     let id = match job.get("id") {
-        Some(v) if truthy(Some(v)) => py_str(v),
+        Some(v) if truthy(v) => py_str(v),
         _ => "unknown".into(),
     };
     let name = [
@@ -2061,7 +2040,7 @@ pub fn format_job(job: &Job) -> Job {
         "provider": g("provider"),
         "pinned": !text(job, "model").trim().is_empty(),
         "base_url": g("base_url"),
-        "schedule": job.get("schedule_display").filter(|v| truthy(Some(v))).cloned().unwrap_or(json!("?")),
+        "schedule": job.get("schedule_display").filter(|v| truthy(v)).cloned().unwrap_or(json!("?")),
         "repeat": repeat_display(job),
         "deliver": job.get("deliver").cloned().unwrap_or(json!("local")),
         "next_run_at": g("next_run_at"),
@@ -2091,7 +2070,7 @@ pub fn format_job(job: &Job) -> Job {
         "interpreter",
         "timezone",
     ] {
-        if truthy(job.get(k)) {
+        if job.get(k).is_some_and(truthy) {
             out.insert(
                 k.into(),
                 if k == "no_agent" {
@@ -2119,9 +2098,4 @@ pub fn format_job(job: &Job) -> Job {
         out.insert("attach_to_session".into(), Value::Bool(*b));
     }
     out
-}
-
-/// Path of a job's run outputs (for `hermes cron runs`).
-pub fn output_dir_of(store: &CronStore, id: &str) -> Result<PathBuf> {
-    store.job_output_dir(id)
 }

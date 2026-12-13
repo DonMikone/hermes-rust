@@ -12,7 +12,7 @@ fn enabled_for(home: &Path, config: &hermes_core::Config, platform: &str) -> BTr
 }
 
 /// `_print_tools_list` (plain text).
-pub fn list_text(home: &Path, config: &hermes_core::Config, platform: &str) -> String {
+pub(crate) fn list_text(home: &Path, config: &hermes_core::Config, platform: &str) -> String {
     let enabled = enabled_for(home, config, platform);
     let mut o = vec![format!("Built-in toolsets ({platform}):")];
     for (key, label, _) in CONFIGURABLE_TOOLSETS
@@ -40,7 +40,7 @@ pub fn list_text(home: &Path, config: &hermes_core::Config, platform: &str) -> S
                 tools.get("exclude").and_then(Value::as_array),
             ) {
                 (Some(inc), _) => {
-                    let v: Vec<String> = inc.iter().map(hermes_core::config::py_display).collect();
+                    let v: Vec<String> = inc.iter().map(hermes_core::pyjson::py_str).collect();
                     format!(
                         "{name}  [include only: {}]",
                         if v.is_empty() {
@@ -51,7 +51,7 @@ pub fn list_text(home: &Path, config: &hermes_core::Config, platform: &str) -> S
                     )
                 }
                 (None, Some(exc)) if !exc.is_empty() => {
-                    let v: Vec<String> = exc.iter().map(hermes_core::config::py_display).collect();
+                    let v: Vec<String> = exc.iter().map(hermes_core::pyjson::py_str).collect();
                     format!("{name}  [excluded: {}]", v.join(", "))
                 }
                 _ => format!("{name}  all tools enabled"),
@@ -63,7 +63,7 @@ pub fn list_text(home: &Path, config: &hermes_core::Config, platform: &str) -> S
 }
 
 /// `--summary` / `/tools`: enabled toolsets per platform.
-pub fn summary_text(home: &Path, only: &str) -> String {
+pub(crate) fn summary_text(home: &Path, only: &str) -> String {
     let config = hermes_core::Config::load(home).unwrap_or_default();
     if !only.is_empty() {
         return list_text(home, &config, only);
@@ -208,7 +208,7 @@ fn change(home: &Path, platform: &str, names: &[String], disable: bool) -> i32 {
 }
 
 /// Entry.
-pub fn run(home: &Path, a: ToolsArgs) -> i32 {
+pub(crate) fn run(home: &Path, a: ToolsArgs) -> i32 {
     match a.command {
         None => {
             println!("{}", summary_text(home, if a.summary { "" } else { "cli" }));

@@ -257,10 +257,10 @@ impl Authority {
         if let Some(k) = &key {
             let mut keys = BRANCH_KEYS.guard();
             if let Some((child, ts)) = keys.get(k).cloned() {
-                if hermes_state::now() - ts <= IDEMPOTENCY_KEY_TTL
+                if hermes_core::now() - ts <= IDEMPOTENCY_KEY_TTL
                     && let Some(existing) = self.session(&child)
                 {
-                    keys.insert(k.clone(), (child.clone(), hermes_state::now()));
+                    keys.insert(k.clone(), (child.clone(), hermes_core::now()));
                     drop(keys);
                     return self.branch_reply(viewer, &existing, whole);
                 }
@@ -321,7 +321,7 @@ impl Authority {
             None,
         )?;
         if let Some(k) = key {
-            BRANCH_KEYS.guard().insert(k, (child, hermes_state::now()));
+            BRANCH_KEYS.guard().insert(k, (child, hermes_core::now()));
         }
         self.branch_reply(viewer, &branched, whole)
     }

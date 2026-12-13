@@ -6,6 +6,7 @@ use crate::effort::{self as e, py_str};
 use crate::profiles::{self, Profile};
 use crate::transport::ChatRequest;
 use crate::url;
+use hermes_core::pyjson::{Style, dumps};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
@@ -1286,7 +1287,7 @@ fn static_instructions(messages: &[Value]) -> String {
     match first.get("content") {
         Some(Value::String(s)) => s.clone(),
         Some(Value::Null) | None => String::new(),
-        Some(other) => super::canonical_json(other),
+        Some(other) => dumps(other, Style::UNICODE.sorted().compact()),
     }
 }
 

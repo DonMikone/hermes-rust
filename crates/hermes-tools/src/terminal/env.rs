@@ -106,8 +106,10 @@ fn str_list(v: &Value) -> Vec<String> {
 }
 
 pub fn expand_tilde(p: &str) -> String {
-    match (p.strip_prefix('~'), std::env::var("HOME")) {
-        (Some(rest), Ok(h)) if rest.is_empty() || rest.starts_with('/') => format!("{h}{rest}"),
+    match (p.strip_prefix('~'), std::env::home_dir()) {
+        (Some(rest), Some(h)) if rest.is_empty() || rest.starts_with('/') => {
+            format!("{}{rest}", h.display())
+        }
         _ => p.to_owned(),
     }
 }
@@ -338,13 +340,6 @@ fn label_value(v: &str) -> String {
     if s.is_empty() { "unknown".into() } else { s }
 }
 
-fn profile_name(home: &Path) -> String {
-    match (home.parent().and_then(|p| p.file_name()), home.file_name()) {
-        (Some(p), Some(n)) if p == "profiles" => n.to_string_lossy().into_owned(),
-        _ => "default".into(),
-    }
-}
-
 fn docker_query(exe: &str, args: &[&str], timeout: Duration) -> Option<String> {
     let out = run_capture(Command::new(exe).args(args), timeout).ok()?;
     out.0.then_some(out.1)
@@ -540,7 +535,10 @@ impl DockerEnv {
         // Resources.
         let mut res = Vec::new();
         if cfg.container_cpu > 0.0 {
-            res.extend(["--cpus".into(), crate::pyjson::py_float(cfg.container_cpu)]);
+            res.extend([
+                "--cpus".into(),
+                hermes_core::pyjson::py_float(cfg.container_cpu),
+            ]);
         }
         if cfg.container_memory > 0 {
             res.extend(["--memory".into(), format!("{}m", cfg.container_memory)]);
@@ -577,7 +575,7 @@ impl DockerEnv {
                     return Err(Degraded {
                         reason: format!(
                             "terminal.docker_network is false (air-gapped) but terminal.docker_extra_args requests --network={}. Remove the --network entry from docker_extra_args, or set docker_network: true to opt into that network.",
-                            crate::files::v4a::py_repr(&n)
+                            hermes_core::pyjson::py_repr_str(&n)
                         ),
                         retry_hint: "Fix terminal.docker_extra_args / terminal.docker_network."
                             .into(),
@@ -613,11 +611,13 @@ impl DockerEnv {
         run_args.extend(cfg.docker_extra_args.iter().cloned());
 
         let profile = if cfg.docker_shared_container_key.is_empty() {
-            label_value(&profile_name(&ctx.home))
+            label_value(
+                &hermes_core::home::profile_layout_name(&ctx.home)
+                    .unwrap_or_else(|| "default".into()),
+            )
         } else {
-            let d = crate::files::tracking::hex(
-                &Sha256::digest(cfg.docker_shared_container_key.as_bytes())[..6],
-            );
+            let d =
+                hermes_core::hex(&Sha256::digest(cfg.docker_shared_container_key.as_bytes())[..6]);
             format!(
                 "{}-{d}",
                 label_value(&cfg.docker_shared_container_key)
@@ -636,12 +636,12 @@ impl DockerEnv {
         if cfg.docker_shared_container_key.is_empty() {
             let mounts: Vec<String> = writable.iter().chain(volume_args.iter()).cloned().collect();
             let home = ctx.home.to_string_lossy();
-            let payload = crate::pyjson::to_string(&serde_json::json!({"hermes_home": home, "image": cfg.docker_image, "mount_args": mounts}))
+            let payload = hermes_core::pyjson::dumps(&serde_json::json!({"hermes_home": home, "image": cfg.docker_image, "mount_args": mounts}), hermes_core::pyjson::Style::UNICODE)
                 .replace(", ", ",")
                 .replace(": ", ":");
             labels.push((
                 "hermes-environment".into(),
-                crate::files::tracking::hex(&Sha256::digest(payload.as_bytes()))[..24].to_owned(),
+                hermes_core::sha256_hex(payload.as_bytes())[..24].to_owned(),
             ));
         }
         // Reuse a labeled container.
@@ -849,10 +849,7 @@ fn task_file_name(task: &str) -> String {
     if clean == task {
         clean
     } else {
-        format!(
-            "{clean}-{}",
-            &crate::files::tracking::hex(&Sha256::digest(task.as_bytes()))[..8]
-        )
+        format!("{clean}-{}", &hermes_core::sha256_hex(task.as_bytes())[..8])
     }
 }
 

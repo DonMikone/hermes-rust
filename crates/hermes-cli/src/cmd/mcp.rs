@@ -18,9 +18,9 @@ fn servers(config: &hermes_core::Config) -> Map<String, Value> {
 
 fn transport(cfg: &Value) -> String {
     if let Some(u) = cfg.get("url") {
-        redact(&hermes_core::config::py_display(u))
+        redact(&hermes_core::pyjson::py_str(u))
     } else if let Some(c) = cfg.get("command") {
-        let mut t = redact(&hermes_core::config::py_display(c));
+        let mut t = redact(&hermes_core::pyjson::py_str(c));
         if let Some(args) = cfg
             .get("args")
             .and_then(Value::as_array)
@@ -29,7 +29,7 @@ fn transport(cfg: &Value) -> String {
             let a: Vec<String> = args
                 .iter()
                 .take(2)
-                .map(|a| redact(&hermes_core::config::py_display(a)))
+                .map(|a| redact(&hermes_core::pyjson::py_str(a)))
                 .collect();
             t = format!("{t} {}", a.join(" "));
         }
@@ -40,7 +40,7 @@ fn transport(cfg: &Value) -> String {
 }
 
 /// `cmd_mcp_list` table (plain text; also `/mcp`).
-pub fn list_text(config: &hermes_core::Config) -> String {
+pub(crate) fn list_text(config: &hermes_core::Config) -> String {
     let servers = servers(config);
     if servers.is_empty() {
         return "\n  No MCP servers configured.\n\n  Add one with:\n    hermes-rs mcp add <name> --url <endpoint>\n    hermes-rs mcp add <name> --command <cmd> --args <args...>\n".into();
@@ -263,7 +263,7 @@ fn add(home: &Path, a: McpCmd) -> i32 {
 }
 
 /// Entry.
-pub fn run(home: &Path, a: McpArgs) -> i32 {
+pub(crate) fn run(home: &Path, a: McpArgs) -> i32 {
     let config = hermes_core::Config::load(home).unwrap_or_default();
     let all = servers(&config);
     let missing = |name: &str| {
@@ -296,7 +296,7 @@ pub fn run(home: &Path, a: McpArgs) -> i32 {
                     .iter()
                     .map(|(n, c)| {
                         json!({"name": n, "transport": if c.get("url").is_some() { "http" } else { "stdio" },
-                            "target": redact(&hermes_core::config::py_display(c.get("url").or(c.get("command")).unwrap_or(&json!("")))),
+                            "target": redact(&hermes_core::pyjson::py_str(c.get("url").or(c.get("command")).unwrap_or(&json!("")))),
                             "enabled": c.as_object().is_some_and(hermes_mcp::config::server_enabled)})
                     })
                     .collect();

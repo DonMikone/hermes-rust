@@ -5,17 +5,17 @@ use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
 
 /// A run of text with one style.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Span {
-    pub text: String,
-    pub style: Style,
+pub(crate) struct Span {
+    pub(crate) text: String,
+    pub(crate) style: Style,
 }
 
 /// One rendered line.
-pub type Line = Vec<Span>;
+pub(crate) type Line = Vec<Span>;
 
 /// Semantic role of a span; surfaces colour it from their skin.
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
-pub enum Kind {
+pub(crate) enum Kind {
     #[default]
     Text,
     Heading(u8),
@@ -30,12 +30,12 @@ pub enum Kind {
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub struct Style {
-    pub kind: Kind,
-    pub bold: bool,
-    pub italic: bool,
-    pub underline: bool,
-    pub strike: bool,
-    pub dim: bool,
+    pub(crate) kind: Kind,
+    pub(crate) bold: bool,
+    pub(crate) italic: bool,
+    pub(crate) underline: bool,
+    pub(crate) strike: bool,
+    pub(crate) dim: bool,
 }
 
 #[derive(Default)]
@@ -192,7 +192,7 @@ impl Renderer {
 }
 
 /// Render `md` into lines wrapped at `width` columns (0 = no wrapping).
-pub fn render(md: &str, width: usize) -> Vec<Line> {
+pub(crate) fn render(md: &str, width: usize) -> Vec<Line> {
     let mut r = Renderer {
         width,
         ..Default::default()
@@ -419,7 +419,7 @@ fn sgr(st: &Style) -> String {
 }
 
 /// Lines as ANSI text (REPL). `color: false` yields plain text.
-pub fn to_ansi(lines: &[Line], color: bool) -> String {
+pub(crate) fn to_ansi(lines: &[Line], color: bool) -> String {
     let mut out = String::new();
     for line in lines {
         for span in line {
@@ -439,11 +439,6 @@ pub fn to_ansi(lines: &[Line], color: bool) -> String {
     out
 }
 
-/// Lines as plain text.
-pub fn to_plain(lines: &[Line]) -> String {
-    to_ansi(lines, false)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -452,7 +447,7 @@ mod tests {
     fn headings_lists_code_and_wrap() {
         let md = "# Title\n\nSome **bold** text that wraps here.\n\n- one\n- two\n\n```rust\nfn x() {}\n```\n";
         let lines = render(md, 20);
-        let plain = to_plain(&lines);
+        let plain = to_ansi(&lines, false);
         assert_eq!(
             plain,
             "Title\n\nSome bold text that\nwraps here.\n\n• one\n• two\n\nrust\nfn x() {}\n"
@@ -469,7 +464,7 @@ mod tests {
             "1. alpha beta gamma\n2. b\n\n| a | bb |\n|---|---|\n| 1 | 2 |\n",
             12,
         );
-        let plain = to_plain(&lines);
+        let plain = to_ansi(&lines, false);
         assert!(
             plain.starts_with("1. alpha\n   beta\n   gamma\n2. b\n"),
             "{plain}"

@@ -2,6 +2,7 @@
 //! downloaded on first use from the release, verified against the release `checksums.txt`
 //! (SHA-256) and extracted atomically.
 
+use hermes_stt::local::{download_verified, extract_tgz};
 use std::path::{Path, PathBuf};
 
 /// Release download base.
@@ -39,59 +40,43 @@ pub async fn ensure(dir: &Path, base: &str, version: &str) -> Result<(), String>
         .user_agent(format!("hermes-rs/{version}"))
         .build()
         .map_err(|e| e.to_string())?;
-    let get = |url: String| {
-        let client = client.clone();
-        async move {
-            let r = client
-                .get(&url)
-                .send()
-                .await
-                .map_err(|e| format!("{url}: {e}"))?;
-            if !r.status().is_success() {
-                return Err(format!("{url}: HTTP {}", r.status().as_u16()));
-            }
-            r.bytes().await.map_err(|e| format!("{url}: {e}"))
-        }
-    };
-    let sums = get(format!("{base}/v{version}/checksums.txt")).await?;
-    let want = checksum_for(&String::from_utf8_lossy(&sums), &name)
-        .ok_or_else(|| format!("checksums.txt has no entry for {name}"))?;
-    let tarball = get(format!("{base}/v{version}/{name}")).await?;
-    let got = crate::util::sha256_hex(&tarball);
-    if got != want {
-        return Err(format!(
-            "SHA-256 mismatch for {name}: expected {want}, got {got}"
-        ));
+    let url = format!("{base}/v{version}/checksums.txt");
+    let sums = async {
+        let r = client.get(&url).send().await?.error_for_status()?;
+        r.text().await
     }
-    extract(&tarball, dir)
-}
-
-/// Extract a `.tar.gz` into `dir` (atomic rename; a single top-level folder is unwrapped).
-pub fn extract(tarball: &[u8], dir: &Path) -> Result<(), String> {
+    .await
+    .map_err(|e| format!("{url}: {e}"))?;
+    let want = checksum_for(&sums, &name)
+        .ok_or_else(|| format!("checksums.txt has no entry for {name}"))?;
     let parent = dir.parent().ok_or("invalid web UI directory")?;
-    std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    let tmp = parent.join(format!(".webui-{}", uuid::Uuid::new_v4().simple()));
-    let res = (|| {
-        let mut ar = tar::Archive::new(flate2::read::GzDecoder::new(tarball));
-        ar.unpack(&tmp).map_err(|e| e.to_string())?;
-        let mut root = tmp.clone();
-        if !root.join("index.html").is_file() {
-            let kids: Vec<PathBuf> = std::fs::read_dir(&tmp)
-                .map_err(|e| e.to_string())?
-                .filter_map(|e| e.ok().map(|e| e.path()))
-                .filter(|p| p.is_dir())
-                .collect();
-            match kids.as_slice() {
-                [only] if only.join("index.html").is_file() => root = only.clone(),
-                _ => return Err("web UI archive has no index.html".to_string()),
+    let tarball = download_verified(
+        &client,
+        &format!("{base}/v{version}/{name}"),
+        parent,
+        &name,
+        &want,
+        &mut |_, _, _| {},
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+    // Extract beside `dir`, then swap the whole tree in: readers never see a partial UI.
+    let staging = parent.join(format!(".webui-{}", uuid::Uuid::new_v4().simple()));
+    let res = std::fs::create_dir_all(&staging)
+        .map_err(hermes_stt::local::Error::from)
+        .and_then(|()| extract_tgz(&tarball, &staging))
+        .map_err(|e| e.to_string())
+        .and_then(|()| {
+            if !staging.join("index.html").is_file() {
+                return Err("web UI archive has no index.html".to_string());
             }
-        }
-        if dir.exists() {
-            std::fs::remove_dir_all(dir).map_err(|e| e.to_string())?;
-        }
-        std::fs::rename(&root, dir).map_err(|e| e.to_string())
-    })();
-    let _ = std::fs::remove_dir_all(&tmp);
+            if dir.exists() {
+                std::fs::remove_dir_all(dir).map_err(|e| e.to_string())?;
+            }
+            std::fs::rename(&staging, dir).map_err(|e| e.to_string())
+        });
+    let _ = std::fs::remove_file(&tarball);
+    let _ = std::fs::remove_dir_all(&staging);
     res
 }
 
@@ -148,7 +133,7 @@ mod tests {
     #[tokio::test]
     async fn download_verifies_and_extracts() {
         let tar = tarball(Some("dist"));
-        let sum = crate::util::sha256_hex(&tar);
+        let sum = hermes_core::sha256_hex(&tar);
         let base = serve(tar, format!("{sum}  hermes-rs-webui_9.9.9.tar.gz\n")).await;
         let dir = tempfile::tempdir().unwrap();
         let target = dir.path().join("cache/webui/9.9.9");

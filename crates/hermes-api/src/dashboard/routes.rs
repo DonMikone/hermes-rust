@@ -78,7 +78,7 @@ async fn status(State(st): State<DashState>, Query(q): Q) -> Response {
             .unwrap_or(Value::Null)
     };
     let platforms = runtime.get("platforms").cloned().unwrap_or(json!({}));
-    let now = util::now();
+    let now = hermes_core::now();
     let active = ro_store(&home)
         .and_then(|s| {
             s.read(|c| {
@@ -609,7 +609,7 @@ async fn cron_create(State(st): State<DashState>, Query(q): Q, body: Bytes) -> R
         "schedule": schedule,
         "name": non_empty("name"),
         "deliver": non_empty("deliver"),
-        "skills": b.get("skills").filter(|v| util::truthy(Some(v))),
+        "skills": b.get("skills").filter(|v| hermes_core::config::truthy(v)),
         "model": opt_str(&b, "model"),
         "provider": opt_str(&b, "provider"),
         "base_url": opt_str(&b, "base_url"),
@@ -866,7 +866,7 @@ fn days(q: &HashMap<String, String>) -> i64 {
 
 async fn analytics_usage(State(st): State<DashState>, Query(q): Q) -> Response {
     let home = ok_or_return!(scoped(&st, &q, None));
-    let since = util::now() - days(&q) as f64 * 86400.0;
+    let since = hermes_core::now() - days(&q) as f64 * 86400.0;
     let (daily, by_model, totals) = ro_store(&home)
         .and_then(|s| {
             s.read(|c| {
@@ -925,7 +925,7 @@ async fn analytics_usage(State(st): State<DashState>, Query(q): Q) -> Response {
 async fn analytics_models(State(st): State<DashState>, Query(q): Q) -> Response {
     let home = ok_or_return!(scoped(&st, &q, None));
     let period = days(&q);
-    let since = util::now() - period as f64 * 86400.0;
+    let since = hermes_core::now() - period as f64 * 86400.0;
     let models: Vec<Value> = ro_store(&home)
         .and_then(|s| {
             s.read(|c| {

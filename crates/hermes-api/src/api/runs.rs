@@ -4,7 +4,7 @@
 //! `resolve-unknown`, and durable `Idempotency-Key` reservations in `runs_idempotency.db`.
 
 use super::turn::{self, TurnEvent, TurnSpec};
-use super::{ApiState, WithHeader, sse_response};
+use super::{ApiState, sse_response};
 use crate::util::ok_or_return;
 use crate::util::{self, json_response, openai_error};
 use axum::body::Bytes;
@@ -118,7 +118,7 @@ pub fn run_event(run_id: &str, name: &str, fields: Vec<(&str, Value)>) -> Value 
     let mut m = Map::new();
     m.insert("event".into(), json!(name));
     m.insert("run_id".into(), json!(run_id));
-    m.insert("timestamp".into(), json!(util::now()));
+    m.insert("timestamp".into(), json!(hermes_core::now()));
     for (k, v) in fields {
         m.insert(k.into(), v);
     }
@@ -150,7 +150,7 @@ pub fn terminal_run_status(result: &Value) -> (String, Vec<(&'static str, Value)
             .get("turn_exit_reason")
             .filter(|v| !v.is_null() && v.as_str() != Some(""))
     {
-        fields.push(("turn_exit_reason", json!(util::py_str(r))));
+        fields.push(("turn_exit_reason", json!(hermes_core::pyjson::py_str(r))));
     }
     if let Some(p) = result
         .get("pending_steer")
@@ -168,7 +168,7 @@ pub fn tool_completed_preview(result: &Value) -> String {
     }
     let text = match result {
         Value::String(s) => s.clone(),
-        other => util::py_dumps_unicode(other),
+        other => hermes_core::pyjson::dumps(other, hermes_core::pyjson::Style::UNICODE),
     };
     let preview = util::redact(&text);
     if preview.chars().count() <= TOOL_PREVIEW_MAX {
@@ -213,16 +213,12 @@ pub fn store_error(e: &RpcError) -> Response {
         "runtime_draining" | "storage_unavailable" | "chain_moved" => 503,
         _ => 409,
     };
-    let r = json_response(
+    let retry = [("Retry-After", "1".to_string())];
+    json_response(
         status,
         openai_error(&reason, "invalid_request_error", None, Some(&reason)),
-        &[],
-    );
-    if status == 503 {
-        r.with_header("Retry-After", "1")
-    } else {
-        r
-    }
+        if status == 503 { &retry } else { &[] },
+    )
 }
 
 impl RunRegistry {
@@ -238,7 +234,7 @@ impl RunRegistry {
         fields: Vec<(&str, Value)>,
         with_stream: bool,
     ) {
-        let now = util::now();
+        let now = hermes_core::now();
         self.with(|m| {
             m.insert(
                 run_id.into(),
@@ -260,7 +256,7 @@ impl RunRegistry {
 
     /// `_set_run_status`.
     pub fn set_status(&self, run_id: &str, status: &str, fields: Vec<(&str, Value)>) -> Value {
-        let now = util::now();
+        let now = hermes_core::now();
         let snapshot = self.with(|m| {
             let e = m.get_mut(run_id)?;
             let cur = &mut e.status;
@@ -429,11 +425,11 @@ impl RunRegistry {
     }
 
     fn idem_purge(&self) {
-        let cutoff = util::now() - IDEMPOTENCY_RETENTION_SECONDS as f64;
+        let cutoff = hermes_core::now() - IDEMPOTENCY_RETENTION_SECONDS as f64;
         self.idem(|c| {
             c.execute(
                 "DELETE FROM run_idempotency WHERE updated_at < ?1 AND retention_until < ?2",
-                params![cutoff, util::now()],
+                params![cutoff, hermes_core::now()],
             )
         });
     }
@@ -451,7 +447,7 @@ impl RunRegistry {
         })
         .flatten()
         .map(|(f, run_id, st)| {
-            let outcome = if util::secrets_match(&f, fp) { "reused" } else { "conflict" };
+            let outcome = if hermes_core::secrets_match(&f, fp) { "reused" } else { "conflict" };
             let status: Value = serde_json::from_str(&st).unwrap_or(json!({}));
             (outcome, json!({"run_id": run_id, "status": status}))
         })
@@ -466,11 +462,11 @@ impl RunRegistry {
         run_id: &str,
         status: &Value,
     ) -> Result<(), (&'static str, Value)> {
-        let now = util::now();
+        let now = hermes_core::now();
         let inserted = self.idem(|c| {
             c.execute(
                 "INSERT OR IGNORE INTO run_idempotency(scope,idempotency_key,fingerprint,run_id,status_json,owner_pid,created_at,updated_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?7)",
-                params![scope, key, fp, run_id, hermes_state::pyfmt::json_dumps(status, true), std::process::id(), now],
+                params![scope, key, fp, run_id, hermes_core::pyjson::dumps(status, hermes_core::pyjson::Style::DEFAULT.sorted()), std::process::id(), now],
             )
         });
         match inserted {
@@ -486,8 +482,11 @@ impl RunRegistry {
             c.execute(
                 "UPDATE run_idempotency SET status_json=?1, updated_at=?2 WHERE run_id=?3",
                 params![
-                    hermes_state::pyfmt::json_dumps(status, true),
-                    util::now(),
+                    hermes_core::pyjson::dumps(
+                        status,
+                        hermes_core::pyjson::Style::DEFAULT.sorted()
+                    ),
+                    hermes_core::now(),
                     run_id
                 ],
             )
@@ -524,7 +523,7 @@ pub fn spawn_sweeper(st: ApiState) -> tokio::task::JoinHandle<()> {
         let mut tick = tokio::time::interval(Duration::from_secs(60));
         loop {
             tick.tick().await;
-            st.runs.sweep(util::now());
+            st.runs.sweep(hermes_core::now());
         }
     })
 }
@@ -581,7 +580,7 @@ pub fn resolve_history(st: &ApiState, body: &Map<String, Value>) -> Result<Histo
     let mut history = Vec::new();
     if let Some(raw) = body
         .get("conversation_history")
-        .filter(|v| util::truthy(Some(v)))
+        .filter(|v| hermes_core::config::truthy(v))
     {
         let Some(items) = raw.as_array() else {
             return Err(json_error(
@@ -598,7 +597,7 @@ pub fn resolve_history(st: &ApiState, body: &Map<String, Value>) -> Result<Histo
                     400,
                 ));
             };
-            history.push(json!({"role": util::py_str(role), "content": util::py_str(content)}));
+            history.push(json!({"role": hermes_core::pyjson::py_str(role), "content": hermes_core::pyjson::py_str(content)}));
         }
     }
     let mut stored_session = None;
@@ -626,7 +625,7 @@ pub fn resolve_history(st: &ApiState, body: &Map<String, Value>) -> Result<Histo
             let (Some(role), Some(content)) = (m.get("role"), m.get("content")) else {
                 continue;
             };
-            if !util::truthy(Some(role)) {
+            if !hermes_core::config::truthy(role) {
                 continue;
             }
             let content = match content {
@@ -638,7 +637,7 @@ pub fn resolve_history(st: &ApiState, body: &Map<String, Value>) -> Result<Histo
                     .join(" "),
                 Value::String(s) if s.is_empty() => continue,
                 Value::Null => continue,
-                other => util::py_str(other),
+                other => hermes_core::pyjson::py_str(other),
             };
             history.push(json!({"role": role, "content": content}));
         }
@@ -677,10 +676,10 @@ pub async fn start(State(st): State<ApiState>, headers: HeaderMap, body: Bytes) 
     } else {
         let canon =
             json!({"body": body, "gateway_session_key": key_header.clone().unwrap_or_default()});
-        util::sha256_hex(compact_sorted(&canon).as_bytes())
+        hermes_core::sha256_hex(compact_sorted(&canon).as_bytes())
     };
     let raw_input = body.get("input").cloned().unwrap_or(Value::Null);
-    if !util::truthy(Some(&raw_input)) {
+    if !hermes_core::config::truthy(&raw_input) {
         return json_error("Missing 'input' field", None, 400);
     }
     let user_message = match &raw_input {
@@ -734,7 +733,7 @@ pub async fn start(State(st): State<ApiState>, headers: HeaderMap, body: Bytes) 
         .get("model")
         .cloned()
         .unwrap_or(json!(st.cfg.model_name));
-    let created = util::now();
+    let created = hermes_core::now();
     st.runs.register(
         &run_id,
         &scope,
@@ -801,7 +800,7 @@ pub fn split_content(content: &Value) -> (String, Option<Value>) {
     match content {
         Value::String(s) => (s.clone(), None),
         Value::Array(_) => (util::content_text(content), Some(content.clone())),
-        other => (util::py_str(other), None),
+        other => (hermes_core::pyjson::py_str(other), None),
     }
 }
 
@@ -835,7 +834,7 @@ pub fn compact_sorted(v: &Value) -> String {
             }
             // Python `repr(float)` (`1e+16`, `1.0`), not serde's shortest form.
             Value::Number(n) if n.is_f64() => {
-                out.push_str(&hermes_tools::pyjson::py_float(n.as_f64().unwrap_or(0.0)))
+                out.push_str(&hermes_core::pyjson::py_float(n.as_f64().unwrap_or(0.0)))
             }
             other => out.push_str(&serde_json::to_string(other).unwrap_or_default()),
         }
@@ -1255,7 +1254,7 @@ pub fn respond_run(
     }
     let answer = match &body[field] {
         Value::String(s) => s.clone(),
-        other => util::py_str(other),
+        other => hermes_core::pyjson::py_str(other),
     };
     st.authority.respond(&live, prompt_id, kind, &answer)
 }
@@ -1282,7 +1281,7 @@ pub async fn steer(
     let body = ok_or_return!(super::read_json_object(&body));
     let raw = ["input", "message", "text"]
         .iter()
-        .find_map(|k| body.get(*k).filter(|v| util::truthy(Some(v))))
+        .find_map(|k| body.get(*k).filter(|v| hermes_core::config::truthy(v)))
         .cloned()
         .unwrap_or(json!(""));
     let text = util::normalize_chat_content(&raw).trim().to_string();

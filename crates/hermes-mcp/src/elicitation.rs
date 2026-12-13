@@ -105,7 +105,7 @@ fn options(spec: &Map<String, Value>) -> Vec<(Value, String)> {
             let value = c.get("const")?;
             let title = c
                 .get("title")
-                .filter(|t| crate::util::truthy(Some(t)))
+                .filter(|t| hermes_core::config::truthy(t))
                 .unwrap_or(value);
             Some((value.clone(), label_of(title)))
         })
@@ -160,12 +160,12 @@ pub fn parse_form(schema: &Value) -> Vec<FormField> {
                 kind,
                 label: spec
                     .get("title")
-                    .filter(|t| crate::util::truthy(Some(t)))
+                    .filter(|t| hermes_core::config::truthy(t))
                     .map(label_of)
                     .unwrap_or_else(|| name.clone()),
                 description: spec
                     .get("description")
-                    .filter(|d| crate::util::truthy(Some(d)))
+                    .filter(|d| hermes_core::config::truthy(d))
                     .map(label_of)
                     .unwrap_or_default(),
                 required: required.contains(&name.as_str()),
@@ -215,7 +215,7 @@ fn hint(f: &FormField) -> String {
     if let Some(fmt) = f
         .spec
         .get("format")
-        .filter(|v| crate::util::truthy(Some(v)))
+        .filter(|v| hermes_core::config::truthy(v))
     {
         parts.push(label_of(fmt));
     }
@@ -1149,7 +1149,7 @@ fn convert_sampling_message(msg: &Value) -> Vec<Value> {
             .enumerate()
             .map(|(i, tu)| {
                 let args = match &tu["input"] {
-                    v @ Value::Object(_) => crate::util::py_json(v),
+                    v @ Value::Object(_) => hermes_core::pyjson::dumps(v, hermes_core::pyjson::Style::UNICODE),
                     other => other.as_str().map(str::to_owned).unwrap_or_else(|| other.to_string()),
                 };
                 json!({

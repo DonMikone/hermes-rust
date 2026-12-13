@@ -35,7 +35,7 @@ use crate::schema::{
 };
 use crate::server::{Readiness, ServerEnv, ServerTask, Sleeper};
 use crate::session::Session;
-use crate::util::{py_json, result_is_error, tool_error, truthy};
+use crate::util::{result_is_error, tool_error};
 
 const CONNECT_RETRY_BASE_BACKOFF: f64 = 30.0;
 const CONNECT_RETRY_MAX_BACKOFF: f64 = 600.0;
@@ -731,13 +731,6 @@ impl McpManager {
         st.retry_after.remove(name);
     }
 
-    /// Clear every connect cooldown so the next discovery retries now (`retry_mcp_connections_now`).
-    pub fn retry_connections_now(&self) {
-        let mut st = self.st();
-        st.connect_failures.clear();
-        st.retry_after.clear();
-    }
-
     async fn ensure_lazy_connected(&self, name: &str) -> bool {
         let cfg = {
             let mut st = self.st();
@@ -925,25 +918,6 @@ impl McpManager {
                 entry
             })
             .collect()
-    }
-
-    /// True while a once-connected server is between sessions after a transient failure.
-    pub fn server_reconnecting(&self, name: &str) -> bool {
-        let Some(s) = self.st().servers.get(name).cloned() else {
-            return false;
-        };
-        let rs = s.state.lock().expect("state");
-        if s.live_session().is_some()
-            || !rs.ever_connected
-            || rs
-                .park_reason
-                .as_deref()
-                .is_some_and(|r| r.contains("permanent"))
-        {
-            return false;
-        }
-        drop(rs);
-        s.task_alive()
     }
 
     // ------------------------------------------------------------------ lifecycle
@@ -1962,7 +1936,7 @@ impl McpManager {
                 _ => None,
             };
             if let Some(r) = required
-                && !truthy(args.get(r))
+                && !args.get(r).is_some_and(hermes_core::config::truthy)
             {
                 return tool_error(&format!("Missing required parameter '{r}'"), &[]);
             }
@@ -2030,7 +2004,7 @@ impl McpManager {
                 "get_prompt" => {
                     let arguments = args
                         .get("arguments")
-                        .filter(|a| truthy(Some(a)))
+                        .filter(|a| hermes_core::config::truthy(a))
                         .cloned()
                         .unwrap_or_else(|| json!({}));
                     render_get_prompt(
@@ -2073,7 +2047,10 @@ impl McpManager {
                 }
                 other => return Err(McpError::Other(format!("unknown utility '{other}'"))),
             };
-            Ok(py_json(&rendered))
+            Ok(hermes_core::pyjson::dumps(
+                &rendered,
+                hermes_core::pyjson::Style::UNICODE,
+            ))
         };
         match tokio::time::timeout(timeout, fut).await {
             Ok(r) => r,

@@ -1,6 +1,8 @@
 //! `skills_list` / `skill_view` (`tools/skills_tool.py` + `_setup`, `_plugin`, `_dedup`) and
 //! SKILL.md preprocessing (`agent/skill_preprocessing.py`).
 
+use hermes_core::config::truthy;
+use hermes_core::pyjson::py_str;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
@@ -9,7 +11,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 
 use super::util::*;
-use crate::pyjson;
+use hermes_core::fnmatch::fnmatchcase;
+use hermes_core::pyjson;
 
 pub const MAX_NAME_LENGTH: usize = 64;
 pub const MAX_DESCRIPTION_LENGTH: usize = 1024;
@@ -30,7 +33,7 @@ const LOOKUP_HINT: &str = "Use a skill name or relative path within the skills d
 const GATEWAY_SECRET_CAPTURE_UNSUPPORTED_MESSAGE: &str = "Secure secret entry is not supported over messaging. Load this skill in the local CLI to be prompted, or add the key to ~/.hermes/.env manually.";
 
 pub fn json(v: &Value) -> String {
-    pyjson::to_string(v)
+    pyjson::dumps(v, pyjson::Style::UNICODE)
 }
 
 /// `_fail(error, **extra)`.
@@ -306,14 +309,6 @@ const LINKED_FILE_SPECS: &[(&str, &[&str], bool, bool)] = &[
     ),
 ];
 
-fn glob_match(pat: &str, name: &str) -> bool {
-    match pat.strip_prefix('*') {
-        Some("") => !name.starts_with('.'),
-        Some(ext) => name.ends_with(ext) && !name.starts_with('.'),
-        None => pat == name,
-    }
-}
-
 fn list_entries(dir: &Path, recursive: bool) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let mut stack = vec![dir.to_path_buf()];
@@ -348,7 +343,7 @@ pub fn skill_linked_files(skill_dir: Option<&Path>) -> Map<String, Value> {
                     .file_name()
                     .map(|n| n.to_string_lossy().into_owned())
                     .unwrap_or_default();
-                if glob_match(g, &n) && (!files_only || f.is_file()) {
+                if !n.starts_with('.') && fnmatchcase(&n, g) && (!files_only || f.is_file()) {
                     found.push(Value::String(posix(f.strip_prefix(sd).unwrap_or(f))));
                 }
             }
@@ -685,7 +680,7 @@ pub fn get_required_environment_variables(fm: &Map<String, Value>) -> Vec<Map<St
         if let Some(r) = clean_str(e.get("required_for")) {
             n.insert("required_for".into(), Value::String(r));
         }
-        if truthy(e.get("optional")) {
+        if e.get("optional").is_some_and(truthy) {
             n.insert("optional".into(), Value::Bool(true));
         }
         out.push(n);
@@ -729,7 +724,7 @@ fn skill_readiness(env: &Env, fm: &Map<String, Value>) -> (Map<String, Value>, M
     let snap = load_env_snapshot(env);
     let missing: Vec<String> = required
         .iter()
-        .filter(|e| !truthy(e.get("optional")))
+        .filter(|e| !e.get("optional").is_some_and(truthy))
         .map(|e| e["name"].as_str().unwrap_or("").to_owned())
         .filter(|n| !is_env_var_persisted(n, &snap))
         .collect();
@@ -744,7 +739,7 @@ fn skill_readiness(env: &Env, fm: &Map<String, Value>) -> (Map<String, Value>, M
         && !(interactive || env_flag("HERMES_INTERACTIVE"));
     let remaining: Vec<String> = required
         .iter()
-        .filter(|e| !truthy(e.get("optional")))
+        .filter(|e| !e.get("optional").is_some_and(truthy))
         .map(|e| e["name"].as_str().unwrap_or("").to_owned())
         .filter(|n| missing.contains(n) || !is_env_var_persisted(n, &snap))
         .collect();
@@ -860,8 +855,8 @@ pub fn elide(text: &str, limit: usize) -> String {
     let marker = |o: usize| {
         format!(
             "⟪HERMES-CONTEXT-COMPRESSION: {} of {} chars omitted here by Hermes's context compressor.⟫",
-            thousands(o),
-            thousands(total)
+            hermes_core::group_thousands(o),
+            hermes_core::group_thousands(total)
         )
     };
     let head_len = limit as i64 - char_len(&marker(total)) as i64;
@@ -983,7 +978,9 @@ pub fn preprocess_skill_content(
             })
             .into_owned();
     }
-    if truthy(get("inline_shell")) && !is_community_hub_skill(env, skill_dir) && out.contains("!`")
+    if get("inline_shell").is_some_and(truthy)
+        && !is_community_hub_skill(env, skill_dir)
+        && out.contains("!`")
     {
         let timeout = get("inline_shell_timeout")
             .and_then(Value::as_u64)
@@ -1228,7 +1225,7 @@ pub fn dedup_skill_view(
     result: &str,
 ) -> Option<String> {
     if task_id.is_empty()
-        || truthy(payload.get("setup_needed"))
+        || payload.get("setup_needed").is_some_and(truthy)
         || payload.get("readiness_status").and_then(Value::as_str) == Some("setup_needed")
     {
         return None;
@@ -1277,7 +1274,7 @@ pub fn skill_view_with_bump(env: &Env, name: &str, file_path: Option<&str>) -> S
         env.task_id.as_str()
     };
     if let Ok(parsed) = serde_json::from_str::<Value>(&result)
-        && truthy(parsed.get("success"))
+        && parsed.get("success").is_some_and(truthy)
     {
         if let Some(stub) = dedup_skill_view(dedup_task, name, file_path, &parsed, &result) {
             return stub;

@@ -6,6 +6,7 @@
 //! Running the job (prompt assembly, scripts, the agent turn) and sending to a platform are the
 //! caller's [`CronHooks`] — upstream `cron.submit` semantics with the gateway owning both.
 
+use hermes_core::config::truthy;
 use std::fs::{File, OpenOptions};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -17,9 +18,7 @@ use tokio::sync::Semaphore;
 
 use crate::deliveries;
 use crate::delivery::{self, HomeChannels};
-use crate::jobs::{
-    ClaimOpts, MarkRun, NOT_RUNNABLE_ERROR, cancel, is_recurring, label, text, truthy,
-};
+use crate::jobs::{ClaimOpts, MarkRun, NOT_RUNNABLE_ERROR, cancel, is_recurring, label, text};
 use crate::ledger;
 use crate::notices::{self, BLOCKED_CONFIG_MARKER, BLOCKED_CONFIG_SILENT_MARKER};
 use crate::policy::{quota_hold, retry};
@@ -223,7 +222,7 @@ impl<H: CronHooks> Scheduler<H> {
             };
             if !me.hooks.can_dispatch() {
                 tracing::debug!("Cron dispatch paused while gateway drains existing work");
-                store.note_dispatch_held(crate::store::epoch_now());
+                store.note_dispatch_held(hermes_core::now());
                 return Ok(Some((lock, Vec::new())));
             }
             me.maybe_reap();
@@ -425,8 +424,9 @@ impl<H: CronHooks> Scheduler<H> {
         let id = text(&job, "id");
         let execution_id = text(&job, "execution_id");
         let extra_prompt = extra_prompt.or_else(|| {
-            (truthy(job.get("manual_run_prompt")) && truthy(job.get("manual_run_at")))
-                .then(|| text(&job, "manual_run_prompt"))
+            (job.get("manual_run_prompt").is_some_and(truthy)
+                && job.get("manual_run_at").is_some_and(truthy))
+            .then(|| text(&job, "manual_run_prompt"))
         });
         let owner = job
             .get("fire_claim")
@@ -664,7 +664,10 @@ impl<H: CronHooks> Scheduler<H> {
             let error = self
                 .deliver_result(&mut row.job, &row.content, row.for_failure)
                 .await;
-            let suppressed = truthy(row.job.get("_notification_all_targets_suppressed"));
+            let suppressed = row
+                .job
+                .get("_notification_all_targets_suppressed")
+                .is_some_and(truthy);
             let eid = row.execution_id.clone();
             let job_id = text(&row.job, "id");
             blocking(&self.store, move |s| -> Result<()> {
@@ -783,7 +786,7 @@ impl<H: CronHooks> Scheduler<H> {
         } = outcome.clone();
         let mut agent_declared = false;
         if success
-            && !truthy(job.get("no_agent"))
+            && !job.get("no_agent").is_some_and(truthy)
             && let Some(marker) = notices::cron_failure_marker_error(&final_response)
         {
             success = false;
@@ -901,7 +904,7 @@ impl<H: CronHooks> Scheduler<H> {
             unresolved_origin = delivery::origin_unresolved(&job, !success, homes.as_ref());
             let lane =
                 delivery::normalize_deliver_value(delivery::delivery_lane_value(&job, !success));
-            if !truthy(job.get("no_agent")) {
+            if !job.get("no_agent").is_some_and(truthy) {
                 if !unresolved_origin && lane != "local" {
                     // The queue row IS the send: publish it under the fence, then drain it here
                     // (this process owns the adapters).
@@ -966,7 +969,9 @@ impl<H: CronHooks> Scheduler<H> {
             && !(should_deliver
                 && delivery_error.is_none()
                 && job.contains_key("last_delivery_queued"))
-            && !(should_deliver && truthy(job.get("no_agent")) && delivery_error.is_none())
+            && !(should_deliver
+                && job.get("no_agent").is_some_and(truthy)
+                && delivery_error.is_none())
         {
             self.record_ownership_lost(&job, &owner, &execution_id)
                 .await;
@@ -1070,14 +1075,13 @@ impl<H: CronHooks> Scheduler<H> {
             delivery_error: a.delivery_error.clone(),
             status,
             expected_fire_owner: a.owner.clone(),
-            execution_id: (!truthy(job.get("no_agent"))).then(|| a.execution_id.clone()),
+            execution_id: (!job.get("no_agent").is_some_and(truthy))
+                .then(|| a.execution_id.clone()),
             model_unreachable: a.model_unreachable,
             storage_busy: a.storage_busy,
             ladder_rung: retry::is_retry_run(&job),
             quota_hold_seconds: a.quota_hold_seconds,
-            recover_consumed_fire: job
-                .get("_scheduled_instant")
-                .is_some_and(|v| truthy(Some(v))),
+            recover_consumed_fire: job.get("_scheduled_instant").is_some_and(truthy),
             silent: a.success && !a.should_deliver,
         };
         let outcome = classify_delivery_outcome(

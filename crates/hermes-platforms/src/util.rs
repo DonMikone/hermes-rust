@@ -20,35 +20,6 @@ pub fn tokio_sleep() -> SleepFn {
     Arc::new(|d| Box::pin(tokio::time::sleep(d)))
 }
 
-/// Python `str(float)`: integral values keep one decimal (`30.0`).
-pub fn py_float(v: f64) -> String {
-    if v.is_finite() && v.fract() == 0.0 && v.abs() < 1e16 {
-        format!("{v:.1}")
-    } else {
-        format!("{v}")
-    }
-}
-
-/// Python truthiness of a config scalar rendered as string (`true/1/yes/on`).
-pub fn truthy_str(s: &str) -> bool {
-    matches!(
-        s.trim().to_lowercase().as_str(),
-        "true" | "1" | "yes" | "on"
-    )
-}
-
-/// Python truthiness of a JSON value (metadata flags).
-pub fn truthy_value(v: &Value) -> bool {
-    match v {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64().is_some_and(|f| f != 0.0),
-        Value::String(s) => !s.is_empty(),
-        Value::Array(a) => !a.is_empty(),
-        Value::Object(o) => !o.is_empty(),
-    }
-}
-
 /// Settings view of one platform: env (process, then YAML-bridged) wins over `extra`.
 #[derive(Clone)]
 pub struct Settings {
@@ -77,7 +48,7 @@ impl Settings {
     pub fn flag(&self, key: &str, env: &str, default: bool) -> bool {
         match self.raw(key, env) {
             Some(Value::Bool(b)) => b,
-            Some(Value::String(s)) => truthy_str(&s),
+            Some(Value::String(s)) => hermes_core::truthy_str(&s),
             Some(Value::Number(n)) => n.as_f64().is_some_and(|f| f != 0.0),
             _ => default,
         }
@@ -87,14 +58,6 @@ impl Settings {
     pub fn str_set(&self, key: &str, env: &str) -> BTreeSet<String> {
         csv_set(self.raw(key, env).as_ref())
     }
-
-    pub fn extra_f64(&self, key: &str, default: f64) -> f64 {
-        match self.pc.extra.get(key) {
-            Some(Value::Number(n)) => n.as_f64().unwrap_or(default),
-            Some(Value::String(s)) => s.trim().parse().unwrap_or(default),
-            _ => default,
-        }
-    }
 }
 
 /// A CSV string, a JSON list literal, or a YAML list → trimmed non-empty strings.
@@ -103,7 +66,7 @@ pub fn csv_set(v: Option<&Value>) -> BTreeSet<String> {
         None | Some(Value::Null) => BTreeSet::new(),
         Some(Value::Array(a)) => a
             .iter()
-            .map(scalar_str)
+            .map(hermes_core::pyjson::py_str)
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
             .collect(),
@@ -120,96 +83,8 @@ pub fn csv_set(v: Option<&Value>) -> BTreeSet<String> {
                 .map(String::from)
                 .collect()
         }
-        Some(other) => csv_set(Some(&Value::String(scalar_str(other)))),
+        Some(other) => csv_set(Some(&Value::String(hermes_core::pyjson::py_str(other)))),
     }
-}
-
-/// Python `str()` of a JSON scalar.
-pub fn scalar_str(v: &Value) -> String {
-    match v {
-        Value::String(s) => s.clone(),
-        Value::Bool(true) => "True".into(),
-        Value::Bool(false) => "False".into(),
-        Value::Null => "None".into(),
-        other => other.to_string(),
-    }
-}
-
-/// Python `json.dumps(v)` with default separators and `ensure_ascii=True`.
-pub fn py_json(v: &Value) -> String {
-    py_json_with(v, None, true)
-}
-
-/// Python `json.dumps(v, indent=…, ensure_ascii=…)` (default separators).
-pub fn py_json_with(v: &Value, indent: Option<usize>, ensure_ascii: bool) -> String {
-    fn esc(s: &str, ascii: bool, out: &mut String) {
-        out.push('"');
-        for c in s.chars() {
-            match c {
-                '"' => out.push_str("\\\""),
-                '\\' => out.push_str("\\\\"),
-                '\n' => out.push_str("\\n"),
-                '\r' => out.push_str("\\r"),
-                '\t' => out.push_str("\\t"),
-                '\u{8}' => out.push_str("\\b"),
-                '\u{c}' => out.push_str("\\f"),
-                c if (c as u32) < 0x20 || (ascii && !c.is_ascii()) => {
-                    let mut buf = [0u16; 2];
-                    for u in c.encode_utf16(&mut buf) {
-                        out.push_str(&format!("\\u{u:04x}"));
-                    }
-                }
-                c => out.push(c),
-            }
-        }
-        out.push('"');
-    }
-    fn go(v: &Value, indent: Option<usize>, depth: usize, ascii: bool, out: &mut String) {
-        let (open_sep, item_sep, close_sep) = match indent {
-            Some(n) => (
-                format!("\n{}", " ".repeat(n * (depth + 1))),
-                format!(",\n{}", " ".repeat(n * (depth + 1))),
-                format!("\n{}", " ".repeat(n * depth)),
-            ),
-            None => (String::new(), ", ".to_string(), String::new()),
-        };
-        match v {
-            Value::String(s) => esc(s, ascii, out),
-            Value::Array(a) if a.is_empty() => out.push_str("[]"),
-            Value::Object(o) if o.is_empty() => out.push_str("{}"),
-            Value::Array(a) => {
-                out.push('[');
-                out.push_str(&open_sep);
-                for (i, x) in a.iter().enumerate() {
-                    if i > 0 {
-                        out.push_str(&item_sep);
-                    }
-                    go(x, indent, depth + 1, ascii, out);
-                }
-                out.push_str(&close_sep);
-                out.push(']');
-            }
-            Value::Object(o) => {
-                out.push('{');
-                out.push_str(&open_sep);
-                for (i, (k, x)) in o.iter().enumerate() {
-                    if i > 0 {
-                        out.push_str(&item_sep);
-                    }
-                    esc(k, ascii, out);
-                    out.push_str(": ");
-                    go(x, indent, depth + 1, ascii, out);
-                }
-                out.push_str(&close_sep);
-                out.push('}');
-            }
-            Value::Number(n) if n.is_f64() => out.push_str(&py_float(n.as_f64().unwrap_or(0.0))),
-            other => out.push_str(&other.to_string()),
-        }
-    }
-    let mut out = String::new();
-    go(v, indent, 0, ensure_ascii, &mut out);
-    out
 }
 
 /// Stop signal shared by an adapter's background tasks.
@@ -248,36 +123,6 @@ pub fn hmac_sha256(key: &[u8], data: &[u8]) -> [u8; 32] {
     let mut mac = hmac::Hmac::<sha2::Sha256>::new_from_slice(key).expect("HMAC takes any key");
     mac.update(data);
     mac.finalize().into_bytes().into()
-}
-
-pub fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-
-/// Constant-time string comparison (`secrets_match` / `hmac.compare_digest`).
-pub fn secrets_match(provided: &str, expected: &str) -> bool {
-    let (a, b) = (provided.as_bytes(), expected.as_bytes());
-    if a.len() != b.len() {
-        return false;
-    }
-    a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
-}
-
-/// `v` with every object's keys sorted (Python `sort_keys=True`).
-pub(crate) fn sort_keys(v: &Value) -> Value {
-    match v {
-        Value::Object(o) => {
-            let mut keys: Vec<&String> = o.keys().collect();
-            keys.sort();
-            Value::Object(
-                keys.into_iter()
-                    .map(|k| (k.clone(), sort_keys(&o[k])))
-                    .collect(),
-            )
-        }
-        Value::Array(a) => Value::Array(a.iter().map(sort_keys).collect()),
-        other => other.clone(),
-    }
 }
 
 /// Prompt ids start at a random point so a card left from before a restart never answers a new one.
@@ -348,13 +193,6 @@ impl<K: Hash + Eq + Clone + Send + 'static> Lanes<K> {
     }
 }
 
-/// Current UNIX time in seconds.
-pub fn now_secs() -> f64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0.0, |d| d.as_secs_f64())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -363,7 +201,7 @@ mod tests {
     fn hmac_matches_rfc4231_case_2() {
         let mac = hmac_sha256(b"Jefe", b"what do ya want for nothing?");
         assert_eq!(
-            hex(&mac),
+            hermes_core::hex(&mac),
             "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
         );
     }
@@ -372,19 +210,19 @@ mod tests {
     fn py_json_matches_python_dumps() {
         let v: Value = serde_json::from_str(r#"{"a": ["x", 1, true, null], "é": "ü\n"}"#).unwrap();
         assert_eq!(
-            py_json(&v),
+            hermes_core::pyjson::dumps(&v, hermes_core::pyjson::Style::DEFAULT),
             r#"{"a": ["x", 1, true, null], "\u00e9": "\u00fc\n"}"#
         );
         assert_eq!(
-            py_json_with(&v, Some(2), false),
+            hermes_core::pyjson::dumps(&v, hermes_core::pyjson::Style::UNICODE.indent(2)),
             "{\n  \"a\": [\n    \"x\",\n    1,\n    true,\n    null\n  ],\n  \"é\": \"ü\\n\"\n}"
         );
     }
 
     #[test]
     fn python_float_display() {
-        assert_eq!(py_float(30.0), "30.0");
-        assert_eq!(py_float(2.5), "2.5");
+        assert_eq!(hermes_core::pyjson::py_float(30.0), "30.0");
+        assert_eq!(hermes_core::pyjson::py_float(2.5), "2.5");
     }
 
     #[test]

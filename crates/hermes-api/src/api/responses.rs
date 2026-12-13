@@ -61,7 +61,7 @@ impl ResponseStore {
             .flatten()?;
         let _ = c.execute(
             "UPDATE responses SET accessed_at = ?1 WHERE response_id = ?2",
-            params![util::now(), id],
+            params![hermes_core::now(), id],
         );
         match serde_json::from_str(&raw) {
             Ok(v) => Some(v),
@@ -84,8 +84,8 @@ impl ResponseStore {
             &format!("{verb} INTO responses (response_id, data, accessed_at) VALUES (?1, ?2, ?3)"),
             params![
                 id,
-                hermes_state::pyfmt::json_dumps(data, false),
-                util::now()
+                hermes_core::pyjson::dumps(data, hermes_core::pyjson::Style::DEFAULT),
+                hermes_core::now()
             ],
         );
         let _ = c.execute(
@@ -188,12 +188,18 @@ pub fn next_item_id(
         "reasoning" => "rs",
         _ => "msg",
     };
-    format!("{prefix}_{}", &util::sha256_hex(raw.as_bytes())[..24])
+    format!(
+        "{prefix}_{}",
+        &hermes_core::sha256_hex(raw.as_bytes())[..24]
+    )
 }
 
 /// `durable_response_id`.
 pub fn durable_response_id(request_key: &str) -> String {
-    format!("resp_{}", &util::sha256_hex(request_key.as_bytes())[..28])
+    format!(
+        "resp_{}",
+        &hermes_core::sha256_hex(request_key.as_bytes())[..28]
+    )
 }
 
 /// `_extract_output_items` over this turn's stored rows.
@@ -300,7 +306,7 @@ fn parse_history(raw: &Value) -> Result<Vec<Value>, Response> {
         let content = util::normalize_multimodal_content(content).map_err(|er| {
             util::multimodal_error(er, &format!("conversation_history[{i}].content"))
         })?;
-        out.push(json!({"role": util::py_str(role), "content": content}));
+        out.push(json!({"role": hermes_core::pyjson::py_str(role), "content": content}));
     }
     Ok(out)
 }
@@ -367,7 +373,7 @@ pub async fn create(State(st): State<ApiState>, headers: HeaderMap, body: Bytes)
         }
         (
             format!("idem:{}:{k}", st.idempotency_scope()),
-            util::sha256_hex(compact_sorted(&Value::Object(subset)).as_bytes()),
+            hermes_core::sha256_hex(compact_sorted(&Value::Object(subset)).as_bytes()),
         )
     });
     if let Some((k, fp)) = &durable_key
@@ -444,7 +450,10 @@ pub async fn create(State(st): State<ApiState>, headers: HeaderMap, body: Bytes)
     }
     let messages = ok_or_return!(parse_input(&raw_input));
     let mut history = Vec::new();
-    if util::truthy(body.get("conversation_history")) {
+    if body
+        .get("conversation_history")
+        .is_some_and(hermes_core::config::truthy)
+    {
         history = ok_or_return!(parse_history(&body["conversation_history"]));
     }
     let mut instructions = body.get("instructions").cloned().unwrap_or(Value::Null);
@@ -492,7 +501,7 @@ pub async fn create(State(st): State<ApiState>, headers: HeaderMap, body: Bytes)
             .unwrap_or_else(|| match (&durable_key, &key_header, &idem) {
                 (Some(_), None, Some(k)) => format!(
                     "response-{}",
-                    util::sha256_hex(format!("{}\0{k}", st.idempotency_scope()).as_bytes())
+                    hermes_core::sha256_hex(format!("{}\0{k}", st.idempotency_scope()).as_bytes())
                 ),
                 _ => uuid::Uuid::new_v4().to_string(),
             });
@@ -778,9 +787,11 @@ impl Writer {
             call.to_string()
         };
         let arguments = match args {
-            Value::Object(_) => hermes_state::pyfmt::json_dumps(args, false),
+            Value::Object(_) => {
+                hermes_core::pyjson::dumps(args, hermes_core::pyjson::Style::DEFAULT)
+            }
             Value::Null => "{}".into(),
-            other => util::py_str(other),
+            other => hermes_core::pyjson::py_str(other),
         };
         let id = self.id("function_call", Some(&call_id), false);
         let idx = self.index();
@@ -805,7 +816,7 @@ impl Writer {
                 "call_id": p["call_id"], "arguments": p["arguments"]}})).await;
         let text = match result {
             Value::String(s) => s.clone(),
-            other => hermes_state::pyfmt::json_dumps(other, false),
+            other => hermes_core::pyjson::dumps(other, hermes_core::pyjson::Style::DEFAULT),
         };
         let parts = json!([{"type": "input_text", "text": text}]);
         let id = self.id("function_call_output", Some(call), false);
@@ -839,8 +850,10 @@ fn trim_tool_items(items: &mut [Value]) {
                         );
                     }
                 }
-                item["arguments"] =
-                    json!(hermes_state::pyfmt::json_dumps(&Value::Object(args), false));
+                item["arguments"] = json!(hermes_core::pyjson::dumps(
+                    &Value::Object(args),
+                    hermes_core::pyjson::Style::DEFAULT
+                ));
             }
         } else if item["type"] == "function_call_output"
             && let Some(first) = item["output"].get(0).cloned()
@@ -1102,7 +1115,7 @@ mod tests {
         let raw = r#"["resp_x","message",null,false,0]"#;
         assert_eq!(
             a,
-            format!("msg_{}", &util::sha256_hex(raw.as_bytes())[..24])
+            format!("msg_{}", &hermes_core::sha256_hex(raw.as_bytes())[..24])
         );
         let f = next_item_id("resp_x", &mut c, "function_call", Some("call_1"), false);
         assert!(f.starts_with("fc_"));
@@ -1122,7 +1135,7 @@ mod tests {
     #[test]
     fn trims_large_tool_payloads() {
         let mut items = vec![
-            json!({"type": "function_call", "arguments": hermes_state::pyfmt::json_dumps(&json!({"content": "x".repeat(600)}), false)}),
+            json!({"type": "function_call", "arguments": hermes_core::pyjson::dumps(&json!({"content": "x".repeat(600)}), hermes_core::pyjson::Style::DEFAULT)}),
             json!({"type": "function_call_output", "output": [{"type": "input_text", "text": "y".repeat(1200)}]}),
         ];
         trim_tool_items(&mut items);

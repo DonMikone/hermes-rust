@@ -2,7 +2,7 @@
 //! `tools/registry.py::tool_error`, `tools/results.py::truncate_head_tail`,
 //! `utils/files.py::atomic_json_write`).
 
-use std::io::Write;
+use hermes_core::fsutil::Mode;
 use std::path::Path;
 use std::sync::LazyLock;
 
@@ -104,7 +104,7 @@ pub fn tool_error(message: &str, extra: &[(&str, Value)]) -> String {
     for (k, v) in extra {
         map.insert((*k).into(), v.clone());
     }
-    py_json(&Value::Object(map))
+    hermes_core::pyjson::dumps(&Value::Object(map), hermes_core::pyjson::Style::UNICODE)
 }
 
 /// True when a handler result is the `{"error": ...}` envelope (`tools/mcp/policy.py::_result_is_error`).
@@ -135,193 +135,10 @@ pub fn truncate_head_tail(text: &str, max_chars: usize, label: &str) -> String {
     format!(
         "{}\n\n... [{label} TRUNCATED - {} chars omitted out of {} total] ...\n\n{}",
         &text[..head_end],
-        group_thousands(omitted),
-        group_thousands(total),
+        hermes_core::group_thousands(omitted),
+        hermes_core::group_thousands(total),
         &text[tail_start..]
     )
-}
-
-fn group_thousands(n: usize) -> String {
-    let digits = n.to_string();
-    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    out
-}
-
-/// Python truthiness of a JSON value.
-pub fn truthy(value: Option<&Value>) -> bool {
-    match value {
-        None | Some(Value::Null) => false,
-        Some(Value::Bool(b)) => *b,
-        Some(Value::Number(n)) => n.as_f64().is_some_and(|f| f != 0.0),
-        Some(Value::String(s)) => !s.is_empty(),
-        Some(Value::Array(a)) => !a.is_empty(),
-        Some(Value::Object(o)) => !o.is_empty(),
-    }
-}
-
-/// `json.dumps(value, sort_keys=True, separators=(",", ":"))` with Python's default
-/// `ensure_ascii=True`: the byte form fingerprints are hashed over.
-pub fn py_json_compact_sorted(value: &Value) -> String {
-    let mut out = String::new();
-    write_py(
-        value,
-        &mut out,
-        PyStyle {
-            sort_keys: true,
-            ensure_ascii: true,
-            compact: true,
-        },
-    );
-    out
-}
-
-/// `json.dumps(value, sort_keys=True)`: default separators, ASCII escapes (route-name digests).
-pub fn py_json_sorted_default(value: &Value) -> String {
-    let mut out = String::new();
-    write_py(
-        value,
-        &mut out,
-        PyStyle {
-            sort_keys: true,
-            ensure_ascii: true,
-            compact: false,
-        },
-    );
-    out
-}
-
-/// `json.dumps(value, ensure_ascii=False)`: default `", "`/`": "` separators, insertion order —
-/// the shape every upstream tool result and `tool_error` has.
-pub fn py_json(value: &Value) -> String {
-    let mut out = String::new();
-    write_py(
-        value,
-        &mut out,
-        PyStyle {
-            sort_keys: false,
-            ensure_ascii: false,
-            compact: false,
-        },
-    );
-    out
-}
-
-#[derive(Clone, Copy)]
-struct PyStyle {
-    sort_keys: bool,
-    ensure_ascii: bool,
-    compact: bool,
-}
-
-fn write_py(value: &Value, out: &mut String, style: PyStyle) {
-    let (item_sep, key_sep) = if style.compact {
-        (",", ":")
-    } else {
-        (", ", ": ")
-    };
-    match value {
-        Value::Null => out.push_str("null"),
-        Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
-        Value::Number(n) => {
-            if let Some(f) = n.as_f64().filter(|_| n.is_f64()) {
-                out.push_str(&py_float_repr(f));
-            } else {
-                out.push_str(&n.to_string());
-            }
-        }
-        Value::String(s) => write_py_str(s, out, style.ensure_ascii),
-        Value::Array(items) => {
-            out.push('[');
-            for (i, item) in items.iter().enumerate() {
-                if i > 0 {
-                    out.push_str(item_sep);
-                }
-                write_py(item, out, style);
-            }
-            out.push(']');
-        }
-        Value::Object(map) => {
-            let mut keys: Vec<&String> = map.keys().collect();
-            if style.sort_keys {
-                keys.sort();
-            }
-            out.push('{');
-            for (i, key) in keys.iter().enumerate() {
-                if i > 0 {
-                    out.push_str(item_sep);
-                }
-                write_py_str(key, out, style.ensure_ascii);
-                out.push_str(key_sep);
-                write_py(&map[*key], out, style);
-            }
-            out.push('}');
-        }
-    }
-}
-
-fn py_float_repr(f: f64) -> String {
-    if f.is_nan() {
-        return "NaN".into();
-    }
-    if f.is_infinite() {
-        return if f > 0.0 { "Infinity" } else { "-Infinity" }.into();
-    }
-    let s = format!("{f:?}");
-    if let Some((mantissa, exp)) = s.split_once('e') {
-        let exp: i32 = exp.parse().unwrap_or(0);
-        let mantissa = if mantissa.contains('.') {
-            mantissa.to_owned()
-        } else {
-            format!("{mantissa}.0")
-        };
-        let mantissa = mantissa.trim_end_matches(".0").to_owned();
-        return format!(
-            "{mantissa}e{}{:02}",
-            if exp < 0 { '-' } else { '+' },
-            exp.abs()
-        );
-    }
-    s
-}
-
-fn write_py_str(s: &str, out: &mut String, ensure_ascii: bool) {
-    out.push('"');
-    for c in s.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            '\u{08}' => out.push_str("\\b"),
-            '\u{0c}' => out.push_str("\\f"),
-            c if (c as u32) < 0x20 || (ensure_ascii && (c as u32) > 0x7e) => {
-                let mut buf = [0u16; 2];
-                for unit in c.encode_utf16(&mut buf) {
-                    out.push_str(&format!("\\u{unit:04x}"));
-                }
-            }
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-}
-
-/// Lowercase hex SHA-256.
-pub fn sha256_hex(data: &[u8]) -> String {
-    use sha2::Digest;
-    let digest = sha2::Sha256::digest(data);
-    let mut out = String::with_capacity(64);
-    for b in digest {
-        out.push_str(&format!("{b:02x}"));
-    }
-    out
 }
 
 /// Cryptographically random bytes.
@@ -342,46 +159,9 @@ pub fn pretty_json(value: &Value) -> Vec<u8> {
     serde_json::to_vec_pretty(value).expect("JSON values always serialize")
 }
 
-/// Atomic write (temp file in the same directory + rename), mode applied from creation
-/// (`utils/files.py::atomic_json_write`). `mode` is ignored off Unix.
-pub fn atomic_write(path: &Path, data: &[u8], mode: Option<u32>) -> std::io::Result<()> {
-    let dir = path.parent().unwrap_or(Path::new("."));
-    std::fs::create_dir_all(dir)?;
-    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("tmp");
-    let tmp = dir.join(format!(".{stem}_{}.tmp", uuid::Uuid::new_v4().simple()));
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(mode.unwrap_or_else(|| existing_mode(path).unwrap_or(0o644)));
-    }
-    #[cfg(not(unix))]
-    let _ = mode;
-    let result = (|| {
-        let mut file = options.open(&tmp)?;
-        file.write_all(data)?;
-        file.sync_all()?;
-        drop(file);
-        std::fs::rename(&tmp, path)
-    })();
-    if result.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
-    result
-}
-
-#[cfg(unix)]
-fn existing_mode(path: &Path) -> Option<u32> {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::metadata(path)
-        .ok()
-        .map(|m| m.permissions().mode() & 0o7777)
-}
-
 /// Atomic `indent=2` JSON write.
-pub fn write_json_atomic(path: &Path, value: &Value, mode: Option<u32>) -> std::io::Result<()> {
-    atomic_write(path, &pretty_json(value), mode)
+pub fn write_json_atomic(path: &Path, value: &Value, mode: Mode) -> std::io::Result<()> {
+    hermes_core::fsutil::atomic_write(path, &pretty_json(value), mode)
 }
 
 /// Read a JSON file decoded as `utf-8-sig`; `None` when absent or unparsable.
@@ -389,91 +169,6 @@ pub fn read_json_lenient(path: &Path) -> Option<Value> {
     let bytes = std::fs::read(path).ok()?;
     let text = std::str::from_utf8(&bytes).ok()?;
     serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()
-}
-
-/// `fnmatch.fnmatchcase`: `*`, `?`, `[seq]`, `[!seq]`, case-sensitive.
-pub fn fnmatch(name: &str, pattern: &str) -> bool {
-    let n: Vec<char> = name.chars().collect();
-    let p: Vec<char> = pattern.chars().collect();
-    glob_at(&n, &p)
-}
-
-fn glob_at(n: &[char], p: &[char]) -> bool {
-    let (mut ni, mut pi) = (0, 0);
-    let mut star: Option<(usize, usize)> = None;
-    while ni < n.len() {
-        if pi < p.len() {
-            match p[pi] {
-                '*' => {
-                    star = Some((pi, ni));
-                    pi += 1;
-                    continue;
-                }
-                '?' => {
-                    ni += 1;
-                    pi += 1;
-                    continue;
-                }
-                '[' => {
-                    if let Some((matched, next)) = class_match(&p[pi..], n[ni]) {
-                        if matched {
-                            ni += 1;
-                            pi += next;
-                            continue;
-                        }
-                    } else if n[ni] == '[' {
-                        ni += 1;
-                        pi += 1;
-                        continue;
-                    }
-                }
-                c if c == n[ni] => {
-                    ni += 1;
-                    pi += 1;
-                    continue;
-                }
-                _ => {}
-            }
-        }
-        match star {
-            Some((sp, sn)) => {
-                pi = sp + 1;
-                ni = sn + 1;
-                star = Some((sp, sn + 1));
-            }
-            None => return false,
-        }
-    }
-    p[pi..].iter().all(|c| *c == '*')
-}
-
-/// `(matched, consumed pattern chars)` for a `[...]` class at the start of `p`; `None` when
-/// the class is unterminated (then `[` is literal, as in fnmatch).
-fn class_match(p: &[char], c: char) -> Option<(bool, usize)> {
-    let mut i = 1;
-    let negate = i < p.len() && p[i] == '!';
-    if negate {
-        i += 1;
-    }
-    let start = i;
-    let mut matched = false;
-    while i < p.len() {
-        if p[i] == ']' && i > start {
-            return Some((matched != negate, i + 1));
-        }
-        if i + 2 < p.len() && p[i + 1] == '-' && p[i + 2] != ']' {
-            if p[i] <= c && c <= p[i + 2] {
-                matched = true;
-            }
-            i += 3;
-        } else {
-            if p[i] == c {
-                matched = true;
-            }
-            i += 1;
-        }
-    }
-    None
 }
 
 /// Minimal POSIX `shlex.split`; `None` on an unterminated quote.
@@ -584,21 +279,10 @@ mod tests {
     }
 
     #[test]
-    fn fnmatch_matches_python_semantics() {
-        assert!(fnmatch("read_issue", "read_*"));
-        assert!(!fnmatch("delete_issue", "read_*"));
-        assert!(fnmatch("a1", "a[0-9]"));
-        assert!(!fnmatch("a1", "a[!0-9]"));
-        assert!(fnmatch("crash_now", "crash_*"));
-        assert!(fnmatch("x?y", "x[?]y"));
-        assert!(!fnmatch("Echo", "echo"));
-    }
-
-    #[test]
     fn py_json_matches_python_dumps() {
         let v = serde_json::json!({"b": [1, "é"], "a": null, "c": 1.5});
         assert_eq!(
-            py_json_compact_sorted(&v),
+            hermes_core::pyjson::dumps(&v, hermes_core::pyjson::Style::DEFAULT.sorted().compact()),
             r#"{"a":null,"b":[1,"\u00e9"],"c":1.5}"#
         );
     }

@@ -460,7 +460,7 @@ pub fn recover_interrupted_executions(store: &CronStore) -> Result<usize> {
             let handoff_at = row.get("handoff_started_at").and_then(Value::as_f64);
             if handoff_pending != 0
                 && handoff_at
-                    .is_some_and(|t| crate::store::epoch_now() - t < HANDOFF_ADOPTION_GRACE_SECONDS)
+                    .is_some_and(|t| hermes_core::now() - t < HANDOFF_ADOPTION_GRACE_SECONDS)
             {
                 continue;
             }
@@ -511,10 +511,6 @@ pub fn list_executions(
             .query_map(rusqlite::params_from_iter(args.iter()), row_map)?
             .collect::<rusqlite::Result<_>>()?)
     })
-}
-
-pub fn get_execution(store: &CronStore, id: &str) -> Result<Option<Execution>> {
-    txn(store, |c| fetch(c, id))
 }
 
 pub fn latest_execution(store: &CronStore, job_id: &str) -> Result<Option<Execution>> {

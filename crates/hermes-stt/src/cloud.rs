@@ -268,7 +268,7 @@ pub fn resolve_openai_audio(stt: &Value) -> Result<(String, String), String> {
         || ["provider", "backend", "cloud_provider"]
             .iter()
             .filter_map(|k| stt.get(*k).filter(|v| !v.is_null()))
-            .map(hermes_core::config::py_display)
+            .map(hermes_core::pyjson::py_str)
             .find(|p| !p.trim().is_empty())
             .is_some_and(|p| p.trim().eq_ignore_ascii_case("nous"));
     if selected_nous {

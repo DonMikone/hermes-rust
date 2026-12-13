@@ -30,7 +30,7 @@ pub fn admit(
         .collect();
     if !st.auth.auth_required {
         let token = q.get("token").map(String::as_str).unwrap_or("");
-        if token.is_empty() || !crate::util::secrets_match(token, &st.auth.session_token) {
+        if token.is_empty() || !hermes_core::secrets_match(token, &st.auth.session_token) {
             return Err((4401, "unauthorized"));
         }
         return Ok(offered.iter().any(|p| p == GATEWAY_PROTOCOL));

@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value, json};
 
-use crate::pyjson;
 use crate::spec::{DynamicTool, ToolCtx, ToolSpec};
+use hermes_core::pyjson;
 
 /// Cap on a tool error body (`_MAX_TOOL_ERROR_CHARS`).
 pub const MAX_TOOL_ERROR_CHARS: usize = 2048;
@@ -67,7 +67,7 @@ pub fn tool_error_with(message: &str, extra: Map<String, Value>) -> String {
     let mut m = Map::new();
     m.insert("error".into(), bound_error_text(message).into());
     m.extend(extra);
-    pyjson::to_string(&Value::Object(m))
+    pyjson::dumps(&Value::Object(m), pyjson::Style::UNICODE)
 }
 
 /// `tool_error(message, success=False)`.
@@ -89,7 +89,7 @@ pub fn bound_json_error_result(result: String) -> String {
         Some(Value::String(e)) if e.chars().count() > MAX_TOOL_ERROR_CHARS => {
             let bounded = bound_error_text(e);
             payload.insert("error".into(), bounded.into());
-            pyjson::to_string(&Value::Object(payload))
+            pyjson::dumps(&Value::Object(payload), pyjson::Style::UNICODE)
         }
         _ => result,
     }
@@ -450,14 +450,6 @@ impl Registry {
         ok
     }
 
-    /// Drop cached check verdicts (`invalidate_check_fn_cache`).
-    pub fn invalidate_check_cache(&self) {
-        self.checks
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clear();
-    }
-
     /// `registry.get_definitions`: OpenAI-format definitions for `names` whose check passes,
     /// sorted by name.
     pub fn get_definitions(&self, ctx: &ToolCtx, names: &BTreeSet<String>) -> Vec<Value> {
@@ -683,7 +675,11 @@ fn check_tool_args(
     let Some(props) = props.filter(|p| !p.is_empty()) else {
         return (None, vec![], String::new());
     };
-    if pyjson::truthy(params.get("additionalProperties")) || open {
+    if params
+        .get("additionalProperties")
+        .is_some_and(hermes_core::config::truthy)
+        || open
+    {
         return (None, vec![], String::new());
     }
     let unknown: Vec<String> = args
@@ -748,14 +744,14 @@ fn flag_unknown_args(result: String, name: &str, unknown: &[String], valid: &str
         unknown.join(", ")
     );
     let new = match payload.get("_warning") {
-        Some(prev) if pyjson::truthy(Some(prev)) => match prev.as_str() {
+        Some(prev) if hermes_core::config::truthy(prev) => match prev.as_str() {
             Some(p) if !p.contains(&warning) => format!("{p}\n{warning}"),
             _ => return result,
         },
         _ => warning,
     };
     payload.insert("_warning".into(), new.into());
-    pyjson::to_string(&Value::Object(payload))
+    pyjson::dumps(&Value::Object(payload), pyjson::Style::UNICODE)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -781,7 +777,7 @@ fn resolve_ref<'a>(schema: &'a Value, root: &'a Value) -> &'a Value {
 
 /// Schema `type` (str or list) or the desugared union branch types.
 fn expected_type(prop: &Value, root: &Value) -> Option<Value> {
-    if let Some(t) = prop.get("type").filter(|t| pyjson::truthy(Some(t))) {
+    if let Some(t) = prop.get("type").filter(|t| hermes_core::config::truthy(t)) {
         return Some(t.clone());
     }
     for key in ["anyOf", "oneOf"] {
@@ -970,7 +966,7 @@ pub fn coerce_tool_args(schema: &Value, mut args: Map<String, Value>) -> Map<Str
     };
     let keys: Vec<String> = args.keys().cloned().collect();
     for key in keys {
-        let Some(prop) = props.get(&key).filter(|p| pyjson::truthy(Some(p))) else {
+        let Some(prop) = props.get(&key).filter(|p| hermes_core::config::truthy(p)) else {
             continue;
         };
         let prop = resolve_ref(prop, params);

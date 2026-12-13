@@ -3,7 +3,6 @@
 //! owned by `(pid, process start time)` so a crash between finalize and platform ACK never loses
 //! (or silently duplicates) a reply. Shared byte-compatibly with a Python gateway.
 
-use crate::hex;
 use crate::platform::{classify_send_error, is_chat_level_not_found};
 use crate::status;
 use hermes_state::Store;
@@ -22,11 +21,12 @@ pub const FLOOD_MARKER: &str = "♻️ Recovered reply — the messaging platfor
 const RETRY_BACKOFF_SECONDS: [f64; 2] = [30.0, 120.0];
 const FLOOD_PREFIX: &str = "flood_control:";
 const FLOOD_DEFAULT: f64 = 60.0;
-pub const FLOOD_RETRY_CAP_SECONDS: f64 = 900.0;
 
 /// `sha256(f"{session_key}|{message_ref}|{content}")[:24]`.
 pub fn compute_obligation_id(session_key: &str, message_ref: &str, content: &str) -> String {
-    hex(&Sha256::digest(format!("{session_key}|{message_ref}|{content}").as_bytes())[..12])
+    hermes_core::hex(
+        &Sha256::digest(format!("{session_key}|{message_ref}|{content}").as_bytes())[..12],
+    )
 }
 
 fn raw_flood_wait(text: &str) -> Option<f64> {
@@ -213,7 +213,7 @@ impl DeliveryLedger {
         adapter_profile: Option<&str>,
     ) -> hermes_state::Result<()> {
         let (pid, started) = owner_stamp();
-        let now = hermes_state::now();
+        let now = hermes_core::now();
         let profile = adapter_profile
             .map(str::trim)
             .filter(|p| !p.is_empty())
@@ -236,7 +236,7 @@ impl DeliveryLedger {
         self.write(|c| {
             c.execute(
                 "UPDATE delivery_obligations SET state=?1, updated_at=?2, last_error=?3 WHERE obligation_id=?4",
-                params![state, hermes_state::now(), err, id],
+                params![state, hermes_core::now(), err, id],
             )
             .map(|_| ())
         })
@@ -267,7 +267,7 @@ impl DeliveryLedger {
     /// Boot sweep: claim undelivered rows of dead owners on `deliverable` platforms.
     pub fn sweep_recoverable(&self, deliverable: &[&str]) -> hermes_state::Result<Vec<Claimed>> {
         let (pid, started) = owner_stamp();
-        let now = hermes_state::now();
+        let now = hermes_core::now();
         self.write(|c| {
             type Row = (String, String, String, String, Option<String>, String, String, i64, f64, Option<i64>, Option<i64>, Option<String>, Option<String>, f64);
             let rows: Vec<Row> = c
@@ -357,7 +357,7 @@ impl DeliveryLedger {
             None | Some("") | Some("default") => "default".to_string(),
             Some(p) => p.to_string(),
         };
-        let now = hermes_state::now();
+        let now = hermes_core::now();
         self.write(|c| {
             type Row = (String, String, String, Option<String>, String, i64, f64, Option<String>, Option<String>, f64, Option<i64>, Option<i64>);
             let rows: Vec<Row> = c
@@ -462,7 +462,7 @@ mod tests {
             .write(|c| {
                 Ok(c.execute(
                     "INSERT INTO delivery_obligations VALUES ('o3','k','telegram','1',NULL,'mid',  'attempting',0,?1,?1,999999999,1,NULL,'default')",
-                    [hermes_state::now()],
+                    [hermes_core::now()],
                 )?)
             })
             .unwrap();

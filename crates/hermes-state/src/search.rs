@@ -662,9 +662,4 @@ impl Store {
         candidates.truncate(limit as usize);
         Ok(candidates)
     }
-
-    /// Whether FTS was detached (`fts_stale`) and search answers from LIKE scans.
-    pub fn search_is_stale(&self) -> Result<bool> {
-        Ok(self.fts_stale() || self.get_meta("fts_stale")?.is_some())
-    }
 }

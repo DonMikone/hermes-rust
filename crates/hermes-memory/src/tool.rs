@@ -4,8 +4,9 @@
 use serde_json::{Map, Value, json};
 
 use crate::builtin::{MemoryStore, PATCH_DROP_HINT, obj};
-use crate::pyjson::{dumps, py_str, truthy};
 use crate::{GateDecision, Target, WriteGate};
+use hermes_core::config::truthy;
+use hermes_core::pyjson::{Style, dumps, py_str};
 
 const MAX_TOOL_ERROR_CHARS: usize = 2048;
 
@@ -24,7 +25,7 @@ pub fn bound_error_text(text: &str) -> String {
 pub fn tool_error(message: &str) -> String {
     dumps(
         &json!({"error": bound_error_text(message), "success": false}),
-        false,
+        Style::UNICODE,
     )
 }
 
@@ -87,7 +88,7 @@ fn batch_op_line(op: &Value) -> String {
     let empty = Map::new();
     let op = op.as_object().unwrap_or(&empty);
     let act = op.get("action").map_or("?".into(), py_str);
-    let text = |k: &str| op.get(k).filter(|v| truthy(Some(v))).map(py_str);
+    let text = |k: &str| op.get(k).filter(|v| truthy(v)).map(py_str);
     let content = text("content")
         .or_else(|| text("new_text"))
         .unwrap_or_default();
@@ -178,7 +179,7 @@ fn pin_matched_entries(store: &mut MemoryStore, payload: &mut Value) -> Option<S
         return None;
     };
     (result.get("success") != Some(&Value::Bool(true)))
-        .then(|| dumps(&Value::Object(result), false))
+        .then(|| dumps(&Value::Object(result), Style::UNICODE))
 }
 
 fn gate_or_stage(
@@ -203,7 +204,7 @@ fn gate_or_stage(
             Some(match gate.stage(&payload, &format!("{summary}: {short}")) {
                 Ok(id) => dumps(
                     &json!({"success": true, "staged": true, "pending_id": id, "message": message}),
-                    false,
+                    Style::UNICODE,
                 ),
                 Err(e) => tool_error(&e),
             })
@@ -291,7 +292,7 @@ fn background_delete_gate(
                     "success": true, "staged": true, "proposal_staged": true, "pending_id": id,
                     "message": format!("Background review may not delete memory entries unattended. The proposed {kind} was staged for your approval — review it with /memory pending (approve to apply, discard to drop)."),
                 }),
-                false,
+                Style::UNICODE,
             ))
         }
         Err(e) => {
@@ -312,7 +313,7 @@ fn invalid(store: &mut MemoryStore, message: &str) -> String {
 fn arg_str(args: &Value, key: &str) -> Option<String> {
     match args.get(key) {
         Some(Value::String(s)) => Some(s.clone()),
-        Some(v) if truthy(Some(v)) => Some(py_str(v)),
+        Some(v) if truthy(v) => Some(py_str(v)),
         _ => None,
     }
 }
@@ -346,7 +347,7 @@ fn run(
         );
     };
     // Only a truthy action counts (`None` and the registry's `""` default alike).
-    let action = args.get("action").filter(|v| truthy(Some(v))).map(py_str);
+    let action = args.get("action").filter(|v| truthy(v)).map(py_str);
     let mut content = arg_str(args, "content");
     let new_text = arg_str(args, "new_text");
     if content.as_deref().is_none_or(str::is_empty)
@@ -358,13 +359,13 @@ fn run(
     let operations = args.get("operations");
     let target_arg = args.get("target").or(default_target);
     if let Some(e) = target_error(store, target_arg, operations) {
-        return dumps(&Value::Object(e), true);
+        return dumps(&Value::Object(e), Style::DEFAULT);
     }
     let target = target_arg
         .and_then(Value::as_str)
         .and_then(Target::parse)
         .unwrap_or(Target::Memory);
-    if truthy(operations) {
+    if operations.is_some_and(truthy) {
         let Some(ops) = operations.and_then(Value::as_array) else {
             return invalid(
                 store,
@@ -394,7 +395,10 @@ fn run(
         if let Some(r) = gate_or_stage(store, gate, &summary, &detail, payload) {
             return r;
         }
-        return dumps(&Value::Object(store.apply_batch(target, ops)), false);
+        return dumps(
+            &Value::Object(store.apply_batch(target, ops)),
+            Style::UNICODE,
+        );
     }
     let action = action.unwrap_or_default();
     if action.is_empty() {
@@ -445,7 +449,7 @@ fn run(
         "remove" => store.remove(target, o, None),
         _ => store.patch(target, o, Some(c), None),
     };
-    dumps(&Value::Object(result), false)
+    dumps(&Value::Object(result), Style::UNICODE)
 }
 
 fn validate_single_op(
@@ -466,7 +470,7 @@ fn validate_single_op(
             "success": false,
             "error": format!("'{action}' needs old_text -- a short unique substring of the entry to {action}. None was provided. Reissue the {action} with old_text set to part of one of the current_entries below."),
             "current_entries": store.entries(target), "usage": store.usage(target)}),
-            false,
+            Style::UNICODE,
         ));
     }
     if action == "patch" && content.is_empty() {
@@ -491,7 +495,7 @@ pub fn apply_memory_pending(payload: &Value, store: &mut MemoryStore) -> Map<Str
         .unwrap_or(Target::Memory);
     if destructive_ops(payload)
         .iter()
-        .any(|op| !truthy(op.get("matched_entry")))
+        .any(|op| !op.get("matched_entry").is_some_and(truthy))
     {
         return obj(
             json!({"success": false, "error": "This destructive pending write predates entry pinning and cannot be verified; nothing was applied. Reject it and recreate the change."}),

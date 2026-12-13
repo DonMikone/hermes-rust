@@ -2,22 +2,22 @@
 //! refusal), the REPL, one-shot chat and every subcommand.
 
 pub mod chat;
-pub mod cli;
-pub mod cmd;
-pub mod db;
-pub mod doctor;
-pub mod editor;
+pub(crate) mod cli;
+pub(crate) mod cmd;
+pub(crate) mod db;
+pub(crate) mod doctor;
+pub(crate) mod editor;
 pub mod history;
-pub mod images;
+pub(crate) mod images;
 pub mod launch;
 pub mod markdown;
-pub mod repl;
-pub mod setup;
+pub(crate) mod repl;
+pub(crate) mod setup;
 pub mod skin;
 pub mod slash;
-pub mod text;
+pub(crate) mod text;
 pub mod tui;
-pub mod version;
+pub(crate) mod version;
 
 use clap::Parser;
 use std::io::IsTerminal;
@@ -25,7 +25,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 /// Exit with `code` (clamped to a byte).
-pub fn exit(code: i32) -> ExitCode {
+pub(crate) fn exit(code: i32) -> ExitCode {
     ExitCode::from(u8::try_from(code).unwrap_or(1))
 }
 
@@ -54,7 +54,7 @@ fn load_dotenv(home: &Path) {
 }
 
 /// Build the tokio runtime (workers = min(available_parallelism, 4)).
-pub fn runtime() -> std::io::Result<tokio::runtime::Runtime> {
+pub(crate) fn runtime() -> std::io::Result<tokio::runtime::Runtime> {
     let n = std::thread::available_parallelism().map_or(2, |n| n.get().min(4));
     tokio::runtime::Builder::new_multi_thread()
         .worker_threads(n)
@@ -63,12 +63,12 @@ pub fn runtime() -> std::io::Result<tokio::runtime::Runtime> {
 }
 
 /// Run an async command on a fresh runtime.
-pub fn block_on<F: Future<Output = i32>>(f: F) -> i32 {
+pub(crate) fn block_on<F: Future<Output = i32>>(f: F) -> i32 {
     block_on_value(f)
 }
 
 /// Run a future yielding any value on a fresh runtime (exit 1 when no runtime can start).
-pub fn block_on_value<T>(f: impl Future<Output = T>) -> T {
+pub(crate) fn block_on_value<T>(f: impl Future<Output = T>) -> T {
     match runtime() {
         Ok(rt) => rt.block_on(f),
         Err(e) => {
@@ -79,7 +79,7 @@ pub fn block_on_value<T>(f: impl Future<Output = T>) -> T {
 }
 
 /// Refuse with exit 3 when a Python gateway owns `home`.
-pub fn python_owner_guard(home: &Path) -> Result<(), i32> {
+pub(crate) fn python_owner_guard(home: &Path) -> Result<(), i32> {
     hermes_gateway::owner::check_python_owner(home).map_err(|e| {
         eprintln!("{}", e.message);
         e.code
@@ -309,7 +309,7 @@ fn env_launch_flags(get: impl Fn(&str) -> Option<String>) -> Vec<&'static str> {
         ("accept_hooks", "HERMES_ACCEPT_HOOKS"),
     ]
     .into_iter()
-    .filter(|(_, env)| get(env).is_some_and(|v| hermes_tools::approval::context::is_truthy(&v)))
+    .filter(|(_, env)| get(env).is_some_and(|v| hermes_core::truthy_str(&v)))
     .map(|(f, _)| f)
     .collect()
 }
@@ -390,7 +390,7 @@ pub(crate) fn log_redactor(config: &hermes_core::Config) -> Option<fn(&str) -> S
 }
 
 /// `_resolve_use_tui`: `--cli` > `--tui` > no TTY → classic > `HERMES_TUI=1` > `display.interface`.
-pub fn use_tui(
+pub(crate) fn use_tui(
     cli_flag: bool,
     tui_flag: bool,
     tty: bool,
@@ -553,15 +553,9 @@ fn chat_entry(
 }
 
 /// `display_hermes_home`: `~/…` when under the user's home.
-pub fn dhh(home: &Path) -> String {
-    let user = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_default();
-    hermes_core::home::display_hermes_home(home, &user)
+pub(crate) fn dhh(home: &Path) -> String {
+    hermes_core::home::display_hermes_home(home, &std::env::home_dir().unwrap_or_default())
 }
-
-/// Python `{:,}` thousands grouping.
-pub use hermes_agent::compress::text::commas as thousands;
 
 /// Forced secret redaction (exports, `/save … redact`, MCP listings).
 pub(crate) fn redact_force(s: &str) -> String {
@@ -706,12 +700,6 @@ mod tests {
             tree: serde_json::json!({"security": {"redact_secrets": false}}),
         };
         assert!(log_redactor(&off).is_none());
-    }
-
-    #[test]
-    fn thousands_grouping() {
-        assert_eq!(thousands(1234567), "1,234,567");
-        assert_eq!(thousands(-999), "-999");
     }
 
     #[test]

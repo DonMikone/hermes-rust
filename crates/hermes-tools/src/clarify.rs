@@ -4,10 +4,10 @@
 use futures::future::BoxFuture;
 use serde_json::{Map, Value, json};
 
-use crate::pyjson;
 use crate::redact::{Redact, redact_sensitive_text};
 use crate::registry::tool_error;
 use crate::spec::{ClarifyQuestion, ClarifyReply, ToolCtx, ToolResult};
+use hermes_core::pyjson;
 
 pub const MAX_CHOICES: usize = 4;
 pub const MAX_QUESTIONS: usize = 5;
@@ -59,7 +59,7 @@ pub fn normalize_questions(questions: Option<&Value>) -> Result<Vec<ClarifyQuest
         };
         let text = item
             .get("question")
-            .filter(|v| pyjson::truthy(Some(v)))
+            .filter(|v| hermes_core::config::truthy(v))
             .map(pyjson::py_str)
             .unwrap_or_default()
             .trim()
@@ -100,7 +100,10 @@ pub fn normalize_questions(questions: Option<&Value>) -> Result<Vec<ClarifyQuest
             qid: format!("q{i}"),
             question: text,
             choices: choices.as_deref().map(mark_recommended),
-            multi_select: pyjson::truthy(item.get("multi_select")) && choices.is_some(),
+            multi_select: item
+                .get("multi_select")
+                .is_some_and(hermes_core::config::truthy)
+                && choices.is_some(),
             choices_offered: choices,
         });
     }
@@ -140,7 +143,7 @@ pub fn result_json(
         let cleaned = raw
             .filter(|r| !r.is_null() && r.as_str() != Some(""))
             .map(|r| clean_answer(r, entry.multi_select))
-            .filter(|c| pyjson::truthy(Some(c)));
+            .filter(hermes_core::config::truthy);
         let (status, mut value) = match cleaned {
             Some(v) => ("answered", v),
             None => (
@@ -177,7 +180,7 @@ pub fn result_json(
     if let Some(n) = reply.notice.as_ref().filter(|n| !n.is_empty()) {
         m.insert("notice".into(), n.clone().into());
     }
-    pyjson::to_string(&Value::Object(m))
+    pyjson::dumps(&Value::Object(m), pyjson::Style::UNICODE)
 }
 
 /// `redact_approval_display(prose=True)`: secrets masked for display.

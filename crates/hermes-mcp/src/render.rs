@@ -9,8 +9,7 @@ use tracing::{debug, warn};
 
 use crate::schema::prefixed_tool_name;
 use crate::util::{
-    py_json, sanitize_error, strip_unicode_tags, strip_unicode_tags_deep, tool_error,
-    truncate_head_tail,
+    sanitize_error, strip_unicode_tags, strip_unicode_tags_deep, tool_error, truncate_head_tail,
 };
 
 pub(crate) const HARD_RESULT_CAP_CHARS: usize = 2_000_000;
@@ -588,7 +587,13 @@ fn collapse_sdk_wrapped_copy(
         && items.len() == usable
         && texts.iter().zip(items).all(|(t, v)| text_is_value(t, v))
     {
-        return (truncate_result(&py_json(value)), None);
+        return (
+            truncate_result(&hermes_core::pyjson::dumps(
+                value,
+                hermes_core::pyjson::Style::UNICODE,
+            )),
+            None,
+        );
     }
     (text, Some(structured))
 }
@@ -629,7 +634,7 @@ pub fn render_call_tool_result(
     images.extend(cached);
     let mut structured = field(result, "structuredContent", "structured_content").cloned();
     if let Some(s) = &structured {
-        let as_json = py_json(s);
+        let as_json = hermes_core::pyjson::dumps(s, hermes_core::pyjson::Style::UNICODE);
         if as_json.chars().count() > HARD_RESULT_CAP_CHARS {
             structured = Some(Value::String(truncate_result(&as_json)));
         }
@@ -651,7 +656,10 @@ pub fn render_call_tool_result(
         }
     }
     if structured.is_none() && meta.is_none() {
-        return py_json(&json!({"result": text}));
+        return hermes_core::pyjson::dumps(
+            &json!({"result": text}),
+            hermes_core::pyjson::Style::UNICODE,
+        );
     }
     let mut payload = Map::new();
     if !text.is_empty() {
@@ -672,14 +680,14 @@ pub fn render_call_tool_result(
         payload.insert("_meta".into(), Value::Object(m));
     }
     payload.entry("result").or_insert(Value::String(text));
-    py_json(&Value::Object(payload))
+    hermes_core::pyjson::dumps(&Value::Object(payload), hermes_core::pyjson::Style::UNICODE)
 }
 
 fn pick(obj: &Value, specs: &[(&str, &str, bool)]) -> Map<String, Value> {
     let mut entry = Map::new();
     for (out, attr, truthy_only) in specs {
         if let Some(v) = obj.get(*attr) {
-            if *truthy_only && !crate::util::truthy(Some(v)) {
+            if *truthy_only && !hermes_core::config::truthy(v) {
                 continue;
             }
             entry.insert((*out).into(), v.clone());
@@ -758,8 +766,9 @@ pub fn render_prompt_list(prompts: &[Value]) -> Value {
             {
                 entry.insert(k.clone(), v.clone());
             }
-            if let Some(Value::Array(args)) =
-                p.get("arguments").filter(|a| crate::util::truthy(Some(a)))
+            if let Some(Value::Array(args)) = p
+                .get("arguments")
+                .filter(|a| hermes_core::config::truthy(a))
             {
                 let rendered: Vec<Value> = args
                     .iter()

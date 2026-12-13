@@ -225,7 +225,7 @@ fn macos_exclusions(root: &Path) -> Vec<String> {
     if !cfg!(target_os = "macos") {
         return vec![];
     }
-    let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
+    let Some(home) = std::env::home_dir() else {
         return vec![];
     };
     let root = super::safety::normpath(root);
@@ -618,11 +618,6 @@ fn grep_fallback(
     r
 }
 
-/// Python `fnmatch.fnmatchcase`.
-pub fn fnmatch(name: &str, pat: &str) -> bool {
-    crate::approval::detection::fnmatch::fnmatchcase(name, pat)
-}
-
 fn mtime_of(p: &Path) -> std::time::SystemTime {
     std::fs::metadata(p)
         .and_then(|m| m.modified())
@@ -653,7 +648,7 @@ fn matching_dirs(cwd: &Path, root: &str, glob: &str, fetch: usize) -> Vec<String
                 continue;
             }
             let child_shown = shown.join(&name);
-            if fnmatch(&name, name_glob) {
+            if hermes_core::fnmatch::fnmatchcase(&name, name_glob) {
                 let s = child_shown.to_string_lossy().into_owned();
                 out.push(s.strip_prefix("./").map(str::to_owned).unwrap_or(s));
             }
@@ -931,14 +926,6 @@ pub fn hidden_match_counts(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn fnmatch_cases() {
-        assert!(fnmatch("agents.md", "agent*.md"));
-        assert!(fnmatch("a1", "a[0-9]"));
-        assert!(!fnmatch("ab", "a[!b]"));
-        assert!(fnmatch("x.py", "*.py"));
-    }
 
     #[test]
     fn newline_detection() {

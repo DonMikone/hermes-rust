@@ -57,7 +57,7 @@ impl StreamConsumer {
             meta,
             cfg,
             draft,
-            draft_id: (hermes_state::now() * 1000.0) as i64 % 1_000_000_000 + 1,
+            draft_id: (hermes_core::now() * 1000.0) as i64 % 1_000_000_000 + 1,
             msg_id: None,
             buf: String::new(),
             shown: String::new(),

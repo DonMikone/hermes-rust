@@ -3,6 +3,7 @@
 //! repair it makes (missing `next_run_at`, timezone migrations, stale-error re-arms, catch-up
 //! fast-forwards, retired one-shots, run claims and dispatch stamps).
 
+use hermes_core::config::truthy;
 use std::collections::HashSet;
 use std::path::Path;
 
@@ -13,7 +14,7 @@ use crate::clock::{Dt, PyDateTime, Zone, elapsed_seconds, fromisoformat, isoform
 use crate::jobs::{
     FIRE_CLAIM_TTL_SECONDS, SKIP_MISSED_RESUMED_AT, apply_skill_fields, claim_is_live,
     is_recoverable_error_job, is_terminal_job, job_id, label, oneshot_run_claim_ttl_seconds,
-    schedule_kind, text, truthy, write_missed, write_wedged,
+    schedule_kind, text, write_missed, write_wedged,
 };
 use crate::ledger::{self, completed_occurrence, scheduled_instant};
 use crate::policy::{quota_hold, retry};
@@ -83,13 +84,10 @@ impl Scan<'_> {
 fn normalize_records(raw: &mut [Job], zone: Zone) -> bool {
     let mut changed = false;
     for rj in raw.iter_mut() {
-        if !truthy(rj.get("id")) {
-            let id = rj
-                .shift_remove("job_id")
-                .filter(|v| truthy(Some(v)))
-                .unwrap_or_else(|| {
-                    Value::String(uuid::Uuid::new_v4().simple().to_string()[..12].to_owned())
-                });
+        if !rj.get("id").is_some_and(truthy) {
+            let id = rj.shift_remove("job_id").filter(truthy).unwrap_or_else(|| {
+                Value::String(uuid::Uuid::new_v4().simple().to_string()[..12].to_owned())
+            });
             rj.insert("id".into(), id);
             changed = true;
         }
@@ -239,10 +237,10 @@ fn self_disable_half_paused(job: &Job, scan: &mut Scan<'_>) {
     if let Some(rj) = scan.find(&id) {
         rj.insert("enabled".into(), Value::Bool(false));
         rj.insert("state".into(), json!("paused"));
-        if !truthy(rj.get("paused_at")) {
+        if !rj.get("paused_at").is_some_and(truthy) {
             rj.insert("paused_at".into(), Value::String(now));
         }
-        if !truthy(rj.get("paused_reason")) {
+        if !rj.get("paused_reason").is_some_and(truthy) {
             rj.insert(
                 "paused_reason".into(),
                 json!("auto-disabled: enabled+paused contradiction"),
@@ -332,7 +330,7 @@ fn rearm_stale_error(job: &mut Job, d: &DueJob, scan: &mut Scan<'_>) -> Dt {
     );
     scan.store.append_telemetry(
         "persisted_error_recoveries.jsonl",
-        &json!({"job_id": job.get("id"), "name": if truthy(job.get("name")) { job["name"].clone() } else { job["id"].clone() },
+        &json!({"job_id": job.get("id"), "name": if job.get("name").is_some_and(truthy) { job["name"].clone() } else { job["id"].clone() },
                 "previous_next_run_at": d.next_run, "rearmed_at": isoformat(&scan.now)}),
     );
     job.insert("next_run_at".into(), Value::String(next.clone()));
@@ -378,7 +376,7 @@ fn reanchor_stale_cron(job: &Job, d: &DueJob, scan: &mut Scan<'_>) -> bool {
         );
         scan.store.append_telemetry(
             "timezone_migration_catchups.jsonl",
-            &json!({"job_id": job.get("id"), "name": if truthy(job.get("name")) { job["name"].clone() } else { job["id"].clone() },
+            &json!({"job_id": job.get("id"), "name": if job.get("name").is_some_and(truthy) { job["name"].clone() } else { job["id"].clone() },
                     "expr": schedule.get("expr"), "stored_next_run_at": isoformat(&d.raw_dt),
                     "normalized_next_run_at": isoformat(&d.dt), "fired_at": isoformat(&scan.now)}),
         );
@@ -540,7 +538,8 @@ fn retire_expired_oneshot(job: &Job, d: &DueJob, scan: &mut Scan<'_>) -> bool {
     if elapsed_seconds(&scan.now, &d.dt) <= grace {
         return false;
     }
-    let claimed = truthy(job.get("run_claim")) || truthy(job.get("fire_claim"));
+    let claimed =
+        job.get("run_claim").is_some_and(truthy) || job.get("fire_claim").is_some_and(truthy);
     let due_at = d.dt.timestamp() as f64;
     let start = if claimed {
         due_at
@@ -561,14 +560,12 @@ fn retire_expired_oneshot(job: &Job, d: &DueJob, scan: &mut Scan<'_>) -> bool {
     // ponytail: store-outage coverage (cron/store_health.py) is not ported: a one-shot due while
     // the store was unwritable is retired like any other miss. Upgrade path: port store_health.
     let claim = job.get("run_claim");
-    if claim
-        .and_then(|c| c.get("outage"))
-        .is_some_and(|v| truthy(Some(v)))
-        && !truthy(job.get("fire_claim"))
+    if claim.and_then(|c| c.get("outage")).is_some_and(truthy)
+        && !job.get("fire_claim").is_some_and(truthy)
     {
         return false;
     }
-    if !(truthy(claim) || truthy(job.get("fire_claim"))) {
+    if !(claim.is_some_and(truthy) || job.get("fire_claim").is_some_and(truthy)) {
         write_missed(scan.store, job, &d.next_run);
         scan.retire(&job_id(job));
         book_missed(
@@ -756,10 +753,10 @@ impl CronStore {
             if is_terminal_job(&job) && !is_recoverable_error_job(&job) {
                 continue;
             }
-            if !job.get("enabled").is_none_or(|v| truthy(Some(v))) {
+            if !job.get("enabled").is_none_or(truthy) {
                 continue;
             }
-            if text(&job, "state").trim() == "paused" || truthy(job.get("paused_at")) {
+            if text(&job, "state").trim() == "paused" || job.get("paused_at").is_some_and(truthy) {
                 self_disable_half_paused(&job, &mut scan);
                 continue;
             }

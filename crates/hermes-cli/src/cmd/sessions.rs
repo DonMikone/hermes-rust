@@ -8,7 +8,7 @@ use std::io::{BufRead, IsTerminal, Write};
 use std::path::Path;
 
 /// `relative_time`.
-pub fn relative_time(ts: Option<f64>, now: f64) -> String {
+pub(crate) fn relative_time(ts: Option<f64>, now: f64) -> String {
     let Some(ts) = ts.filter(|t| *t > 0.0) else {
         return "?".into();
     };
@@ -43,7 +43,7 @@ fn trunc(s: &str, n: usize) -> String {
 }
 
 /// `_cmd_list` table.
-pub fn list_text(rows: &[Record], truncated_hint: Option<String>, now: f64) -> String {
+pub(crate) fn list_text(rows: &[Record], truncated_hint: Option<String>, now: f64) -> String {
     if rows.is_empty() {
         return "No sessions found.".into();
     }
@@ -123,7 +123,7 @@ fn confirm(q: &str, yes: bool) -> Option<bool> {
 }
 
 /// `5h`, `2d`, `1w`, bare days → days.
-pub fn parse_age_days(s: &str) -> Option<f64> {
+pub(crate) fn parse_age_days(s: &str) -> Option<f64> {
     let s = s.trim();
     if let Ok(d) = s.parse::<f64>() {
         return Some(d);
@@ -235,7 +235,7 @@ fn export(
                 for m in &msgs {
                     let body = m
                         .get("content")
-                        .map(hermes_core::config::py_display)
+                        .map(hermes_core::pyjson::py_str)
                         .unwrap_or_default();
                     text.push_str(&format!(
                         "<h3>{}</h3><pre>{}</pre>",
@@ -266,7 +266,7 @@ fn export(
 }
 
 /// Entry.
-pub fn run(home: &Path, a: SessionsArgs) -> i32 {
+pub(crate) fn run(home: &Path, a: SessionsArgs) -> i32 {
     if let Err(code) = crate::python_owner_guard(home) {
         return code;
     }
@@ -280,7 +280,7 @@ pub fn run(home: &Path, a: SessionsArgs) -> i32 {
         println!("No sessions found.");
         return 0;
     };
-    let now = hermes_state::now();
+    let now = hermes_core::now();
     match cmd {
         SessionsCmd::List {
             source,

@@ -30,7 +30,7 @@ pub fn home_hash(home: &Path) -> String {
         .to_string_lossy()
         .into_owned();
     let p = if cfg!(windows) { p.to_lowercase() } else { p };
-    crate::hex(&Sha256::digest(p.as_bytes())[..8])
+    hermes_core::hex(&Sha256::digest(p.as_bytes())[..8])
 }
 
 /// Per-home Windows named pipe.
@@ -131,7 +131,7 @@ impl ControlState {
                     "status" => {
                         let mut m = (self.status)();
                         m.insert("protocol".into(), json!(CONTROL_PROTOCOL_VERSION));
-                        m.insert("answered_at".into(), json!(hermes_state::now()));
+                        m.insert("answered_at".into(), json!(hermes_core::now()));
                         m.insert("answering_pid".into(), json!(std::process::id()));
                         ok(Value::Object(m))
                     }
@@ -157,7 +157,7 @@ impl ControlState {
                                 .chain(self.verbs.keys().map(String::as_str))
                                 .collect();
                             supported.sort();
-                            json!({"ok": false, "error": format!("unknown verb: {}", py_repr(v)),
+                            json!({"ok": false, "error": format!("unknown verb: {}", hermes_core::pyjson::py_repr_str(v)),
                                 "protocol": CONTROL_PROTOCOL_VERSION, "supported_verbs": supported})
                         }
                     },
@@ -250,10 +250,6 @@ impl ControlState {
             "profile_id": s("profile_id"), "runtime_protocol": 1}),
         )
     }
-}
-
-fn py_repr(s: &str) -> String {
-    format!("'{}'", s.replace('\\', "\\\\").replace('\'', "\\'"))
 }
 
 fn ok(result: Value) -> Value {

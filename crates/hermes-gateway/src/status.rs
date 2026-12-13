@@ -3,8 +3,8 @@
 //! `gateway.pid` (JSON PID record, O_EXCL), `gateway.lock` (flock + record), `gateway_state.json`,
 //! machine-local token locks and the `--replace` / stop markers.
 
-use crate::pyjson;
-use crate::{Guard, hex};
+use crate::Guard;
+use hermes_core::pyjson::{self, Style};
 use serde_json::{Map, Value, json};
 use std::fs::{File, OpenOptions};
 use std::io::{self, Seek, Write};
@@ -115,16 +115,7 @@ pub fn pid_exists(pid: i64) -> bool {
     }
     #[cfg(unix)]
     {
-        let Ok(p) = i32::try_from(pid) else {
-            return false;
-        };
-        // SAFETY: signal 0 only probes existence/permission.
-        let rc = unsafe { libc::kill(p, 0) };
-        let alive = rc == 0 || io::Error::last_os_error().raw_os_error() == Some(libc::EPERM);
-        if !alive {
-            return false;
-        }
-        !process_is_zombie(pid)
+        hermes_core::pid_alive(pid) && !process_is_zombie(pid)
     }
     #[cfg(windows)]
     {
@@ -239,14 +230,14 @@ pub fn read_json_file(path: &Path, bare_pid_ok: bool) -> Option<Map<String, Valu
 
 /// Atomic compact JSON write (`atomic_json_write(indent=None, separators=(",", ":"))`).
 pub fn write_json_file(path: &Path, payload: &Map<String, Value>) -> io::Result<()> {
-    let body = pyjson::dumps_compact(&Value::Object(payload.clone()));
+    let body = pyjson::dumps(&Value::Object(payload.clone()), Style::DEFAULT.compact());
     hermes_core::fsutil::atomic_write(path, body.as_bytes(), hermes_core::fsutil::Mode::Preserve)
 }
 
 /// `O_CREAT|O_EXCL` + `json.dump` (unlinks on a failed write).
 pub fn write_json_excl(path: &Path, record: &Map<String, Value>) -> io::Result<()> {
     let mut f = OpenOptions::new().write(true).create_new(true).open(path)?;
-    let body = pyjson::dumps(&Value::Object(record.clone()));
+    let body = pyjson::dumps(&Value::Object(record.clone()), Style::DEFAULT);
     if let Err(e) = f.write_all(body.as_bytes()) {
         let _ = std::fs::remove_file(path);
         return Err(e);
@@ -422,7 +413,7 @@ pub fn acquire_runtime_lock(home: &Path) -> io::Result<Option<RuntimeLock>> {
     record.insert("hermes_home".into(), json!(home.to_string_lossy()));
     file.set_len(0)?;
     file.rewind()?;
-    file.write_all(pyjson::dumps(&Value::Object(record)).as_bytes())?;
+    file.write_all(pyjson::dumps(&Value::Object(record), Style::DEFAULT).as_bytes())?;
     file.flush()?;
     let _ = file.sync_all();
     Ok(Some(RuntimeLock { file, home }))
@@ -658,7 +649,7 @@ pub fn lock_dir() -> PathBuf {
 
 fn scope_hash(identity: &str) -> String {
     use sha2::{Digest, Sha256};
-    hex(&Sha256::digest(identity.as_bytes())[..8])
+    hermes_core::hex(&Sha256::digest(identity.as_bytes())[..8])
 }
 
 /// `<lock_dir>/<scope>-<sha256(identity)[:16]>.lock`.
@@ -797,11 +788,8 @@ pub fn release_all_scoped_locks(owner_pid: Option<i64>) -> usize {
 /// Profile label for a home: `profiles/<name>` → name, the root → `default`.
 pub fn profile_label_for_home(home: &Path) -> Option<String> {
     let home = canonical_home(home);
-    let parent = home.parent()?;
-    if parent.file_name().is_some_and(|n| n == "profiles") {
-        return home.file_name().map(|n| n.to_string_lossy().into_owned());
-    }
-    Some("default".into())
+    home.parent()?;
+    Some(hermes_core::home::profile_layout_name(&home).unwrap_or_else(|| "default".into()))
 }
 
 // ── --replace / stop markers ─────────────────────────────────────────────────────

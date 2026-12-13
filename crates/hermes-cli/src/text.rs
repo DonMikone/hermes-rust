@@ -6,7 +6,7 @@ use std::sync::OnceLock;
 static LANG: OnceLock<(PathBuf, String)> = OnceLock::new();
 
 /// Fix the home/language used by [`t`] (first call wins).
-pub fn init(home: &std::path::Path, config: &hermes_core::Config) {
+pub(crate) fn init(home: &std::path::Path, config: &hermes_core::Config) {
     let env = std::env::var("HERMES_LANGUAGE").ok();
     let lang = hermes_core::i18n::resolve_language(
         home,
@@ -17,7 +17,7 @@ pub fn init(home: &std::path::Path, config: &hermes_core::Config) {
 }
 
 /// Translate `key` with `{name}` arguments.
-pub fn t(key: &str, args: &[(&str, &str)]) -> String {
+pub(crate) fn t(key: &str, args: &[(&str, &str)]) -> String {
     let (home, lang) = LANG.get_or_init(|| (PathBuf::new(), "en".into()));
     hermes_core::i18n::t(home, lang, key, args)
 }

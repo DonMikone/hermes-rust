@@ -1,6 +1,7 @@
 //! Retry timing: `Retry-After`, reset windows in headers and error text, jittered backoff
 //! (`agent/retry_utils.py`, `agent/provider_error_resets.py`, `extract_api_error_context`).
 
+use hermes_core::now;
 use regex::{Captures, Regex};
 use serde_json::Value;
 use std::sync::LazyLock;
@@ -8,17 +9,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Upper bound for a provider-declared wait honoured inline.
 pub const RETRY_AFTER_CAP_S: f64 = 600.0;
-/// Longest wait shown live before handing off to fallback.
-pub const LIVE_RETRY_WAIT_CAP_S: f64 = 60.0;
 const ZAI_LONG_BACKOFF: [f64; 4] = [30.0, 60.0, 90.0, 120.0];
 const ZAI_SHORT_ATTEMPTS: u32 = 3;
-
-pub(crate) fn now() -> f64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs_f64())
-        .unwrap_or(0.0)
-}
 
 /// `parse_retry_after_seconds` for one header value: seconds or HTTP-date, clamped at 0.
 pub fn parse_retry_after(value: &str) -> Option<f64> {
@@ -274,11 +266,6 @@ pub fn jittered_backoff(attempt: u32, base_delay: f64, max_delay: f64, jitter_ra
     z ^= z >> 31;
     let unit = (z >> 11) as f64 / (1u64 << 53) as f64;
     delay + unit * jitter_ratio * delay
-}
-
-/// `jittered_backoff` with upstream defaults (5 s base, 120 s cap, 0.5 jitter).
-pub fn default_backoff(attempt: u32) -> f64 {
-    jittered_backoff(attempt, 5.0, 120.0, 0.5)
 }
 
 /// `is_zai_coding_overload_error`: 429 + Z.AI coding GLM-5.2 + code 1305 / "temporarily overloaded".

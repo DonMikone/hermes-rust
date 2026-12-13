@@ -12,8 +12,9 @@ use crate::env_registry::{PASSWORD_ENV, REGISTERED_ENV};
 use crate::fsutil::{self, Mode};
 use crate::home::{self, HomeError, Resolver};
 use crate::i18n;
+use crate::pyjson::py_repr;
 use crate::yaml_edit;
-use crate::yaml11::{self, YamlError, py_repr};
+use crate::yaml11::{self, YamlError};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
@@ -210,6 +211,16 @@ pub fn truthy(v: &Value) -> bool {
     }
 }
 
+/// `utils.env.is_truthy_value`: a flag string via [`crate::truthy_str`], `None`/null as `default`,
+/// anything else by Python truthiness.
+pub fn truthy_or(v: Option<&Value>, default: bool) -> bool {
+    match v {
+        None | Some(Value::Null) => default,
+        Some(Value::String(s)) => crate::truthy_str(s),
+        Some(other) => truthy(other),
+    }
+}
+
 fn num(v: &Value) -> Option<f64> {
     match v {
         Value::Bool(b) => Some(f64::from(u8::from(*b))),
@@ -231,36 +242,6 @@ pub fn py_eq(a: &Value, b: &Value) -> bool {
             (Some(x), Some(y)) => x == y,
             _ => a == b,
         },
-    }
-}
-
-/// Python `str()` for display (`True`, `None`, `['a', 1]`, `{'k': 'v'}`).
-pub fn py_display(v: &Value) -> String {
-    match v {
-        Value::String(s) => s.clone(),
-        Value::Array(a) => format!(
-            "[{}]",
-            a.iter().map(py_display_repr).collect::<Vec<_>>().join(", ")
-        ),
-        other => py_repr(other),
-    }
-}
-
-fn py_display_repr(v: &Value) -> String {
-    match v {
-        Value::Array(_) => py_display(v),
-        Value::Object(m) => format!(
-            "{{{}}}",
-            m.iter()
-                .map(|(k, v)| format!(
-                    "{}: {}",
-                    py_repr(&Value::String(k.clone())),
-                    py_display_repr(v)
-                ))
-                .collect::<Vec<_>>()
-                .join(", ")
-        ),
-        other => py_repr(other),
     }
 }
 
@@ -905,7 +886,7 @@ fn normalize_max_turns(mut config: Map<String, Value>) -> Map<String, Value> {
 fn coerce_provider_id(v: &Value) -> String {
     match v {
         Value::Null => String::new(),
-        other => crate::yaml11::py_str(other).trim().to_owned(),
+        other => crate::pyjson::py_str(other).trim().to_owned(),
     }
 }
 
@@ -946,7 +927,7 @@ pub fn normalize_root_model_keys(config: Map<String, Value>) -> Map<String, Valu
             .or_else(|| nested.get("default"));
         let id = nested_model
             .filter(|v| truthy(v))
-            .map(|v| crate::yaml11::py_str(v).trim().to_owned());
+            .map(|v| crate::pyjson::py_str(v).trim().to_owned());
         model.insert(key.into(), Value::String(id.unwrap_or_default()));
         let nested_provider = nested
             .get("provider")
@@ -2343,7 +2324,7 @@ pub fn redact_enabled(config: &Config) -> bool {
         config
             .get("security.redact_secrets")
             .filter(|v| !v.is_null())
-            .map(crate::yaml11::py_str)
+            .map(crate::pyjson::py_str)
     });
     raw.is_none_or(|r| {
         matches!(
@@ -2525,57 +2506,10 @@ pub fn terminal_config_env_var_for_key(key: &str) -> Option<String> {
 /// Encode a terminal value for its env carrier (`terminal_env_value`).
 pub fn terminal_env_value(v: &Value) -> String {
     match v {
-        Value::Array(_) | Value::Object(_) => python_json_dumps(v),
-        other => py_display(other),
-    }
-}
-
-/// `json.dumps` with Python's default separators (`", "`, `": "`) and ASCII escapes.
-pub fn python_json_dumps(v: &Value) -> String {
-    match v {
-        Value::Array(a) => format!(
-            "[{}]",
-            a.iter()
-                .map(python_json_dumps)
-                .collect::<Vec<_>>()
-                .join(", ")
-        ),
-        Value::Object(m) => format!(
-            "{{{}}}",
-            m.iter()
-                .map(|(k, v)| format!(
-                    "{}: {}",
-                    python_json_dumps(&Value::String(k.clone())),
-                    python_json_dumps(v)
-                ))
-                .collect::<Vec<_>>()
-                .join(", ")
-        ),
-        Value::String(s) => {
-            let mut out = String::from("\"");
-            for c in s.chars() {
-                match c {
-                    '"' => out.push_str("\\\""),
-                    '\\' => out.push_str("\\\\"),
-                    '\n' => out.push_str("\\n"),
-                    '\r' => out.push_str("\\r"),
-                    '\t' => out.push_str("\\t"),
-                    '\u{8}' => out.push_str("\\b"),
-                    '\u{c}' => out.push_str("\\f"),
-                    c if (c as u32) < 0x20 || (c as u32) > 0x7e => {
-                        let mut buf = [0u16; 2];
-                        for u in c.encode_utf16(&mut buf) {
-                            out.push_str(&format!("\\u{u:04x}"));
-                        }
-                    }
-                    c => out.push(c),
-                }
-            }
-            out.push('"');
-            out
+        Value::Array(_) | Value::Object(_) => {
+            crate::pyjson::dumps(v, crate::pyjson::Style::DEFAULT)
         }
-        Value::Number(n) if n.is_f64() => crate::yaml11::py_float(n.as_f64().unwrap_or_default()),
-        other => other.to_string(),
+        other => crate::pyjson::py_str(other),
     }
 }
 
@@ -2819,7 +2753,7 @@ fn coerce_float(s: &str) -> Option<f64> {
     if !f.is_finite() || s.to_lowercase().contains("inf") || s.to_lowercase().contains("nan") {
         return None;
     }
-    (decimal_parts(s)? == decimal_parts(&crate::yaml11::py_float(f))?).then_some(f)
+    (decimal_parts(s)? == decimal_parts(&crate::pyjson::py_float(f))?).then_some(f)
 }
 
 fn scalar_word(lower: &str) -> Option<Value> {
@@ -3281,7 +3215,7 @@ pub fn set_value(home: &Path, key: &str, value: &str, force: bool) -> CmdOutput 
     }
     out.stdout.push(format!(
         "✓ Set {key} = {} in {}",
-        py_display(&masked_display_value(&key, &coerced)),
+        crate::pyjson::py_str(&masked_display_value(&key, &coerced)),
         config_path(home).display()
     ));
     if !is_known && !force {
@@ -3299,7 +3233,7 @@ pub fn format_get_value(value: &Value, as_json: bool) -> String {
         Value::Bool(b) => if *b { "true" } else { "false" }.into(),
         Value::Null => "null".into(),
         Value::Object(_) | Value::Array(_) => yaml_edit::emit(value).trim_end().to_owned(),
-        other => py_display(other),
+        other => crate::pyjson::py_str(other),
     }
 }
 
@@ -3507,7 +3441,7 @@ mod python_json_tests {
         // python -c 'import json; print(json.dumps("a\b\f\x7f\x01é"))'
         let v = serde_json::Value::String("a\u{8}\u{c}\u{7f}\u{1}é".into());
         assert_eq!(
-            super::python_json_dumps(&v),
+            crate::pyjson::dumps(&v, crate::pyjson::Style::DEFAULT),
             "\"a\\b\\f\\u007f\\u0001\\u00e9\""
         );
     }

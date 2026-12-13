@@ -3,7 +3,7 @@
 //! port's `internal/skills/skills_test.go`.
 
 use hermes_core::Config;
-use hermes_tools::pyjson;
+use hermes_core::pyjson;
 use hermes_tools::skills::catalog::{skill_view, skills_list};
 use hermes_tools::skills::util::{Env, sys_platform};
 use hermes_tools::skills::{IndexOptions, build_skills_system_prompt};
@@ -91,7 +91,7 @@ fn list_matches_upstream() {
         let got = norm(&skills_list(&env, case["category"].as_str()), &home);
         assert_eq!(
             got,
-            pyjson::to_string(&case["out"]),
+            pyjson::dumps(&case["out"], pyjson::Style::UNICODE),
             "list {:?}",
             case["category"]
         );
@@ -113,7 +113,7 @@ fn view_matches_upstream() {
         );
         assert_eq!(
             got,
-            pyjson::to_string(&case["out"]),
+            pyjson::dumps(&case["out"], pyjson::Style::UNICODE),
             "view {name} {:?}",
             case["file_path"]
         );

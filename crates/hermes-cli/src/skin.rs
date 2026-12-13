@@ -43,7 +43,7 @@ fn str_of(v: &Value) -> String {
     match v {
         Value::String(s) => s.clone(),
         Value::Null => String::new(),
-        other => hermes_core::yaml11::py_str(other),
+        other => hermes_core::pyjson::py_str(other),
     }
 }
 

@@ -34,7 +34,7 @@ pub use outbound::{
     Delivery, WebhookTarget, build_delivery, hmac_sha256_hex, iter_configured_targets,
     parse_single_target,
 };
-pub use payload::{Payload, py_dumps, serialize_payload};
+pub use payload::{Payload, serialize_payload};
 pub use spawn::spawn;
 pub use spec::{ShellHookSpec, ToolMatcher, parse_hooks, parse_single_entry};
 pub use spill::{SpillConfig, spill_dir, spill_if_oversized};
@@ -146,11 +146,6 @@ const TRUTHY: [&str; 4] = ["1", "true", "yes", "on"];
 /// `utils.env_var_enabled`.
 fn env_enabled(name: &str) -> bool {
     std::env::var(name).is_ok_and(|v| TRUTHY.contains(&v.trim().to_lowercase().as_str()))
-}
-
-/// Fail-closed message when the human gate errored (`_resolve_block_from_details`).
-pub fn approval_gate_failed_message(tool: &str) -> String {
-    format!("BLOCKED: plugin approval gate failed for {tool}")
 }
 
 /// Fail-closed message when the human gate denied without a message.
@@ -468,11 +463,6 @@ impl Hooks {
     /// The registered shell-hook specs, in dispatch order.
     pub fn shell_specs(&self) -> Vec<ShellHookSpec> {
         self.read().shell.iter().map(|h| h.spec.clone()).collect()
-    }
-
-    /// This process's own `--accept-hooks` (`gateway run --accept-hooks`): an opt-in for its lifetime.
-    pub fn accept_for_process(&self) {
-        self.0.process_accept.store(true, Ordering::SeqCst);
     }
 
     /// A launch's `--accept-hooks` on the gateway: record every configured hook; keep consent in
@@ -804,7 +794,7 @@ impl Hooks {
             }
             let piece = match r.get("context") {
                 Some(Value::String(c)) if !c.is_empty() => c.clone(),
-                Some(c) if hermes_core::config::truthy(c) => hermes_core::config::py_display(c),
+                Some(c) if hermes_core::config::truthy(c) => hermes_core::pyjson::py_str(c),
                 _ => continue,
             };
             parts.push(spill_if_oversized(
@@ -828,7 +818,7 @@ impl Hooks {
                 let action = ["action", "decision"]
                     .iter()
                     .find_map(|k| r.get(*k).filter(|v| hermes_core::config::truthy(v)))
-                    .map(hermes_core::config::py_display)
+                    .map(hermes_core::pyjson::py_str)
                     .unwrap_or_default()
                     .trim()
                     .to_lowercase();

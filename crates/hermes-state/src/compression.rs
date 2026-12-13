@@ -4,12 +4,14 @@
 
 use crate::lineage::turn_lease_key;
 use crate::messages::{
-    active_transcript_counts, check_mutation_guards, clone_message_rows, finish_rows,
-    insert_prepared, prepare_rows,
+    check_mutation_guards, clone_message_rows, finish_rows, insert_prepared, prepare_rows,
 };
-use crate::sessions::{merge_model_config, parse_model_config, store_system_prompt, truthy};
+use crate::sessions::{merge_model_config, parse_model_config, store_system_prompt};
 use crate::store::Patience;
-use crate::{Error, Record, Result, Store, now, pyfmt, query_records, rec_str};
+use crate::{Error, Record, Result, Store, query_records, rec_str};
+use hermes_core::config::truthy;
+use hermes_core::now;
+use hermes_core::pyjson::{Style, dumps};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 
@@ -153,22 +155,6 @@ impl Store {
         })
     }
 
-    /// Extend the compression lock `holder` owns.
-    pub fn refresh_compression_lock(
-        &self,
-        session_id: &str,
-        holder: &str,
-        ttl_seconds: f64,
-    ) -> Result<bool> {
-        let expires = now() + ttl_seconds;
-        self.write(|c| {
-            Ok(c.execute(
-                "UPDATE compression_locks SET expires_at = ? WHERE session_id = ? AND holder = ?",
-                params![expires, session_id, holder],
-            )? > 0)
-        })
-    }
-
     /// Release the compression lock `holder` owns.
     pub fn release_compression_lock(&self, session_id: &str, holder: &str) -> Result<()> {
         self.write(|c| {
@@ -223,26 +209,6 @@ impl Store {
         })
     }
 
-    /// Extend the turn lease `holder` owns.
-    pub fn refresh_turn_lease(
-        &self,
-        session_id: &str,
-        holder: &str,
-        ttl_seconds: f64,
-    ) -> Result<bool> {
-        if session_id.is_empty() || holder.is_empty() {
-            return Ok(false);
-        }
-        let expires = now() + ttl_seconds.max(0.1);
-        self.write(|c| {
-            let key = turn_lease_key(c, session_id)?;
-            Ok(c.execute(
-                "UPDATE session_turn_leases SET expires_at = ? WHERE conversation_id = ? AND holder = ?",
-                params![expires, key, holder],
-            )? > 0)
-        })
-    }
-
     /// Release the turn lease `holder` owns.
     pub fn release_turn_lease(&self, session_id: &str, holder: &str) -> Result<()> {
         if session_id.is_empty() || holder.is_empty() {
@@ -255,19 +221,6 @@ impl Store {
                 params![key, holder],
             )?;
             Ok(())
-        })
-    }
-
-    /// Expiry of the turn lease `holder` owns.
-    pub fn turn_lease_expires_at(&self, session_id: &str, holder: &str) -> Result<Option<f64>> {
-        self.read(|c| {
-            let key = turn_lease_key(c, session_id)?;
-            Ok(c.query_row(
-                "SELECT expires_at FROM session_turn_leases WHERE conversation_id = ? AND holder = ?",
-                params![key, holder],
-                |r| r.get(0),
-            )
-            .optional()?)
         })
     }
 
@@ -346,7 +299,7 @@ impl Store {
                     p.source,
                     created,
                     p.model,
-                    (!cfg.is_empty()).then(|| pyfmt::json_dumps(&Value::Object(cfg.clone()), false)),
+                    (!cfg.is_empty()).then(|| dumps(&Value::Object(cfg.clone()), Style::DEFAULT)),
                     hash,
                     pv("tool_names"),
                     parent_id,
@@ -517,30 +470,6 @@ impl Store {
         }
         res
     }
-
-    /// Delete every row of a session and zero its counters.
-    pub fn clear_messages(&self, session_id: &str) -> Result<()> {
-        self.write(|c| {
-            c.execute("DELETE FROM messages WHERE session_id = ?", [session_id])?;
-            c.execute(
-                "UPDATE sessions SET message_count = 0, tool_call_count = 0 WHERE id = ?",
-                [session_id],
-            )?;
-            Ok(())
-        })
-    }
-
-    /// Recompute `message_count`/`tool_call_count` from the active rows.
-    pub fn recount_session(&self, session_id: &str) -> Result<(i64, i64)> {
-        self.write(|c| {
-            let counts = active_transcript_counts(c, session_id)?;
-            c.execute(
-                "UPDATE sessions SET message_count = ?, tool_call_count = ? WHERE id = ?",
-                params![counts.0, counts.1, session_id],
-            )?;
-            Ok(counts)
-        })
-    }
 }
 
 /// `_carry_parent_timestamps`: carried handoff rows without a timestamp adopt their parent original's.
@@ -577,7 +506,7 @@ fn carry_parent_timestamps(c: &Connection, parent_id: &str, messages: &mut [Reco
             None => Value::Null,
         };
         let tc_text = if truthy(&tool_calls) {
-            Value::String(pyfmt::json_dumps(&tool_calls, false))
+            Value::String(dumps(&tool_calls, Style::DEFAULT))
         } else {
             Value::Null
         };

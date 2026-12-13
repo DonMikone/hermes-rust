@@ -244,11 +244,7 @@ const PROJECT_ENV_BASENAMES: &[&str] = &[
 pub fn credential_store_dirs(home: &Path) -> Vec<PathBuf> {
     let mut v = vec![resolve_lenient(home)];
     // `<root>/profiles/<name>` → the root also guards its own stores.
-    let root = home
-        .parent()
-        .filter(|p| p.file_name().is_some_and(|n| n == "profiles"))
-        .and_then(Path::parent)
-        .map_or_else(|| home.to_path_buf(), Path::to_path_buf);
+    let root = hermes_core::home::profile_layout_root(home);
     let root = resolve_lenient(&root);
     if !v.contains(&root) {
         v.push(root.clone());

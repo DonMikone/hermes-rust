@@ -2,6 +2,8 @@
 //! (`agent/skill_utils.py`, `utils/path_safety.py`).
 
 use hermes_core::Config;
+use hermes_core::config::truthy;
+use hermes_core::pyjson::py_str;
 use regex::Regex;
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
@@ -113,14 +115,6 @@ pub fn sys_platform() -> &'static str {
 // ---------------------------------------------------------------------------------------------
 // Python value helpers
 
-pub fn py_str(v: &Value) -> String {
-    hermes_core::config::py_display(v)
-}
-
-pub fn truthy(v: Option<&Value>) -> bool {
-    v.is_some_and(hermes_core::config::truthy)
-}
-
 /// Python `len()` / slicing work on code points.
 pub fn char_len(s: &str) -> usize {
     s.chars().count()
@@ -223,7 +217,7 @@ pub fn extract_skill_conditions(fm: &Map<String, Value>) -> Map<String, Value> {
 // Offer-time gates
 
 pub fn skill_matches_platform_list(platforms: Option<&Value>) -> bool {
-    if !truthy(platforms) {
+    if !platforms.is_some_and(truthy) {
         return true;
     }
     let items = match platforms {
@@ -263,7 +257,7 @@ fn detect_environment(env: &str) -> bool {
 
 pub fn skill_matches_environment(fm: &Map<String, Value>) -> bool {
     let envs = fm.get("environments");
-    if !truthy(envs) {
+    if !envs.is_some_and(truthy) {
         return true;
     }
     let tags: Vec<String> = match envs {
@@ -282,7 +276,7 @@ pub fn skill_matches_environment(fm: &Map<String, Value>) -> bool {
 /// `requires_apps`: no app declarations exist in this port (plugin/app registry is out), so any
 /// named app is unknown and hides the skill, as upstream does for unknown names.
 pub fn skill_matches_apps(fm: &Map<String, Value>) -> bool {
-    !truthy(fm.get("requires_apps"))
+    !fm.get("requires_apps").is_some_and(truthy)
 }
 
 pub fn skill_visible(fm: &Map<String, Value>) -> bool {
@@ -384,10 +378,7 @@ fn config_str_list(raw: Option<&Value>) -> Vec<String> {
 }
 
 pub fn user_home() -> PathBuf {
-    std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .or_else(std::env::home_dir)
-        .unwrap_or_else(|| PathBuf::from("/"))
+    std::env::home_dir().unwrap_or_else(|| PathBuf::from("/"))
 }
 
 static VAR_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\$(\w+|\{[^}]*\})").unwrap());
@@ -451,7 +442,10 @@ pub fn get_skill_create_dir(env: &Env) -> Option<PathBuf> {
 /// `display_skill_create_dir`.
 pub fn display_skill_create_dir(env: &Env) -> String {
     match get_skill_create_dir(env) {
-        None => format!("{}/skills/", display_hermes_home(&env.home)),
+        None => format!(
+            "{}/skills/",
+            hermes_core::home::display_hermes_home(&env.home, &user_home())
+        ),
         Some(d) => {
             let home = user_home();
             match d.strip_prefix(&home) {
@@ -459,13 +453,6 @@ pub fn display_skill_create_dir(env: &Env) -> String {
                 Err(_) => format!("{}/", posix(&d)),
             }
         }
-    }
-}
-
-pub fn display_hermes_home(home: &Path) -> String {
-    match home.strip_prefix(user_home()) {
-        Ok(rel) if !rel.as_os_str().is_empty() => format!("~/{}", posix(rel)),
-        _ => posix(home),
     }
 }
 
@@ -527,16 +514,6 @@ pub fn get_project_skills_dirs(env: &Env) -> Vec<PathBuf> {
     current_project_root(env, true)
         .map(|r| candidate_project_skills_dirs(env, &r))
         .unwrap_or_default()
-}
-
-/// `(root, skill_count)` when cwd's project has skills but is not trusted.
-pub fn get_untrusted_project_skills_root(env: &Env) -> Option<(PathBuf, usize)> {
-    let root = current_project_root(env, false)?;
-    let count: usize = candidate_project_skills_dirs(env, &root)
-        .iter()
-        .map(|d| iter_skill_index_files(d, "SKILL.md").len())
-        .sum();
-    (count > 0).then_some((root, count))
 }
 
 /// `get_skill_search_roots`: `(tier, dir)` in precedence order.
@@ -974,17 +951,4 @@ pub fn suffix(p: &Path) -> String {
 /// `<home>/.hermes`-independent root shared by profiles (`get_default_hermes_root`).
 pub fn default_hermes_root() -> PathBuf {
     hermes_core::home::Resolver::process().default_root()
-}
-
-/// Python `f"{n:,}"`.
-pub fn thousands(n: usize) -> String {
-    let s = n.to_string();
-    let mut out = String::with_capacity(s.len() + s.len() / 3);
-    for (i, c) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    out
 }

@@ -1,10 +1,8 @@
-//! File lock and atomic write with upstream semantics (`MemoryStore._file_lock`,
-//! `utils.files.atomic_write_text`).
+//! File lock with upstream semantics (`MemoryStore._file_lock`) and `utf-8-sig` reads.
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Write};
+use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Exclusive `flock` on a separate `<file>.lock`, compatible with Python `fcntl.flock`.
 /// Released on drop.
@@ -41,47 +39,6 @@ pub fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     let mut name = path.file_name().unwrap_or_default().to_os_string();
     name.push(suffix);
     path.with_file_name(name)
-}
-
-static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
-
-/// Temp file + fsync + rename beside `path`. A new target gets the umask-filtered 0666 mode; an
-/// existing one keeps the temp file's 0600 (upstream `atomic_write_text` without `preserve_mode`).
-/// A symlinked target is written through to the file it points at.
-pub fn atomic_write(path: &Path, content: &[u8], tmp_prefix: &str) -> io::Result<()> {
-    let target = match fs::symlink_metadata(path) {
-        Ok(m) if m.file_type().is_symlink() => fs::canonicalize(path)?,
-        _ => path.to_path_buf(),
-    };
-    let dir = target.parent().unwrap_or(Path::new("."));
-    fs::create_dir_all(dir)?;
-    let exists = target.exists();
-    let tmp = dir.join(format!(
-        "{tmp_prefix}{}_{}_{}.tmp",
-        std::process::id(),
-        TMP_COUNTER.fetch_add(1, Ordering::Relaxed),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.subsec_nanos())
-    ));
-    let mut opts = OpenOptions::new();
-    opts.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(if exists { 0o600 } else { 0o666 });
-    }
-    let result = (|| {
-        let mut f = opts.open(&tmp)?;
-        f.write_all(content)?;
-        f.sync_all()?;
-        drop(f);
-        fs::rename(&tmp, &target)
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&tmp);
-    }
-    result
 }
 
 /// UTF-8 text of `path` with a leading BOM stripped (`utf-8-sig`); `Ok(None)` when missing,
@@ -129,18 +86,5 @@ mod tests {
         std::os::unix::fs::symlink(&outside, dir.path().join("MEMORY.md.lock")).unwrap();
         assert!(FileLock::acquire(&dir.path().join("MEMORY.md")).is_err());
         assert_eq!(fs::read_to_string(&outside).unwrap(), "do not touch");
-    }
-
-    #[test]
-    fn atomic_write_tightens_an_existing_target() {
-        let dir = tempfile::tempdir().unwrap();
-        let p = dir.path().join("MEMORY.md");
-        atomic_write(&p, b"a", ".mem_").unwrap();
-        atomic_write(&p, b"b", ".mem_").unwrap();
-        assert_eq!(
-            fs::metadata(&p).unwrap().permissions().mode() & 0o777,
-            0o600
-        );
-        assert_eq!(fs::read(&p).unwrap(), b"b");
     }
 }

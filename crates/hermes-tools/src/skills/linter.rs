@@ -1,6 +1,8 @@
 //! Advisory SKILL.md linter (`tools/skill_linter.py`).
 
 use fancy_regex::Regex as FRegex;
+use hermes_core::config::truthy;
+use hermes_core::pyjson::py_str;
 use regex::Regex;
 use serde_json::{Map, Value};
 use std::path::Path;
@@ -93,7 +95,7 @@ fn py_list_repr(items: &[Value]) -> String {
         "[{}]",
         items
             .iter()
-            .map(hermes_core::yaml11::py_repr)
+            .map(hermes_core::pyjson::py_repr)
             .collect::<Vec<_>>()
             .join(", ")
     )
@@ -207,7 +209,7 @@ fn check_frontmatter(
 fn check_body(body: &str, skill_dir: Option<&Path>, out: &mut Vec<LintFinding>) {
     let n = char_len(body);
     if n > BODY_SOFT_BUDGET_CHARS {
-        out.push(warn("oversized-body", format!("SKILL.md body is {} chars (~{} tokens); skill_view loads all of it and it stays in context for every later call of the session. Keep the always-on rules here (~200 lines) and move topic depth into references/<topic>.md, linked from the body.", thousands(n), thousands(n / 4))));
+        out.push(warn("oversized-body", format!("SKILL.md body is {} chars (~{} tokens); skill_view loads all of it and it stays in context for every later call of the session. Keep the always-on rules here (~200 lines) and move topic depth into references/<topic>.md, linked from the body.", hermes_core::group_thousands(n), hermes_core::group_thousands(n / 4))));
     }
     let prose = CODE_BLOCK.replace_all(body, "");
     for (util, tool) in SHELL_UTIL_TO_TOOL {
@@ -249,7 +251,7 @@ fn check_body(body: &str, skill_dir: Option<&Path>, out: &mut Vec<LintFinding>) 
 fn check_files(fm: &Map<String, Value>, dir: &Path, out: &mut Vec<LintFinding>) {
     let scripts = dir.join("scripts");
     let mut offenders: Vec<(String, Vec<Value>)> = Vec::new();
-    if !truthy(fm.get("platforms")) && scripts.is_dir() {
+    if !fm.get("platforms").is_some_and(truthy) && scripts.is_dir() {
         for s in rglob_files(&scripts) {
             if ![".py", ".sh", ".bash"].contains(&suffix(&s).as_str()) {
                 continue;

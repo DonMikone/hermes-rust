@@ -26,11 +26,11 @@ const COMPONENTS: &[(&str, &[&str])] = &[
 const LEVELS: &[&str] = &["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"];
 
 #[derive(Default)]
-pub struct Filters {
-    pub min_level: Option<usize>,
-    pub session: Option<String>,
-    pub since: Option<chrono::NaiveDateTime>,
-    pub components: Option<&'static [&'static str]>,
+pub(crate) struct Filters {
+    pub(crate) min_level: Option<usize>,
+    pub(crate) session: Option<String>,
+    pub(crate) since: Option<chrono::NaiveDateTime>,
+    pub(crate) components: Option<&'static [&'static str]>,
 }
 
 fn timestamp(line: &str) -> Option<chrono::NaiveDateTime> {
@@ -89,7 +89,7 @@ impl Filters {
 }
 
 /// `_LineFilter`: unstamped lines continue the record above.
-pub fn filter_lines(lines: &[String], f: &Filters) -> Vec<String> {
+pub(crate) fn filter_lines(lines: &[String], f: &Filters) -> Vec<String> {
     let mut carry: Option<bool> = None;
     lines
         .iter()
@@ -180,7 +180,7 @@ fn list(home: &Path, disp: &str) -> i32 {
 }
 
 /// Entry.
-pub fn run(home: &Path, a: LogsArgs) -> i32 {
+pub(crate) fn run(home: &Path, a: LogsArgs) -> i32 {
     let disp = crate::dhh(home);
     let name = a.log_name.as_deref().unwrap_or("agent");
     if name == "list" {

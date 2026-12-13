@@ -127,7 +127,7 @@ impl CronSettings {
             mirror_delivery: get("mirror_delivery")
                 .and_then(Value::as_bool)
                 .unwrap_or(false),
-            wrap_response: get("wrap_response").is_none_or(|v| crate::jobs::truthy(Some(v))),
+            wrap_response: get("wrap_response").is_none_or(hermes_core::config::truthy),
         }
     }
 
@@ -355,15 +355,6 @@ impl CronStore {
             .unwrap_or_else(|e| e.into_inner())
             .remove(job_id);
     }
-    /// Job ids running in this process for this home.
-    pub fn running_job_ids(&self) -> Vec<String> {
-        self.inflight
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .iter()
-            .cloned()
-            .collect()
-    }
 
     // --- directories ---
 
@@ -490,7 +481,7 @@ impl CronStore {
         {
             return Err(CronError::Invalid(format!(
                 "Invalid cron job id for output path: {}",
-                crate::schedule::py_repr_str(job_id)
+                hermes_core::pyjson::py_repr_str(job_id)
             )));
         }
         Ok(self.output_dir().join(text))
@@ -526,13 +517,17 @@ impl CronStore {
 
     /// `record_ticker_heartbeat`: `<epoch> <pid>` (+ `ticker_last_success` on success).
     pub fn record_ticker_heartbeat(&self, success: bool) {
-        let epoch = epoch_now();
+        let epoch = hermes_core::now();
         self.write_marker(
             "ticker_heartbeat",
-            &format!("{} {}", py_float(epoch), std::process::id()),
+            &format!(
+                "{} {}",
+                hermes_core::pyjson::py_float(epoch),
+                std::process::id()
+            ),
         );
         if success {
-            self.write_marker("ticker_last_success", &py_float(epoch));
+            self.write_marker("ticker_last_success", &hermes_core::pyjson::py_float(epoch));
         }
     }
 
@@ -543,14 +538,11 @@ impl CronStore {
             .next()?
             .parse()
             .ok()?;
-        Some((epoch_now() - first).max(0.0))
+        Some((hermes_core::now() - first).max(0.0))
     }
 
     pub fn ticker_heartbeat_age(&self) -> Option<f64> {
         self.marker_age("ticker_heartbeat")
-    }
-    pub fn ticker_success_age(&self) -> Option<f64> {
-        self.marker_age("ticker_last_success")
     }
     /// The writer of this store's heartbeat is still running.
     pub fn ticker_heartbeat_writer_alive(&self) -> bool {
@@ -558,13 +550,17 @@ impl CronStore {
             raw.split_whitespace()
                 .nth(1)
                 .and_then(|p| p.parse::<i64>().ok())
-                .is_some_and(crate::procs::pid_exists)
+                .is_some_and(hermes_core::pid_alive)
         })
     }
     pub fn record_ticker_error(&self, message: &str) {
         self.write_marker(
             "ticker_last_error",
-            &format!("{}\n{}\n", py_float(epoch_now()), message.trim()),
+            &format!(
+                "{}\n{}\n",
+                hermes_core::pyjson::py_float(hermes_core::now()),
+                message.trim()
+            ),
         );
     }
     pub fn clear_ticker_error(&self) {
@@ -600,99 +596,17 @@ impl CronStore {
             .append(true)
             .open(self.cron_dir.join(file))
         {
-            let _ = writeln!(f, "{}", py_json(entry));
+            let _ = writeln!(
+                f,
+                "{}",
+                hermes_core::pyjson::dumps(entry, hermes_core::pyjson::Style::DEFAULT)
+            );
         }
     }
 
     pub(crate) fn now_iso(&self) -> String {
         isoformat(&self.clock.now())
     }
-}
-
-pub(crate) fn epoch_now() -> f64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0.0, |d| d.as_secs_f64())
-}
-
-/// Python `str(float)`.
-fn py_float(f: f64) -> String {
-    let s = f.to_string();
-    if s.contains('.') || s.contains('e') {
-        s
-    } else {
-        format!("{s}.0")
-    }
-}
-
-/// `json.dumps(obj)` default separators (`", "`, `": "`), non-ASCII escaped.
-pub(crate) fn py_json(v: &Value) -> String {
-    let mut out = String::new();
-    write_py_json(v, &mut out, true);
-    out
-}
-
-/// `json.dumps(obj, ensure_ascii=...)` with Python's default separators.
-pub(crate) fn py_json_with(v: &Value, ensure_ascii: bool) -> String {
-    let mut out = String::new();
-    write_py_json(v, &mut out, ensure_ascii);
-    out
-}
-
-fn write_py_json(v: &Value, out: &mut String, ascii: bool) {
-    match v {
-        Value::Array(a) => {
-            out.push('[');
-            for (i, item) in a.iter().enumerate() {
-                if i > 0 {
-                    out.push_str(", ");
-                }
-                write_py_json(item, out, ascii);
-            }
-            out.push(']');
-        }
-        Value::Object(m) => {
-            out.push('{');
-            for (i, (k, item)) in m.iter().enumerate() {
-                if i > 0 {
-                    out.push_str(", ");
-                }
-                write_py_str(k, out, ascii);
-                out.push_str(": ");
-                write_py_json(item, out, ascii);
-            }
-            out.push('}');
-        }
-        Value::String(s) => write_py_str(s, out, ascii),
-        other => out.push_str(&other.to_string()),
-    }
-}
-
-fn write_py_str(s: &str, out: &mut String, ascii: bool) {
-    if !ascii {
-        out.push_str(&Value::String(s.to_owned()).to_string());
-        return;
-    }
-    out.push('"');
-    for c in s.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            '\u{8}' => out.push_str("\\b"),
-            '\u{c}' => out.push_str("\\f"),
-            c if (c as u32) < 0x20 || (c as u32) > 0x7e => {
-                let mut buf = [0u16; 2];
-                for unit in c.encode_utf16(&mut buf) {
-                    out.push_str(&format!("\\u{unit:04x}"));
-                }
-            }
-            c => out.push(c),
-        }
-    }
-    out.push('"');
 }
 
 /// `_prune_job_output`: keep the newest `keep` `*.md` files (lexical = chronological).
@@ -824,7 +738,7 @@ impl JobsTxn<'_> {
                     let skipped: Vec<String> = keyed
                         .iter()
                         .filter(|(_, v)| !v.is_object())
-                        .map(|(k, _)| crate::schedule::py_repr_str(k))
+                        .map(|(k, _)| hermes_core::pyjson::py_repr_str(k))
                         .collect();
                     if !skipped.is_empty() {
                         notes.push(format!(
@@ -840,7 +754,7 @@ impl JobsTxn<'_> {
                         .into_iter()
                         .filter_map(|(k, v)| match v {
                             Value::Object(mut m) => {
-                                if !crate::jobs::truthy(m.get("id")) {
+                                if !m.get("id").is_some_and(hermes_core::config::truthy) {
                                     m.insert("id".into(), Value::String(k));
                                 }
                                 Some(Value::Object(m))
@@ -852,7 +766,7 @@ impl JobsTxn<'_> {
                 other => {
                     notes.push(format!(
                         "Replacing invalid jobs.json 'jobs' field ({}) with an empty list",
-                        crate::schedule::py_type_name(&other)
+                        hermes_core::pyjson::py_type_name(&other)
                     ));
                     repair = Some("invalid jobs field replaced with list".into());
                     unmergeable = true;
@@ -866,14 +780,14 @@ impl JobsTxn<'_> {
             other => {
                 return Err(CronError::Store(format!(
                     "Cron database corrupted: expected {{'jobs': [...]}}, got {}",
-                    crate::schedule::py_type_name(&other)
+                    hermes_core::pyjson::py_type_name(&other)
                 )));
             }
         };
         let junk: Vec<&'static str> = entries
             .iter()
             .filter(|j| !j.is_object())
-            .map(crate::schedule::py_type_name)
+            .map(hermes_core::pyjson::py_type_name)
             .collect();
         if !junk.is_empty() {
             let mut kinds: Vec<&str> = junk.clone();
@@ -1066,15 +980,5 @@ mod tests {
         assert!(retried);
         assert_eq!(v["jobs"][0]["prompt"], "line\u{1}x");
         assert!(v["jobs"][0]["repeat"]["completed"].is_null());
-    }
-
-    #[test]
-    fn py_json_escapes_like_python() {
-        let v = serde_json::json!({"a": "é\n", "b": [1, 2.5]});
-        assert_eq!(py_json(&v), "{\"a\": \"\\u00e9\\n\", \"b\": [1, 2.5]}");
-        assert_eq!(
-            py_json_with(&v, false),
-            "{\"a\": \"é\\n\", \"b\": [1, 2.5]}"
-        );
     }
 }

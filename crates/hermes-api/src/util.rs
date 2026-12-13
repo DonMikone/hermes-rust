@@ -3,8 +3,8 @@
 
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
+use hermes_core::pyjson::py_str;
 use serde_json::{Map, Value, json};
-use sha2::{Digest, Sha256};
 
 /// `MAX_NORMALIZED_TEXT_LENGTH`.
 pub const MAX_NORMALIZED_TEXT_LENGTH: usize = 65_536;
@@ -116,10 +116,6 @@ pub fn coerce_bool(v: Option<&Value>, default: bool) -> bool {
 }
 
 /// Python truthiness of a JSON value.
-pub fn truthy(v: Option<&Value>) -> bool {
-    v.is_some_and(hermes_core::config::truthy)
-}
-
 /// `_coerce_request_bool` for a query string value.
 pub fn coerce_query_bool(v: Option<&str>, default: bool) -> bool {
     coerce_bool(v.map(|s| Value::String(s.into())).as_ref(), default)
@@ -142,22 +138,6 @@ fn part_type(p: &Map<String, Value>) -> String {
         Some(Value::String(s)) => s.trim().to_lowercase(),
         Some(Value::Null) | None => String::new(),
         Some(v) => v.to_string().trim().to_lowercase(),
-    }
-}
-
-/// Python `type(v).__name__` for a JSON value.
-pub fn py_type_name(v: &Value) -> &'static str {
-    hermes_tools::pyjson::py_type_name(v)
-}
-
-/// Python `str(v)` for JSON scalars.
-pub fn py_str(v: &Value) -> String {
-    match v {
-        Value::String(s) => s.clone(),
-        Value::Null => "None".into(),
-        Value::Bool(true) => "True".into(),
-        Value::Bool(false) => "False".into(),
-        other => hermes_core::config::py_display(other),
     }
 }
 
@@ -359,31 +339,18 @@ pub fn sse_frame(data: &Value, event: Option<&str>, id: Option<u64>, ensure_asci
         out.push_str(&format!("event: {e}\n"));
     }
     let body = if ensure_ascii {
-        hermes_state::pyfmt::json_dumps(data, false)
+        hermes_core::pyjson::dumps(data, hermes_core::pyjson::Style::DEFAULT)
     } else {
-        py_dumps_unicode(data)
+        hermes_core::pyjson::dumps(data, hermes_core::pyjson::Style::UNICODE)
     };
     out.push_str(&format!("data: {body}\n\n"));
     out
 }
 
-/// `json.dumps(v, ensure_ascii=False)` (Python separators `", "` / `": "`).
-pub fn py_dumps_unicode(v: &Value) -> String {
-    hermes_tools::pyjson::dumps(v, false)
-}
-
-/// `sha256(text).hexdigest()`.
-pub fn sha256_hex(data: &[u8]) -> String {
-    Sha256::digest(data)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
-}
-
 /// `_derive_chat_session_id` (no profile namespace: a single-profile listener).
 pub fn derive_chat_session_id(system_prompt: Option<&str>, first_user: &str) -> String {
     let seed = format!("{}\n{first_user}", system_prompt.unwrap_or(""));
-    format!("api-{}", &sha256_hex(seed.as_bytes())[..16])
+    format!("api-{}", &hermes_core::sha256_hex(seed.as_bytes())[..16])
 }
 
 /// `uuid.uuid4().hex`.
@@ -391,14 +358,9 @@ pub fn hex_uuid() -> String {
     uuid::Uuid::new_v4().simple().to_string()
 }
 
-/// `time.time()`.
-pub fn now() -> f64 {
-    hermes_state::now()
-}
-
 /// `int(time.time())`.
 pub fn now_secs() -> i64 {
-    now() as i64
+    hermes_core::now() as i64
 }
 
 /// `_is_path_unsafe` (strict).
@@ -416,24 +378,6 @@ pub fn is_path_unsafe(s: &str) -> bool {
 /// `re.search(r'[\r\n\x00]', s)`.
 pub fn has_control(s: &str) -> bool {
     s.contains(['\r', '\n', '\0'])
-}
-
-/// Constant-time string comparison (`secrets.compare_digest`).
-pub fn secrets_match(a: &str, b: &str) -> bool {
-    let (a, b) = (a.as_bytes(), b.as_bytes());
-    let mut diff = (a.len() ^ b.len()) as u8 | u8::from(a.len() != b.len());
-    for i in 0..a.len().max(b.len()) {
-        diff |= a.get(i).copied().unwrap_or(0) ^ b.get(i).copied().unwrap_or(0);
-    }
-    diff == 0
-}
-
-/// `secrets.token_urlsafe(n)`.
-pub fn token_urlsafe(n: usize) -> String {
-    use base64::Engine;
-    let mut b = vec![0u8; n];
-    getrandom::fill(&mut b).expect("os randomness");
-    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(b)
 }
 
 /// `has_usable_secret(value, min_length)` (`hermes_cli/auth.py`); `min_length` ≥ 4, the
@@ -535,7 +479,7 @@ mod tests {
         // sha256("\nhi")[:16]
         assert_eq!(
             derive_chat_session_id(None, "hi"),
-            format!("api-{}", &sha256_hex(b"\nhi")[..16])
+            format!("api-{}", &hermes_core::sha256_hex(b"\nhi")[..16])
         );
     }
 

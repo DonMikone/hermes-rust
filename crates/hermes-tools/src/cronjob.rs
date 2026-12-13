@@ -10,23 +10,18 @@ use hermes_cron::jobs::{CreateJob, format_job, repeat_display};
 use hermes_cron::{CronError, CronStore};
 use serde_json::{Map, Value, json};
 
-use crate::pyjson;
 use crate::registry::{tool_fail as fail, upstream_schema};
 use crate::spec::{ToolCtx, ToolResult};
+use hermes_core::pyjson;
 
 type Job = Map<String, Value>;
 
 fn dumps(v: Value) -> String {
-    pyjson::dumps_indent(&v, 2, true)
+    pyjson::dumps(&v, pyjson::Style::DEFAULT.indent(2))
 }
 
 fn display_home(home: &Path) -> String {
-    hermes_core::home::display_hermes_home(
-        home,
-        &std::env::var("HOME")
-            .map(std::path::PathBuf::from)
-            .unwrap_or_default(),
-    )
+    hermes_core::home::display_hermes_home(home, &std::env::home_dir().unwrap_or_default())
 }
 
 /// Schema with the `script` path hint for the active profile (`_cronjob_schema_overrides`).
@@ -47,7 +42,10 @@ pub fn schema(ctx: &ToolCtx) -> Value {
 pub fn check(ctx: &ToolCtx) -> bool {
     let cron_session = ctx.unattended == Some("cron") || ctx.platform == "cron";
     if cron_session {
-        return pyjson::truthy(ctx.config.get("cron.allow_agent_scheduling"));
+        return ctx
+            .config
+            .get("cron.allow_agent_scheduling")
+            .is_some_and(hermes_core::config::truthy);
     }
     ctx.interactive
         || ctx.gateway_session
@@ -210,7 +208,7 @@ fn canonical_skills(skill: &Value, skills: &Value) -> Vec<String> {
     let items: Vec<Value> = match skills {
         Value::Null => match skill {
             Value::Null => vec![],
-            s if !pyjson::truthy(Some(s)) => vec![],
+            s if !hermes_core::config::truthy(s) => vec![],
             s => vec![s.clone()],
         },
         Value::String(s) => vec![s.clone().into()],
@@ -289,12 +287,12 @@ fn origin_from_ctx(ctx: &ToolCtx) -> Option<Value> {
     let o = ctx.origin.as_ref()?;
     let g = |k: &str| {
         o.get(k)
-            .filter(|v| pyjson::truthy(Some(v)))
+            .filter(|v| hermes_core::config::truthy(v))
             .cloned()
             .unwrap_or(Value::Null)
     };
-    if !pyjson::truthy(o.get("platform"))
-        || !pyjson::truthy(o.get("chat_id"))
+    if !o.get("platform").is_some_and(hermes_core::config::truthy)
+        || !o.get("chat_id").is_some_and(hermes_core::config::truthy)
         || ctx.unattended.is_some()
         || ctx.platform == "api_server"
     {
@@ -318,7 +316,7 @@ fn validate_script_path(home: &Path, script: &str) -> Option<String> {
         return Some(format!(
             "Script path must be relative to {d}/. Got absolute or home-relative path: {r}. Place scripts in {d}/ and use just the filename.",
             d = scripts.display(),
-            r = crate::files::v4a::py_repr(raw)
+            r = hermes_core::pyjson::py_repr_str(raw)
         ));
     }
     let _ = std::fs::create_dir_all(&scripts);
@@ -328,7 +326,7 @@ fn validate_script_path(home: &Path, script: &str) -> Option<String> {
     if !Path::new(&real).starts_with(&real_dir) {
         return Some(format!(
             "Script path escapes the scripts directory via traversal: {}",
-            crate::files::v4a::py_repr(raw)
+            hermes_core::pyjson::py_repr_str(raw)
         ));
     }
     if !resolved.is_file() {
@@ -386,10 +384,16 @@ fn split_monitor(monitor: &Value, script: &Value, url: &Value) -> (Value, Value)
 /// `_mode_guidance_notes`.
 fn mode_guidance_notes(job: &Job, user_deliver: Option<&str>) -> Vec<String> {
     let mut notes = Vec::new();
-    if pyjson::truthy(job.get("monitor_script")) || pyjson::truthy(job.get("monitor_url")) {
+    if job
+        .get("monitor_script")
+        .is_some_and(hermes_core::config::truthy)
+        || job
+            .get("monitor_url")
+            .is_some_and(hermes_core::config::truthy)
+    {
         notes.push("Monitor mode: the source runs first each tick and its output is hashed as exact bytes — unchanged output suppresses the agent run (silent no_change tick), changed output injects a MONITOR CHANGE DETECTED diff into the prompt. The first tick always runs as baseline. The source must emit STABLE output (no timestamps, no random ordering) or every tick will look changed.".to_owned());
     }
-    if pyjson::truthy(job.get("no_agent")) {
+    if job.get("no_agent").is_some_and(hermes_core::config::truthy) {
         notes.push("no_agent mode: stdout is delivered verbatim; EMPTY stdout sends nothing at all (watchdog pattern — script should stay quiet when there is nothing to report). Non-zero exit or timeout sends an error alert. prompt/skills are ignored.".to_owned());
     }
     let d = user_deliver.unwrap_or("").trim().to_lowercase();
@@ -449,22 +453,13 @@ fn local_delivery_notice(job: &Job, user_deliver: Option<&str>) -> Option<&'stat
         .split(',')
         .map(str::trim)
         .any(|p| !p.is_empty() && p != "local" && p != "origin")
-        || pyjson::truthy(job.get("origin"));
+        || job.get("origin").is_some_and(hermes_core::config::truthy);
     if has_target {
         return None;
     }
     Some(
         "This is a local-only cron job: its output is saved (view it with cronjob(action='list')) but will NOT be delivered back into this session — CLI/TUI and stateless HTTP API sessions have no live-delivery channel. To be notified when it runs, recreate or update the job with deliver set to a gateway-connected platform, e.g. deliver='telegram' or deliver='all'.",
     )
-}
-
-fn pid_alive(pid: i64) -> bool {
-    pid > 0
-        && std::process::Command::new("kill")
-            .args(["-0", &pid.to_string()])
-            .stderr(std::process::Stdio::null())
-            .status()
-            .is_ok_and(|s| s.success())
 }
 
 /// `_builtin_gateway_liveness`: a gateway owns this home, or a fresh ticker heartbeat.
@@ -475,7 +470,7 @@ fn gateway_alive(store: &CronStore) -> bool {
             .ok()
             .and_then(|v| v.get("pid").and_then(Value::as_i64))
             .or_else(|| t.trim().parse().ok());
-        if pid.is_some_and(pid_alive) {
+        if pid.is_some_and(hermes_core::pid_alive) {
             return true;
         }
     }
@@ -519,7 +514,9 @@ fn action_create(ctx: &ToolCtx, store: &CronStore, args: &Map<String, Value>) ->
         return fail("schedule is required for create");
     };
     let skills = canonical_skills(a(args, "skill"), a(args, "skills"));
-    let no_agent = pyjson::truthy(args.get("no_agent"));
+    let no_agent = args
+        .get("no_agent")
+        .is_some_and(hermes_core::config::truthy);
     if no_agent {
         if !script.as_deref().is_some_and(|s| !s.is_empty()) {
             return fail(
@@ -548,7 +545,7 @@ fn action_create(ctx: &ToolCtx, store: &CronStore, args: &Map<String, Value>) ->
                 .and_then(|s| validate_script_path(&ctx.home, s))
         })
         .or_else(|| {
-            pyjson::truthy(Some(context_from))
+            hermes_core::config::truthy(context_from)
                 .then(|| validate_context_refs(store, &clean_str_list(context_from)))
                 .flatten()
         });
@@ -585,9 +582,9 @@ fn action_create(ctx: &ToolCtx, store: &CronStore, args: &Map<String, Value>) ->
         )
         .map_or(Value::Null, Value::from),
         catch_up: a(args, "catch_up").clone(),
-        paused: pyjson::truthy(args.get("paused")),
+        paused: args.get("paused").is_some_and(hermes_core::config::truthy),
         paused_reason: a(args, "paused_reason").as_str().map(str::to_owned),
-        pinned: pyjson::truthy(args.get("pinned")),
+        pinned: args.get("pinned").is_some_and(hermes_core::config::truthy),
         timezone: opt_text(tz).map_or(Value::Null, Value::from),
         grace_minutes: a(args, "grace_minutes").clone(),
         wrap_response: wrap_override(a(args, "wrap_response")),
@@ -656,7 +653,7 @@ fn wrap_override(v: &Value) -> Value {
 fn action_list(store: &CronStore, args: &Map<String, Value>) -> String {
     let include = args
         .get("include_disabled")
-        .is_none_or(|v| pyjson::truthy(Some(v)));
+        .is_none_or(hermes_core::config::truthy);
     let jobs: Vec<Value> = match store.list_jobs(include) {
         Ok(j) => j.iter().map(|j| Value::Object(format_job(j))).collect(),
         Err(e) => return fail(&err_text(e)),
@@ -731,7 +728,12 @@ fn action_update(ctx: &ToolCtx, store: &CronStore, job: &Job, args: &Map<String,
         up.insert("skills".into(), s.into());
     }
     if !a(args, "pinned").is_null() {
-        up.insert("pinned".into(), pyjson::truthy(args.get("pinned")).into());
+        up.insert(
+            "pinned".into(),
+            args.get("pinned")
+                .is_some_and(hermes_core::config::truthy)
+                .into(),
+        );
     }
     // _update_script_fields
     let (ms, mu) = split_monitor(
@@ -764,8 +766,8 @@ fn action_update(ctx: &ToolCtx, store: &CronStore, job: &Job, args: &Map<String,
         );
     }
     if (!ms.is_null() || !mu.is_null())
-        && pyjson::truthy(Some(pick(&up, job, "monitor_script")))
-        && pyjson::truthy(Some(pick(&up, job, "monitor_url")))
+        && Some(pick(&up, job, "monitor_script")).is_some_and(hermes_core::config::truthy)
+        && Some(pick(&up, job, "monitor_url")).is_some_and(hermes_core::config::truthy)
     {
         return fail(
             "monitor_script and monitor_url are mutually exclusive — clear one before setting the other.",
@@ -807,7 +809,9 @@ fn action_update(ctx: &ToolCtx, store: &CronStore, job: &Job, args: &Map<String,
     if !a(args, "attach_to_session").is_null() {
         up.insert(
             "attach_to_session".into(),
-            pyjson::truthy(args.get("attach_to_session")).into(),
+            args.get("attach_to_session")
+                .is_some_and(hermes_core::config::truthy)
+                .into(),
         );
     }
     if !a(args, "workdir").is_null() {
@@ -817,8 +821,10 @@ fn action_update(ctx: &ToolCtx, store: &CronStore, job: &Job, args: &Map<String,
         );
     }
     if !a(args, "no_agent").is_null() {
-        let t = pyjson::truthy(args.get("no_agent"));
-        if t && !pyjson::truthy(Some(pick(&up, job, "script"))) {
+        let t = args
+            .get("no_agent")
+            .is_some_and(hermes_core::config::truthy);
+        if t && !Some(pick(&up, job, "script")).is_some_and(hermes_core::config::truthy) {
             return fail(
                 "Cannot set no_agent=True on a job without a script. Set `script` in the same update, or on the job first.",
             );
@@ -947,24 +953,26 @@ async fn action_run(
                 json!({"success": true, "job": r, "note": "The job is running in the background. You and the user can keep working; its outcome re-enters the conversation as a new message when it finishes. Do not wait or poll — just continue."}),
             );
         }
-        let claimed = pyjson::truthy(exec.get("claimed"));
+        let claimed = exec.get("claimed").is_some_and(hermes_core::config::truthy);
         let mut r = refreshed(store);
         r.insert("executed".into(), claimed.into());
         r.insert(
             "execution_success".into(),
-            pyjson::truthy(exec.get("success")).into(),
+            exec.get("success")
+                .is_some_and(hermes_core::config::truthy)
+                .into(),
         );
         if !claimed {
             r.insert(
                 "execution_skipped".into(),
                 exec.get("error")
-                    .filter(|e| pyjson::truthy(Some(e)))
+                    .filter(|e| hermes_core::config::truthy(e))
                     .cloned()
                     .unwrap_or_else(|| {
                         "Already being fired by the scheduler; not run again.".into()
                     }),
             );
-        } else if let Some(e) = exec.get("error").filter(|e| pyjson::truthy(Some(e))) {
+        } else if let Some(e) = exec.get("error").filter(|e| hermes_core::config::truthy(e)) {
             r.insert("execution_error".into(), e.clone());
         }
         return dumps(json!({"success": true, "job": r}));

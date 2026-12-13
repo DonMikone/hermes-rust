@@ -17,7 +17,7 @@ fn section(t: &str) {
 }
 
 /// `_configured_model_label`.
-pub fn model_label(config: &hermes_core::Config) -> String {
+pub(crate) fn model_label(config: &hermes_core::Config) -> String {
     let m = match config.get("model") {
         Some(Value::Object(o)) => o
             .get("default")
@@ -36,7 +36,7 @@ pub fn model_label(config: &hermes_core::Config) -> String {
 }
 
 /// `_effective_provider_label` (requested provider, `custom` for a configured base URL).
-pub fn provider_label(home: &Path, config: &hermes_core::Config) -> String {
+pub(crate) fn provider_label(home: &Path, config: &hermes_core::Config) -> String {
     let requested = config
         .get_str("model.provider")
         .map(str::to_string)
@@ -103,7 +103,7 @@ const API_KEYS: &[(&str, &[&str])] = &[
 ];
 
 /// Entry.
-pub fn run(home: &Path, a: StatusArgs) -> i32 {
+pub(crate) fn run(home: &Path, a: StatusArgs) -> i32 {
     let config = hermes_core::Config::load(home).unwrap_or_default();
     println!("\n┌─────────────────────────────────────────────────────────┐");
     println!("│                 ☤ Hermes Agent Status                  │");

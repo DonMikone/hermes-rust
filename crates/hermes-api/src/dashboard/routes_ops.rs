@@ -90,7 +90,7 @@ async fn pairing_approve(State(st): State<DashState>, Query(q): Q, body: Bytes) 
         return detail(400, "platform and request_id or code are required");
     }
     let store = ok_or_return!(pairing_store(&home));
-    let by_request = b.get("request_id").is_some_and(|v| util::truthy(Some(v)))
+    let by_request = b.get("request_id").is_some_and(hermes_core::config::truthy)
         || hermes_gateway::pairing::PairingStore::looks_like_request_id(&target);
     let r = if by_request {
         store.approve_request(&platform, &target)
@@ -185,14 +185,16 @@ fn mutate_subs<R>(
 
 fn webhook_cfg(home: &std::path::Path) -> (bool, String) {
     let cfg = load_config(home);
-    let enabled = util::truthy(cfg.get("platforms.webhook.enabled"));
+    let enabled = cfg
+        .get("platforms.webhook.enabled")
+        .is_some_and(hermes_core::config::truthy);
     let host = cfg
         .get_str("platforms.webhook.extra.host")
         .unwrap_or("")
         .to_string();
     let port = cfg
         .get("platforms.webhook.extra.port")
-        .map(util::py_str)
+        .map(hermes_core::pyjson::py_str)
         .unwrap_or_else(|| "8644".into());
     let mut h = if host.is_empty() || host == "0.0.0.0" || host == "::" {
         "localhost".to_string()
@@ -209,14 +211,14 @@ fn route_summary(name: &str, r: &Value, base: &str) -> Value {
     json!({"name": name, "description": r.get("description").cloned().unwrap_or(json!("")),
         "events": r.get("events").cloned().unwrap_or(json!([])),
         "deliver": r.get("deliver").cloned().unwrap_or(json!("log")),
-        "deliver_only": util::truthy(r.get("deliver_only")),
+        "deliver_only": r.get("deliver_only").is_some_and(hermes_core::config::truthy),
         "prompt": r.get("prompt").cloned().unwrap_or(json!("")),
         "script": r.get("script").cloned().unwrap_or(json!("")),
         "skills": r.get("skills").cloned().unwrap_or(json!([])),
         "created_at": r.get("created_at").cloned().unwrap_or(Value::Null),
         "url": format!("{base}/webhooks/{name}"),
         "signature": r.get("signature").cloned().unwrap_or(Value::Null),
-        "secret_set": util::truthy(r.get("secret")),
+        "secret_set": r.get("secret").is_some_and(hermes_core::config::truthy),
         "enabled": r.get("enabled") != Some(&json!(false))})
 }
 
@@ -281,7 +283,9 @@ async fn webhook_create(State(st): State<DashState>, Query(q): Q, body: Bytes) -
         .filter(|s| !s.is_empty())
         .unwrap_or("log")
         .to_string();
-    let deliver_only = util::truthy(b.get("deliver_only"));
+    let deliver_only = b
+        .get("deliver_only")
+        .is_some_and(hermes_core::config::truthy);
     if deliver_only && deliver == "log" {
         return detail(
             400,
@@ -306,7 +310,7 @@ async fn webhook_create(State(st): State<DashState>, Query(q): Q, body: Bytes) -
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
         .map(str::to_string)
-        .unwrap_or_else(|| util::token_urlsafe(32));
+        .unwrap_or_else(|| hermes_core::token_urlsafe(32));
     let (_, base) = webhook_cfg(&home);
     let r = mutate_subs(&home, |subs| {
         let prev = subs.get(&name).cloned();
@@ -510,7 +514,7 @@ async fn platforms(State(st): State<DashState>, Query(q): Q) -> Response {
     let rows: Vec<Value> = CHANNELS
         .iter()
         .map(|(id, name, desc, docs, envs)| {
-            let enabled = util::truthy(cfg.get(&format!("platforms.{id}.enabled")));
+            let enabled = cfg.get(&format!("platforms.{id}.enabled")).is_some_and(hermes_core::config::truthy);
             let env_vars: Vec<Value> = envs
                 .iter()
                 .map(|e| {
@@ -565,7 +569,9 @@ async fn platform_update(
             if !envs.iter().any(|e| e.key == k) {
                 return detail(400, &format!("{k} is not a {id} setting"));
             }
-            if let Err(e) = hermes_core::dotenv::save_env_value(&home, k, &util::py_str(v)) {
+            if let Err(e) =
+                hermes_core::dotenv::save_env_value(&home, k, &hermes_core::pyjson::py_str(v))
+            {
                 return detail(400, &e);
             }
         }
@@ -709,7 +715,9 @@ fn mcp_row(name: &str, e: &Value) -> Value {
                 .map(|(k, v)| {
                     (
                         k.clone(),
-                        json!(hermes_core::config::mask_secret(&util::py_str(v))),
+                        json!(hermes_core::config::mask_secret(
+                            &hermes_core::pyjson::py_str(v)
+                        )),
                     )
                 })
                 .collect()
@@ -1074,7 +1082,7 @@ async fn system_stats(State(st): State<DashState>) -> Response {
         .and_then(|s| s.parse::<u64>().ok())
     {
         out["process"] = json!({"pid": std::process::id(), "rss": rss * 1024,
-            "create_time": util::now() - st.started.elapsed().as_secs_f64(), "num_threads": 0});
+            "create_time": hermes_core::now() - st.started.elapsed().as_secs_f64(), "num_threads": 0});
     }
     // ponytail: memory/disk totals and cpu_percent are omitted (optional in the contract; no psutil port).
     json_response(200, out, &[])
@@ -1211,7 +1219,7 @@ async fn hook_add(State(st): State<DashState>, Query(q): Q, body: Bytes) -> Resp
     arr.retain(|e| e.get("command").and_then(Value::as_str) != Some(command));
     arr.push(entry);
     ok_or_return!(save_hooks(&home, hooks));
-    let approve = util::truthy(b.get("approve"));
+    let approve = b.get("approve").is_some_and(hermes_core::config::truthy);
     if approve {
         hermes_agent::hooks::record_approval(&home, event, command);
     }

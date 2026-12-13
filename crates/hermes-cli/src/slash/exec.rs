@@ -11,21 +11,21 @@ use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
 /// What a slash command needs from its surface.
-pub struct SlashCtx<'a> {
-    pub home: &'a Path,
-    pub config: &'a hermes_core::Config,
-    pub chat: &'a mut Chat,
+pub(crate) struct SlashCtx<'a> {
+    pub(crate) home: &'a Path,
+    pub(crate) config: &'a hermes_core::Config,
+    pub(crate) chat: &'a mut Chat,
     /// A turn is running (busy policy applies).
-    pub busy: bool,
+    pub(crate) busy: bool,
     /// Images queued for the next submitted prompt (`/image`, `/paste`).
-    pub pending_images: &'a mut Vec<PathBuf>,
+    pub(crate) pending_images: &'a mut Vec<PathBuf>,
     /// Last `/resume` listing (bare numbers pick from it).
-    pub resume_list: &'a mut Vec<String>,
+    pub(crate) resume_list: &'a mut Vec<String>,
 }
 
 /// Follow-up the surface performs after the command.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Action {
+pub(crate) enum Action {
     Quit,
     NewSession(Option<String>),
     Resume(String),
@@ -43,9 +43,9 @@ pub enum Action {
 
 /// Result of [`execute`].
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Outcome {
-    pub output: String,
-    pub action: Option<Action>,
+pub(crate) struct Outcome {
+    pub(crate) output: String,
+    pub(crate) action: Option<Action>,
 }
 
 impl Outcome {
@@ -70,7 +70,7 @@ impl Outcome {
 }
 
 /// Skill names usable as `/<name>` (loadable skills of this profile).
-pub fn skill_commands(home: &Path) -> Vec<String> {
+pub(crate) fn skill_commands(home: &Path) -> Vec<String> {
     hermes_tools::skills::catalog::find_all_skills(&crate::cmd::skills::env(home), true)
         .into_iter()
         .filter_map(|s| s["name"].as_str().map(str::to_string))
@@ -170,7 +170,7 @@ async fn fire_pre_command(ctx: &SlashCtx<'_>, command: &str, alias_used: &str, a
 }
 
 /// Run one slash command line.
-pub async fn execute(ctx: &mut SlashCtx<'_>, line: &str) -> Outcome {
+pub(crate) async fn execute(ctx: &mut SlashCtx<'_>, line: &str) -> Outcome {
     execute_inner(ctx, line, 0).await
 }
 
@@ -904,7 +904,7 @@ async fn rollback(ctx: &mut SlashCtx<'_>, args: &str) -> Outcome {
 }
 
 /// Map a `command.dispatch` directive.
-pub fn directive(d: &Value, pending_images: &mut Vec<PathBuf>) -> Outcome {
+pub(crate) fn directive(d: &Value, pending_images: &mut Vec<PathBuf>) -> Outcome {
     match d["type"].as_str() {
         Some("send") => Outcome {
             output: [d["notice"].as_str(), d["display"].as_str()]
@@ -1033,7 +1033,7 @@ fn config_reply(home: &Path, key: &str, value: Value, label: &str) -> Outcome {
     match set_config(home, key, value.clone()) {
         Ok(()) => Outcome::text(format!(
             "{label}: {} (saved to config.yaml)",
-            hermes_core::config::py_display(&value)
+            hermes_core::pyjson::py_str(&value)
         )),
         Err(e) => Outcome::text(format!("Error: {e}")),
     }

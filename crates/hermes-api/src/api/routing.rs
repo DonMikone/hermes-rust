@@ -50,10 +50,10 @@ pub fn parse_model_routes(raw: Option<&Value>) -> Vec<(String, Route)> {
         return Vec::new();
     };
     let Some(map) = raw.as_object() else {
-        if crate::util::truthy(Some(raw)) {
+        if hermes_core::config::truthy(raw) {
             tracing::warn!(
                 "api_server model_routes ignored: expected a mapping, got {}",
-                crate::util::py_type_name(raw)
+                hermes_core::pyjson::py_type_name(raw)
             );
         }
         return Vec::new();
@@ -68,7 +68,7 @@ pub fn parse_model_routes(raw: Option<&Value>) -> Vec<(String, Route)> {
         let field = |k: &str| {
             cfg.get(k)
                 .filter(|v| !v.is_null())
-                .map(|v| crate::util::py_str(v).trim().to_string())
+                .map(|v| hermes_core::pyjson::py_str(v).trim().to_string())
                 .filter(|s| !s.is_empty())
         };
         let Some(model) = field("model") else {
@@ -107,7 +107,7 @@ pub fn clean(v: Option<&Value>) -> Option<String> {
 pub fn clean_runtime_id(v: Option<&Value>, max_len: usize) -> String {
     let text = match v {
         None | Some(Value::Null) => String::new(),
-        Some(v) => crate::util::py_str(v).trim().to_string(),
+        Some(v) => hermes_core::pyjson::py_str(v).trim().to_string(),
     };
     if text.chars().count() > max_len || text.contains(['\r', '\n', '\0']) {
         String::new()

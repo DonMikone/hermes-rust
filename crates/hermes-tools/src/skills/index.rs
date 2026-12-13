@@ -1,5 +1,6 @@
 //! System-prompt skills index (`agent/prompt_builder.py::build_skills_system_prompt`).
 
+use hermes_core::pyjson::py_str;
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};

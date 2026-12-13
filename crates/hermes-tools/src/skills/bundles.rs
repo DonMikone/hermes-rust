@@ -62,7 +62,7 @@ fn load_bundle_file(path: &Path) -> Option<Bundle> {
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_default();
     let name = match data.get("name") {
-        Some(v) if hermes_core::config::truthy(v) => hermes_core::yaml11::py_str(v),
+        Some(v) if hermes_core::config::truthy(v) => hermes_core::pyjson::py_str(v),
         _ => stem,
     }
     .trim()
@@ -79,7 +79,7 @@ fn load_bundle_file(path: &Path) -> Option<Bundle> {
     };
     let skills: Vec<String> = raw
         .iter()
-        .map(|s| hermes_core::yaml11::py_str(s).trim().to_string())
+        .map(|s| hermes_core::pyjson::py_str(s).trim().to_string())
         .filter(|s| !s.is_empty())
         .collect();
     if skills.is_empty() {
@@ -92,7 +92,7 @@ fn load_bundle_file(path: &Path) -> Option<Bundle> {
     let text_of = |k: &str| {
         data.get(k)
             .filter(|v| hermes_core::config::truthy(v))
-            .map(|v| hermes_core::yaml11::py_str(v).trim().to_string())
+            .map(|v| hermes_core::pyjson::py_str(v).trim().to_string())
             .unwrap_or_default()
     };
     let description = Some(text_of("description"))

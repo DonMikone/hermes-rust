@@ -10,7 +10,6 @@ pub mod budget;
 pub mod deny_projection;
 pub mod env_split;
 pub mod fetch_exec;
-pub mod fnmatch;
 pub mod grep_spans;
 pub mod home_fold;
 pub mod lifecycle;

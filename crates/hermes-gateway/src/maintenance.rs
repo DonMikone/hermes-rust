@@ -122,7 +122,7 @@ fn prune(a: &Authority, p: &Map<String, Value>) -> Rpc {
         .and_then(Value::as_f64)
         .filter(|d| *d >= 0.0)
         .ok_or_else(|| RpcError::refusal("invalid_params"))?;
-    let cutoff = hermes_state::now() - days * 86_400.0;
+    let cutoff = hermes_core::now() - days * 86_400.0;
     let ids = select_ids(
         a,
         "SELECT id FROM sessions WHERE ended_at IS NOT NULL AND pinned = 0 AND started_at < ?1",

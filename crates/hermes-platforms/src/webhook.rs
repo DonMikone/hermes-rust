@@ -9,9 +9,7 @@
 //! `mirror_to_session` is not mirrored. Upgrade path: route through the gateway's multiplex
 //! registry once it exposes one.
 
-use crate::util::{
-    Settings, Stop, hex, hmac_sha256, now_secs, py_json_with, scalar_str, secrets_match, sort_keys,
-};
+use crate::util::{Settings, Stop, hmac_sha256};
 use axum::extract::{Path as AxPath, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -70,22 +68,15 @@ fn signature_pin_error(name: &str, route: &Value) -> Option<String> {
         Some(Value::String(s)) if SIGNATURE_SCHEMES.iter().any(|(k, _)| k == s) => None,
         Some(other) => Some(format!(
             "[webhook] Route '{name}' has signature {}; expected one of generic, github, gitlab, linear (or omit it to accept every supported scheme).",
-            py_repr(other)
+            hermes_core::pyjson::py_repr(other)
         )),
-    }
-}
-
-fn py_repr(v: &Value) -> String {
-    match v {
-        Value::String(s) => format!("'{s}'"),
-        other => scalar_str(other),
     }
 }
 
 fn timestamp_fresh(raw: &str) -> bool {
     raw.trim()
         .parse::<i64>()
-        .is_ok_and(|t| (now_secs() - t as f64).abs() <= REPLAY_WINDOW_SECONDS)
+        .is_ok_and(|t| (hermes_core::now() - t as f64).abs() <= REPLAY_WINDOW_SECONDS)
 }
 
 /// Svix / Standard Webhooks: base64 HMAC-SHA256 of `"{id}.{timestamp}.{body}"`.
@@ -121,7 +112,7 @@ fn validate_svix(body: &[u8], secret: &str, id: &str, ts: &str, header: &str) ->
     header
         .split_whitespace()
         .any(|part| match part.split_once(',') {
-            Some(("v1", sig)) => secrets_match(sig, &expected),
+            Some(("v1", sig)) => hermes_core::secrets_match(sig, &expected),
             _ => false,
         })
 }
@@ -185,15 +176,18 @@ pub fn validate_signature(
     }
     match family {
         "standard" => validate_svix(body, secret, svix[0], svix[1], svix[2]),
-        "linear" => secrets_match(
+        "linear" => hermes_core::secrets_match(
             header(headers, "linear-signature"),
-            &hex(&hmac_sha256(secret.as_bytes(), body)),
+            &hermes_core::hex(&hmac_sha256(secret.as_bytes(), body)),
         ),
-        "github" => secrets_match(
+        "github" => hermes_core::secrets_match(
             header(headers, "X-Hub-Signature-256"),
-            &format!("sha256={}", hex(&hmac_sha256(secret.as_bytes(), body))),
+            &format!(
+                "sha256={}",
+                hermes_core::hex(&hmac_sha256(secret.as_bytes(), body))
+            ),
         ),
-        "gitlab" => secrets_match(header(headers, "X-Gitlab-Token"), secret),
+        "gitlab" => hermes_core::secrets_match(header(headers, "X-Gitlab-Token"), secret),
         _ => {
             let ts = header(headers, "X-Webhook-Timestamp");
             if ts.is_empty() || !ts.trim().parse::<i64>().is_ok() || !timestamp_fresh(ts) {
@@ -205,9 +199,9 @@ pub fn validate_signature(
             let mut signed = ts.as_bytes().to_vec();
             signed.push(b'.');
             signed.extend_from_slice(body);
-            secrets_match(
+            hermes_core::secrets_match(
                 header(headers, "X-Webhook-Signature-V2"),
-                &hex(&hmac_sha256(secret.as_bytes(), &signed)),
+                &hermes_core::hex(&hmac_sha256(secret.as_bytes(), &signed)),
             )
         }
     }
@@ -230,7 +224,7 @@ pub fn route_from_chat_id(chat_id: &str) -> Option<String> {
             .decode(token.trim_end_matches('='))
             .ok()?;
         let v: Value = serde_json::from_slice(&raw).ok()?;
-        return v.get(1).map(scalar_str);
+        return v.get(1).map(hermes_core::pyjson::py_str);
     }
     chat_id.split(':').nth(1).map(String::from)
 }
@@ -243,7 +237,7 @@ pub fn render_prompt(
     route_name: &str,
 ) -> String {
     let dump = |v: &Value, n: usize| {
-        py_json_with(v, Some(2), true)
+        hermes_core::pyjson::dumps(v, hermes_core::pyjson::Style::DEFAULT.indent(2))
             .chars()
             .take(n)
             .collect::<String>()
@@ -276,7 +270,7 @@ pub fn render_prompt(
         }
         match value {
             Value::Object(_) | Value::Array(_) => dump(&value, 2000),
-            other => scalar_str(&other),
+            other => hermes_core::pyjson::py_str(&other),
         }
     })
     .into_owned()
@@ -287,8 +281,10 @@ pub fn render_prompt(
 /// Python `str()` of a filter value (`_stringify_filter_value`): JSON for containers.
 fn stringify(v: &Value) -> String {
     match v {
-        Value::Object(_) | Value::Array(_) => crate::util::py_json(&sort_keys(v)),
-        other => scalar_str(other),
+        Value::Object(_) | Value::Array(_) => {
+            hermes_core::pyjson::dumps(v, hermes_core::pyjson::Style::DEFAULT.sorted())
+        }
+        other => hermes_core::pyjson::py_str(other),
     }
 }
 
@@ -428,7 +424,7 @@ fn filter_matches(
         return value.is_none();
     }
     if let Some(arg) = obj.get("exists") {
-        return value.is_some() == crate::util::truthy_value(arg);
+        return value.is_some() == hermes_core::config::truthy(arg);
     }
     if let Some(arg) = obj.get("equals") {
         return value.is_some_and(|v| py_eq(&v, arg));
@@ -441,7 +437,7 @@ fn filter_matches(
             None => false,
             Some(Value::Array(a)) => a.iter().any(|x| py_eq(x, arg)),
             Some(Value::Object(o)) => arg.as_str().is_some_and(|k| o.contains_key(k)),
-            Some(v) => stringify(&v).contains(&scalar_str(arg)),
+            Some(v) => stringify(&v).contains(&hermes_core::pyjson::py_str(arg)),
         };
     }
     if let Some(arg) = obj.get("in") {
@@ -454,7 +450,7 @@ fn filter_matches(
     }
     if let Some(arg) = obj.get("regex") {
         let Some(v) = value else { return false };
-        return match regex::Regex::new(&scalar_str(arg)) {
+        return match regex::Regex::new(&hermes_core::pyjson::py_str(arg)) {
             Ok(re) => re.is_match(&stringify(&v)),
             Err(e) => {
                 warn!("[webhook] Invalid webhook filter regex: {e}");
@@ -715,18 +711,21 @@ impl Inner {
         }
         if route
             .get("deliver_only")
-            .is_some_and(crate::util::truthy_value)
+            .is_some_and(hermes_core::config::truthy)
         {
             let deliver = route
                 .get("deliver")
-                .map(scalar_str)
+                .map(hermes_core::pyjson::py_str)
                 .unwrap_or_else(|| "log".into());
             if deliver.is_empty() || deliver == "log" {
                 return Err(format!(
                     "[webhook] Route '{name}' has deliver_only=true but deliver is '{deliver}'. Direct delivery requires a real target (telegram, discord, slack, github_comment, etc.)."
                 ));
             }
-            if route.get("cron_job").is_some_and(crate::util::truthy_value) {
+            if route
+                .get("cron_job")
+                .is_some_and(hermes_core::config::truthy)
+            {
                 return Err(format!(
                     "[webhook] Route '{name}' sets both deliver_only and cron_job. They are mutually exclusive: deliver_only pushes the rendered template as a message, cron_job fires an existing cron job (which handles its own delivery)."
                 ));
@@ -815,13 +814,8 @@ impl Inner {
         let Some(p) = profile.map(str::trim).filter(|p| !p.is_empty()) else {
             return Ok(None);
         };
-        let own = self
-            .home
-            .parent()
-            .filter(|d| d.file_name().is_some_and(|n| n == "profiles"))
-            .and_then(|_| self.home.file_name())
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "default".into());
+        let own =
+            hermes_core::home::profile_layout_name(&self.home).unwrap_or_else(|| "default".into());
         if p == own {
             Ok(None)
         } else {
@@ -958,7 +952,7 @@ impl Inner {
             .find(|v| !v.is_empty())
             .map(String::from)
             .unwrap_or_else(|| uuid::Uuid::new_v4().simple().to_string());
-        let now = now_secs();
+        let now = hermes_core::now();
         if !self.rate_ok(&route_name, now) {
             return err("Rate limit exceeded", StatusCode::TOO_MANY_REQUESTS);
         }
@@ -988,19 +982,21 @@ impl Inner {
         .or_else(|| {
             payload
                 .get("event_type")
-                .map(scalar_str)
+                .map(hermes_core::pyjson::py_str)
                 .filter(|s| !s.is_empty())
         })
         .or_else(|| {
             payload
                 .get("type")
-                .map(scalar_str)
+                .map(hermes_core::pyjson::py_str)
                 .filter(|s| !s.is_empty())
         })
         .unwrap_or_else(|| "unknown".into());
         if let Some(Value::Array(events)) = route.get("events")
             && !events.is_empty()
-            && !events.iter().any(|e| scalar_str(e) == event_type)
+            && !events
+                .iter()
+                .any(|e| hermes_core::pyjson::py_str(e) == event_type)
         {
             return (
                 StatusCode::OK,
@@ -1014,7 +1010,10 @@ impl Inner {
                 json!({"status": "ignored", "reason": "filter", "route": route_name}),
             );
         }
-        if let Some(script) = route.get("script").filter(|s| crate::util::truthy_value(s)) {
+        if let Some(script) = route
+            .get("script")
+            .filter(|s| hermes_core::config::truthy(s))
+        {
             let (keep, transformed) =
                 run_route_script(&self.home, script, &payload, self.script_timeout).await;
             if !keep {
@@ -1048,8 +1047,8 @@ impl Inner {
         }
         if let Some(job) = route
             .get("cron_job")
-            .filter(|j| crate::util::truthy_value(j))
-            .map(scalar_str)
+            .filter(|j| hermes_core::config::truthy(j))
+            .map(hermes_core::pyjson::py_str)
         {
             let context = format!(
                 "This run was triggered by webhook event '{event_type}' on route '{route_name}' (not the schedule).\n\n{prompt}"
@@ -1072,7 +1071,7 @@ impl Inner {
         }
         if route
             .get("deliver_only")
-            .is_some_and(crate::util::truthy_value)
+            .is_some_and(hermes_core::config::truthy)
         {
             return self
                 .deliver_only(
@@ -1142,7 +1141,7 @@ impl Inner {
         let chat_id = session_chat_id(profile, route_name, delivery_id);
         let deliver = route
             .get("deliver")
-            .map(scalar_str)
+            .map(hermes_core::pyjson::py_str)
             .unwrap_or_else(|| "log".into());
         {
             let mut st = self.st.lock().unwrap();
@@ -1169,7 +1168,7 @@ impl Inner {
                 "toolsets".into(),
                 Value::Array(
                     t.iter()
-                        .map(scalar_str)
+                        .map(hermes_core::pyjson::py_str)
                         .map(|s| s.trim().to_string())
                         .filter(|s| !s.is_empty())
                         .map(Value::String)
@@ -1217,7 +1216,7 @@ impl Inner {
         delivery_id: &str,
         profile: Option<String>,
     ) -> Reply {
-        let delivery = json!({"deliver": route.get("deliver").map(scalar_str).unwrap_or_else(|| "log".into()), "profile": profile, "deliver_extra": Self::render_delivery_extra(route.get("deliver_extra"), payload), "route": route_name});
+        let delivery = json!({"deliver": route.get("deliver").map(hermes_core::pyjson::py_str).unwrap_or_else(|| "log".into()), "profile": profile, "deliver_extra": Self::render_delivery_extra(route.get("deliver_extra"), payload), "route": route_name});
         info!(
             "[webhook] direct-deliver event={event_type} route={route_name} target={} msg_len={} delivery={delivery_id}",
             delivery["deliver"],
@@ -1266,8 +1265,14 @@ impl Inner {
             .get("deliver_extra")
             .cloned()
             .unwrap_or(Value::Null);
-        let repo = extra.get("repo").map(scalar_str).unwrap_or_default();
-        let pr = extra.get("pr_number").map(scalar_str).unwrap_or_default();
+        let repo = extra
+            .get("repo")
+            .map(hermes_core::pyjson::py_str)
+            .unwrap_or_default();
+        let pr = extra
+            .get("pr_number")
+            .map(hermes_core::pyjson::py_str)
+            .unwrap_or_default();
         if repo.is_empty() || pr.is_empty() {
             error!("[webhook] github_comment delivery missing repo or pr_number");
             return SendResult::err("Missing repo or pr_number");
@@ -1325,7 +1330,10 @@ impl Inner {
             .get("deliver_extra")
             .cloned()
             .unwrap_or(Value::Null);
-        let mut chat_id = extra.get("chat_id").map(scalar_str).unwrap_or_default();
+        let mut chat_id = extra
+            .get("chat_id")
+            .map(hermes_core::pyjson::py_str)
+            .unwrap_or_default();
         if chat_id.is_empty() {
             match self
                 .s
@@ -1344,7 +1352,7 @@ impl Inner {
         if let Some(t) = extra
             .get("message_thread_id")
             .or_else(|| extra.get("thread_id"))
-            .filter(|v| crate::util::truthy_value(v))
+            .filter(|v| hermes_core::config::truthy(v))
         {
             meta.insert("thread_id".into(), t.clone());
         }
@@ -1448,7 +1456,7 @@ impl Inner {
             &e.payload,
             prompt,
             &e.delivery_id,
-            now_secs(),
+            hermes_core::now(),
             &route,
             &e.route,
             e.profile.as_deref(),
@@ -1516,8 +1524,8 @@ impl Inner {
                 {
                     let detail: String = error
                         .get("message")
-                        .filter(|m| crate::util::truthy_value(m))
-                        .map(scalar_str)
+                        .filter(|m| hermes_core::config::truthy(m))
+                        .map(hermes_core::pyjson::py_str)
                         .unwrap_or_else(|| "no reason given".into())
                         .chars()
                         .take(MAX_NOTICE_DETAIL_CHARS)
@@ -1526,15 +1534,15 @@ impl Inner {
                         "MCP server '{}' ended the subscription to '{}': {detail} (code {}). Subscribe again to keep receiving these events.",
                         event
                             .get("server")
-                            .map(scalar_str)
+                            .map(hermes_core::pyjson::py_str)
                             .unwrap_or_else(|| "None".into()),
                         event
                             .get("name")
-                            .map(scalar_str)
+                            .map(hermes_core::pyjson::py_str)
                             .unwrap_or_else(|| "None".into()),
                         error
                             .get("code")
-                            .map(scalar_str)
+                            .map(hermes_core::pyjson::py_str)
                             .unwrap_or_else(|| "None".into())
                     );
                     self.deliver_only(
@@ -1744,7 +1752,7 @@ fn validate_coalesce(name: &str, route: &Value) -> Result<(), String> {
         return Ok(());
     };
     for ex in ["deliver_only", "cron_job"] {
-        if route.get(ex).is_some_and(crate::util::truthy_value) {
+        if route.get(ex).is_some_and(hermes_core::config::truthy) {
             return Err(format!(
                 "[webhook] Route '{name}' combines {ex} with coalesce. Coalescing only applies to agent-mode routes."
             ));
@@ -1765,7 +1773,7 @@ fn validate_coalesce(name: &str, route: &Value) -> Result<(), String> {
         {
             return Err(format!(
                 "[webhook] Route '{name}' coalesce.{f} must be a positive number, got {}.",
-                py_repr(v)
+                hermes_core::pyjson::py_repr(v)
             ));
         }
     }
@@ -1794,14 +1802,17 @@ fn render_mcp_event_prompt(
         .get("prompt")
         .and_then(Value::as_str)
         .filter(|t| t.contains("{data}"))?;
-    let mut data = py_json_with(payload.get("data").unwrap_or(&Value::Null), Some(2), false);
+    let mut data = hermes_core::pyjson::dumps(
+        payload.get("data").unwrap_or(&Value::Null),
+        hermes_core::pyjson::Style::UNICODE.indent(2),
+    );
     let n = data.chars().count();
     if n > MAX_EVENT_DATA_CHARS {
         let head: String = data.chars().take(MAX_EVENT_DATA_CHARS).collect();
         data = format!(
             "{head}\n[truncated: the first {} of {} characters]",
-            group_thousands(MAX_EVENT_DATA_CHARS),
-            group_thousands(n)
+            hermes_core::group_thousands(MAX_EVENT_DATA_CHARS),
+            hermes_core::group_thousands(n)
         );
     }
     Some(
@@ -1817,18 +1828,6 @@ fn render_mcp_event_prompt(
             .collect::<Vec<_>>()
             .join(&data),
     )
-}
-
-fn group_thousands(n: usize) -> String {
-    let s = n.to_string();
-    let mut out = String::new();
-    for (i, c) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    out
 }
 
 impl PlatformAdapter for WebhookAdapter {

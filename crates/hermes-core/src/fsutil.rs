@@ -18,6 +18,9 @@ pub enum Mode {
     PreserveOr(u32),
     /// Always these bits (secret files: `0o600`).
     Force(u32),
+    /// A new file gets the process-umask default; an existing one ends up with these bits
+    /// (upstream `atomic_write_text`: the `mkstemp` 0600 survives an overwrite).
+    OverwriteAs(u32),
 }
 
 /// The file a rename onto `path` really replaces: a symlink's target, else `path` itself.
@@ -89,7 +92,8 @@ fn temp_beside(dir: &Path, prefix: &str, create_mode: u32) -> io::Result<(File, 
     ))
 }
 
-/// Write `data` to `path` via temp file + fsync + rename, so readers never see a torn file.
+/// Write `data` to `path` via temp file + fsync + rename, so readers never see a torn file; missing
+/// parent directories are created first.
 /// A symlinked `path` keeps its link: the real file is replaced. The temp file is removed on failure.
 pub fn atomic_write(path: &Path, data: &[u8], mode: Mode) -> io::Result<()> {
     let real = publish_path(path);
@@ -97,12 +101,14 @@ pub fn atomic_write(path: &Path, data: &[u8], mode: Mode) -> io::Result<()> {
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
+    fs::create_dir_all(dir)?;
     let stem = real.file_stem().and_then(|s| s.to_str()).unwrap_or("tmp");
     let existing = file_mode(&real);
     let bits = match mode {
         Mode::Force(m) => Some(m),
         Mode::Preserve => existing,
         Mode::PreserveOr(m) => existing.or(Some(m)),
+        Mode::OverwriteAs(m) => existing.map(|_| m),
     };
     // Like `mkstemp`: owner-only from creation; widened to `bits` only after the data is written.
     let create_mode = bits.map_or(0o666, |b| b & 0o600);
@@ -354,6 +360,10 @@ mod tests {
         assert_eq!(file_mode(&p), Some(0o640));
         atomic_write(&p, b"z", Mode::Force(0o600)).unwrap();
         assert_eq!(file_mode(&p), Some(0o600));
+        set_mode(&p, 0o644).unwrap();
+        atomic_write(&p, b"w", Mode::OverwriteAs(0o600)).unwrap();
+        assert_eq!(file_mode(&p), Some(0o600));
+        assert_eq!(fs::read(&p).unwrap(), b"w");
     }
 
     #[test]

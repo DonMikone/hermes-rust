@@ -2,7 +2,7 @@
 //! are replaced by the hermes-rs build line). Touches neither config nor state.
 
 /// `hermes-rs <ver> (upstream b071c23b, rustc <ver>, <target>)`.
-pub fn line() -> String {
+pub(crate) fn line() -> String {
     format!(
         "hermes-rs {} (upstream {}, rustc {}, {})",
         env!("CARGO_PKG_VERSION"),
@@ -13,7 +13,7 @@ pub fn line() -> String {
 }
 
 /// Directory of the running binary.
-pub fn install_dir() -> String {
+pub(crate) fn install_dir() -> String {
     std::env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(|d| d.display().to_string()))
@@ -21,7 +21,7 @@ pub fn install_dir() -> String {
 }
 
 /// The full `--version` text: build line + `Install directory: <dir of the binary>`.
-pub fn long() -> String {
+pub(crate) fn long() -> String {
     format!("{}\nInstall directory: {}", line(), install_dir())
 }
 

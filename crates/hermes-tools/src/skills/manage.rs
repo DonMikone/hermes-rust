@@ -1,8 +1,9 @@
 //! `skill_manage` (`tools/skill_manager_tool.py` + `_batch`, `_guards`, `_scan`) and the skill
 //! write-approval helpers (`approval/write_approval.py::skill_gist`, `skill_pending_diff`).
 
+use hermes_core::config::truthy;
+use hermes_core::pyjson::py_str;
 use serde_json::{Map, Value, json};
-use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -11,8 +12,8 @@ use std::sync::{LazyLock, Mutex};
 use super::usage::{self, SkillLock, skill_file_lock};
 use super::util::*;
 use super::{arg_str as opt_str, guard, ledger, linter};
-use crate::pyjson;
 use crate::registry::tool_fail as tool_err;
+use hermes_core::pyjson;
 
 pub const MAX_NAME_LENGTH: usize = 64;
 pub const MAX_DESCRIPTION_LENGTH: usize = 1024;
@@ -43,7 +44,7 @@ fn refusal_with(msg: &str, k: &str, v: Value) -> Res {
 }
 
 fn dumps(m: &Res) -> String {
-    pyjson::to_string(&Value::Object(m.clone()))
+    pyjson::dumps(&Value::Object(m.clone()), pyjson::Style::UNICODE)
 }
 
 /// One flat-shape call (`skill_manage(action, name, ...)`).
@@ -74,7 +75,7 @@ impl Op {
             file_content: opt_str(v, "file_content"),
             old_string: opt_str(v, "old_string"),
             new_string: opt_str(v, "new_string"),
-            replace_all: truthy(v.get("replace_all")),
+            replace_all: v.get("replace_all").is_some_and(truthy),
             absorbed_into: opt_str(v, "absorbed_into"),
             category_not_str: v
                 .get("category")
@@ -212,8 +213,8 @@ fn validate_content_size(content: &str, label: &str) -> Option<String> {
     let n = char_len(content);
     (n > MAX_SKILL_CONTENT_CHARS).then(|| format!(
         "{label} content is {} characters (limit: {}). Consider splitting into a smaller SKILL.md with supporting files in references/ or templates/.",
-        thousands(n),
-        thousands(MAX_SKILL_CONTENT_CHARS)
+        hermes_core::group_thousands(n),
+        hermes_core::group_thousands(MAX_SKILL_CONTENT_CHARS)
     ))
 }
 
@@ -415,11 +416,6 @@ pub fn mark_background_review_read(env: &Env, path: &Path) {
     }
 }
 
-/// `_reset_background_review_read_marks`: a fresh read set for a new review run.
-pub fn reset_background_review_read_marks(task_id: &str) {
-    READ_MARKS.lock().unwrap().remove(task_id);
-}
-
 fn read_before_write_guard(
     env: &Env,
     name: &str,
@@ -472,7 +468,7 @@ fn delete_guard(env: &Env, name: &str, skill_dir: &Path) -> Option<Res> {
         let detail = match rec {
             Some(r) => format!(
                 "created_by={}",
-                hermes_core::yaml11::py_repr(r.get("created_by").unwrap_or(&Value::Null))
+                hermes_core::pyjson::py_repr(r.get("created_by").unwrap_or(&Value::Null))
             ),
             None => "no usage record".into(),
         };
@@ -608,7 +604,9 @@ fn validate_delete_target(env: &Env, dir: &Path) -> Option<String> {
 // Security scan (opt-in; always for background review)
 
 fn scan_required(env: &Env, replaying_bg: bool) -> bool {
-    truthy(env.skills_cfg("guard_agent_created")) || env.background_review || replaying_bg
+    env.skills_cfg("guard_agent_created").is_some_and(truthy)
+        || env.background_review
+        || replaying_bg
 }
 
 type FindingKey = (String, String, String, String);
@@ -642,7 +640,7 @@ fn finding_keys(dir: &Path, findings: &[guard::Finding]) -> Vec<FindingKey> {
                 f.file.clone(),
                 f.pattern_id.clone(),
                 f.severity.clone(),
-                ledger::hex(&Sha256::digest(&text)),
+                hermes_core::sha256_hex(&text),
             )
         })
         .collect()
@@ -1144,8 +1142,8 @@ fn write_file(c: &Ctx, name: &str, fp: &str, content: Option<&str>) -> Res {
     if content.len() > MAX_SKILL_FILE_BYTES {
         return refusal(&format!(
             "File content is {} bytes (limit: {} bytes / 1 MiB). Consider splitting into smaller files.",
-            thousands(content.len()),
-            thousands(MAX_SKILL_FILE_BYTES)
+            hermes_core::group_thousands(content.len()),
+            hermes_core::group_thousands(MAX_SKILL_FILE_BYTES)
         ));
     }
     if let Some(e) = validate_content_size(content, fp) {
@@ -1243,15 +1241,14 @@ fn skill_lock_path(env: &Env, name: &str) -> PathBuf {
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    env.skills_dir().join(".locks").join(format!(
-        "{}.lock",
-        ledger::hex(&Sha256::digest(base.as_bytes()))
-    ))
+    env.skills_dir()
+        .join(".locks")
+        .join(format!("{}.lock", hermes_core::sha256_hex(base.as_bytes())))
 }
 
 fn target_lock_path(env: &Env, name: &str) -> Option<PathBuf> {
     let real = fs::canonicalize(find_skill(env, name)?).ok()?;
-    let digest = ledger::hex(&Sha256::digest(real.to_string_lossy().as_bytes()));
+    let digest = hermes_core::sha256_hex(real.to_string_lossy().as_bytes());
     Some(
         default_hermes_root()
             .join("skills")
@@ -1453,9 +1450,10 @@ fn run_write_gate(env: &Env, payload: Value, gist: String) -> Option<String> {
         return Some(tool_err(&d.message));
     }
     let record = wa::stage_write(&env.home, wa::SKILLS, payload, &gist, env.origin());
-    Some(pyjson::to_string(
+    Some(pyjson::dumps(
         &json!({"success": true, "staged": true, "pending_id": record["id"],
         "gist": gist, "message": d.message}),
+        pyjson::Style::UNICODE,
     ))
 }
 
@@ -1502,7 +1500,10 @@ fn record_success(env: &Env, op: &Op, r: &Res, before: Option<ledger::Manifest>)
                 .map(Value::String)
                 .unwrap_or(Value::Null),
         );
-        ev.insert("archived".into(), Value::Bool(truthy(r.get("_archived"))));
+        ev.insert(
+            "archived".into(),
+            Value::Bool(r.get("_archived").is_some_and(truthy)),
+        );
     }
     if !env.session_id.is_empty() {
         ev.insert("session_id".into(), json!(env.session_id));
@@ -1521,7 +1522,7 @@ fn record_success(env: &Env, op: &Op, r: &Res, before: Option<ledger::Manifest>)
     match op.action.as_str() {
         "create" => usage::record_created(env, &op.name, env.background_review),
         "patch" | "edit" | "write_file" | "remove_file" => usage::bump_patch(env, &op.name),
-        "delete" if !truthy(r.get("_archived")) => usage::forget(env, &op.name),
+        "delete" if !r.get("_archived").is_some_and(truthy) => usage::forget(env, &op.name),
         _ => {}
     }
 }
@@ -1601,7 +1602,7 @@ pub fn skill_manage_op(env: &Env, op: &Op, flags: Flags) -> String {
             "Unknown action '{a}'. Use: create, edit, patch, delete, write_file, remove_file"
         )),
     };
-    if truthy(result.get("success")) {
+    if result.get("success").is_some_and(truthy) {
         record_success(env, op, &result, before);
     }
     dumps(&result)
@@ -1618,7 +1619,7 @@ fn validate_batch_ops(
     let fail = |i: usize, m: String| tool_err(&format!("operations[{i}]{m}"));
     let mut out: Vec<Op> = Vec::new();
     for (i, raw) in ops.iter().enumerate() {
-        if !raw.is_object() || !truthy(raw.get("action")) {
+        if !raw.is_object() || !raw.get("action").is_some_and(truthy) {
             return Err(fail(i, " needs an 'action'.".into()));
         }
         let mut op = Op::from_value(raw);
@@ -1967,7 +1968,7 @@ pub fn skill_manage_batch(
             .ok()
             .and_then(|v| v.as_object().cloned())
             .unwrap_or_else(|| refusal("unparseable op result"));
-        if !truthy(parsed_r.get("success")) {
+        if !parsed_r.get("success").is_some_and(truthy) {
             let (note, failed) = rollback(env, &snaps, &applied);
             rollback_failed = failed;
             let mut f = Map::new();
@@ -2024,8 +2025,9 @@ pub fn skill_manage_batch(
     if let Some(f) = failure {
         return f;
     }
-    pyjson::to_string(
+    pyjson::dumps(
         &json!({"success": true, "operations_applied": results.len(), "results": results}),
+        pyjson::Style::UNICODE,
     )
 }
 
@@ -2192,8 +2194,8 @@ fn pending_diff_one(
         if current.is_empty() {
             format!(
                 "(patch {} → {})",
-                hermes_core::yaml11::py_repr(&json!(op.old_string.clone().unwrap_or_default())),
-                hermes_core::yaml11::py_repr(&json!(op.new_string.clone().unwrap_or_default()))
+                hermes_core::pyjson::py_repr(&json!(op.old_string.clone().unwrap_or_default())),
+                hermes_core::pyjson::py_repr(&json!(op.new_string.clone().unwrap_or_default()))
             )
         } else {
             match fold_patch(&current, op) {

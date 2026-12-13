@@ -1,17 +1,17 @@
 //! Slash-command registry (upstream `hermes_cli/commands.py`), resolution, completion and the
 //! CLI dispatcher ([`exec`]).
 
-pub mod exec;
+pub(crate) mod exec;
 mod registry;
 
-pub use exec::{Action, Outcome, SlashCtx, execute};
-pub use registry::{COMMANDS, HELP_SESSION_SUBGROUPS, RETIRED};
+pub(crate) use exec::{Action, SlashCtx, execute};
+pub(crate) use registry::{COMMANDS, RETIRED};
 
 use crate::text::t;
 
 /// Mid-run behaviour (`busy_policy`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Busy {
+pub(crate) enum Busy {
     Reject,
     Dispatch,
     InterruptThenDispatch,
@@ -19,23 +19,21 @@ pub enum Busy {
 
 /// One registry entry (`CommandDef`).
 #[derive(Debug)]
-pub struct CommandDef {
-    pub name: &'static str,
-    pub description: &'static str,
-    pub category: &'static str,
-    pub aliases: &'static [&'static str],
-    pub args_hint: &'static str,
+pub(crate) struct CommandDef {
+    pub(crate) name: &'static str,
+    pub(crate) description: &'static str,
+    pub(crate) category: &'static str,
+    pub(crate) aliases: &'static [&'static str],
+    pub(crate) args_hint: &'static str,
     /// Explicit `subcommands`, else the `a|b|c` pattern of `args_hint` (`SUBCOMMANDS`).
-    pub subcommands: &'static [&'static str],
-    pub cli_only: bool,
-    pub gateway_only: bool,
-    pub gateway_config_gate: Option<&'static str>,
-    pub busy: Busy,
+    pub(crate) subcommands: &'static [&'static str],
+    pub(crate) gateway_only: bool,
+    pub(crate) busy: Busy,
 }
 
 impl CommandDef {
     /// Localized description (`slash.<name>.description`).
-    pub fn describe(&self) -> String {
+    pub(crate) fn describe(&self) -> String {
         let key = format!("slash.{}.description", self.name);
         let v = t(&key, &[]);
         if v == key {
@@ -48,7 +46,7 @@ impl CommandDef {
 
 /// Commands whose dependencies are out of scope for hermes-rs (PARITY `skipped`/`out`).
 /// Each answers [`not_available`] instead of running.
-pub const OUT_OF_SCOPE: &[(&str, &str)] = &[
+pub(crate) const OUT_OF_SCOPE: &[(&str, &str)] = &[
     ("kanban", "Kanban"),
     ("browser", "browser automation"),
     ("voice", "voice/TTS"),
@@ -70,7 +68,7 @@ pub const OUT_OF_SCOPE: &[(&str, &str)] = &[
 ];
 
 /// `normalize_command_name`: no slash, lowercase, `_` spelled `-`.
-pub fn normalize(name: &str) -> String {
+pub(crate) fn normalize(name: &str) -> String {
     name.trim()
         .trim_start_matches('/')
         .to_lowercase()
@@ -78,7 +76,7 @@ pub fn normalize(name: &str) -> String {
 }
 
 /// `resolve_command`: a name or alias to its definition.
-pub fn resolve(name: &str) -> Option<&'static CommandDef> {
+pub(crate) fn resolve(name: &str) -> Option<&'static CommandDef> {
     let n = normalize(name);
     COMMANDS
         .iter()
@@ -86,13 +84,13 @@ pub fn resolve(name: &str) -> Option<&'static CommandDef> {
 }
 
 /// `retired_command`: the replacement invocation of a retired name.
-pub fn retired(name: &str) -> Option<&'static str> {
+pub(crate) fn retired(name: &str) -> Option<&'static str> {
     let n = normalize(name);
     RETIRED.iter().find(|(o, _)| *o == n).map(|(_, r)| *r)
 }
 
 /// `retired_command_notice`.
-pub fn retired_notice(name: &str) -> Option<String> {
+pub(crate) fn retired_notice(name: &str) -> Option<String> {
     let new = retired(name)?;
     Some(t(
         "commands.retired",
@@ -101,7 +99,7 @@ pub fn retired_notice(name: &str) -> Option<String> {
 }
 
 /// The "not available in hermes-rs" line for an out-of-scope command.
-pub fn not_available(name: &str) -> Option<String> {
+pub(crate) fn not_available(name: &str) -> Option<String> {
     OUT_OF_SCOPE
         .iter()
         .find(|(n, _)| *n == name)
@@ -109,7 +107,7 @@ pub fn not_available(name: &str) -> Option<String> {
 }
 
 /// `COMMANDS` keys: `/name` and `/alias` of every non-gateway-only command.
-pub fn cli_command_names() -> Vec<String> {
+pub(crate) fn cli_command_names() -> Vec<String> {
     COMMANDS
         .iter()
         .filter(|c| !c.gateway_only)
@@ -119,7 +117,7 @@ pub fn cli_command_names() -> Vec<String> {
 }
 
 /// `_expand_slash_prefix` matching: unique prefix, else the unique shortest match.
-pub fn expand_prefix(typed: &str, known: &[String]) -> Vec<String> {
+pub(crate) fn expand_prefix(typed: &str, known: &[String]) -> Vec<String> {
     let mut matches: Vec<String> = known
         .iter()
         .filter(|c| c.starts_with(typed))
@@ -145,7 +143,7 @@ pub fn expand_prefix(typed: &str, known: &[String]) -> Vec<String> {
 }
 
 /// `unknown_command_lines`: (lead, pointer).
-pub fn unknown_command_lines(typed: &str, known: &[String]) -> (String, String) {
+pub(crate) fn unknown_command_lines(typed: &str, known: &[String]) -> (String, String) {
     let base = typed.split_whitespace().next().unwrap_or(typed);
     let close = hermes_core::config::get_close_match(base, known.iter().map(String::as_str), 0.6);
     let hint = close
@@ -169,15 +167,15 @@ pub fn unknown_command_lines(typed: &str, known: &[String]) -> (String, String) 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Completion {
     /// Replacement text for `line[replace_from..]`.
-    pub text: String,
-    pub display: String,
-    pub meta: String,
-    pub replace_from: usize,
+    pub(crate) text: String,
+    pub(crate) display: String,
+    pub(crate) meta: String,
+    pub(crate) replace_from: usize,
 }
 
 /// `SlashCommandCompleter`: command names/aliases (and `skills`) by prefix, then subcommands
 /// after the first space.
-pub fn complete(line: &str, skills: &[String]) -> Vec<Completion> {
+pub(crate) fn complete(line: &str, skills: &[String]) -> Vec<Completion> {
     let Some(rest) = line.strip_prefix('/') else {
         return Vec::new();
     };
@@ -238,7 +236,7 @@ pub fn complete(line: &str, skills: &[String]) -> Vec<Completion> {
 
 /// `/help` text: categories in registry order, usage suffix and alias lines
 /// (`build_commands_by_category`), gateway-only commands excluded.
-pub fn help_text(filter: Option<&str>) -> String {
+pub(crate) fn help_text(filter: Option<&str>) -> String {
     let mut cats: Vec<&str> = Vec::new();
     for c in COMMANDS {
         if !c.gateway_only && !cats.contains(&c.category) {
@@ -342,7 +340,6 @@ mod tests {
                 assert!(seen.insert(n), "duplicate name {n}");
                 assert_eq!(normalize(n), n);
             }
-            assert!(!(c.cli_only && c.gateway_only), "{}", c.name);
         }
         // Pipe patterns in args_hint feed subcommands.
         assert_eq!(

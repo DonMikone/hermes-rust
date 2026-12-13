@@ -4,11 +4,12 @@
 //! ponytail: no plugin/MoA stages, no Nous anonymous welcome-tier stage (Portal login is out of
 //! scope) and no Gemini-native prompt-block marker; those stages never fire for hermes-rs routes.
 
-use crate::retry::{self, now};
+use crate::retry;
 use crate::transport::LlmError;
 use crate::url;
 use fancy_regex::Regex as FRegex;
 use hermes_core::config::truthy;
+use hermes_core::now;
 use regex::Regex;
 use serde_json::{Map, Value, json};
 use std::sync::LazyLock;

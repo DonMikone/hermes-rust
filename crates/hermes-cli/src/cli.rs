@@ -10,92 +10,92 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
     disable_version_flag = true,
     args_conflicts_with_subcommands = false
 )]
-pub struct Cli {
+pub(crate) struct Cli {
     /// Show version and exit
     #[arg(short = 'V', long = "version")]
-    pub version: bool,
+    pub(crate) version: bool,
     /// Use a named profile (consumed before parsing; sets HERMES_HOME)
     #[arg(short = 'p', long = "profile", value_name = "NAME", global = true)]
-    pub profile: Option<String>,
+    pub(crate) profile: Option<String>,
     /// One-shot mode: send a single prompt and print ONLY the final response text to stdout.
     #[arg(short = 'z', long = "oneshot", value_name = "PROMPT")]
-    pub oneshot: Option<String>,
+    pub(crate) oneshot: Option<String>,
     /// One-shot mode only: write a JSON usage report to PATH after the run
     #[arg(long = "usage-file", value_name = "PATH")]
-    pub usage_file: Option<String>,
+    pub(crate) usage_file: Option<String>,
     #[command(flatten)]
-    pub common: Common,
+    pub(crate) common: Common,
     #[command(subcommand)]
-    pub command: Option<Command>,
+    pub(crate) command: Option<Command>,
 }
 
 /// Flags shared by the top level and `chat`.
 #[derive(Args, Debug, Default, Clone)]
-pub struct Common {
+pub(crate) struct Common {
     /// Model override for this invocation (e.g. anthropic/claude-sonnet-4.6)
     #[arg(short = 'm', long = "model")]
-    pub model: Option<String>,
+    pub(crate) model: Option<String>,
     /// Provider override for this invocation (e.g. openrouter, anthropic)
     #[arg(long = "provider")]
-    pub provider: Option<String>,
+    pub(crate) provider: Option<String>,
     /// Reasoning effort: none, minimal, low, medium, high, xhigh, max, or ultra
     #[arg(long = "reasoning", value_name = "LEVEL")]
-    pub reasoning: Option<String>,
+    pub(crate) reasoning: Option<String>,
     /// Comma-separated toolsets to enable for this invocation
     #[arg(short = 't', long = "toolsets")]
-    pub toolsets: Option<String>,
+    pub(crate) toolsets: Option<String>,
     /// Resume a previous session by ID or title, or 'latest' for the most recent session
     #[arg(short = 'r', long = "resume", value_name = "SESSION")]
-    pub resume: Option<String>,
+    pub(crate) resume: Option<String>,
     /// Don't cd into a resumed session's recorded working directory.
     #[arg(long = "no-restore-cwd")]
-    pub no_restore_cwd: bool,
+    pub(crate) no_restore_cwd: bool,
     /// Change into DIR before starting or resuming
     #[arg(long = "in", value_name = "DIR")]
-    pub in_dir: Option<String>,
+    pub(crate) in_dir: Option<String>,
     /// Resume a session by name, or the most recent if no name given
     #[arg(short = 'c', long = "continue", value_name = "SESSION_NAME", num_args = 0..=1, default_missing_value = "")]
-    pub continue_: Option<String>,
+    pub(crate) continue_: Option<String>,
     /// Run in an isolated git worktree (for parallel agents)
     #[arg(short = 'w', long = "worktree")]
-    pub worktree: bool,
+    pub(crate) worktree: bool,
     /// Auto-approve any unseen shell hooks declared in config.yaml without a TTY prompt
     #[arg(long = "accept-hooks")]
-    pub accept_hooks: bool,
+    pub(crate) accept_hooks: bool,
     /// Preload one or more skills for the session (repeat flag or comma-separate)
     #[arg(short = 's', long = "skills")]
-    pub skills: Vec<String>,
+    pub(crate) skills: Vec<String>,
     /// Bypass all dangerous command approval prompts (use at your own risk)
     #[arg(long = "yolo")]
-    pub yolo: bool,
+    pub(crate) yolo: bool,
     /// Include the session ID in the agent's system prompt
     #[arg(long = "pass-session-id")]
-    pub pass_session_id: bool,
+    pub(crate) pass_session_id: bool,
     /// Enable filesystem checkpoints before destructive file operations
     #[arg(long = "checkpoints")]
-    pub checkpoints: bool,
+    pub(crate) checkpoints: bool,
     /// Ignore config.yaml and fall back to built-in defaults (credentials in .env still load)
     #[arg(long = "ignore-user-config")]
-    pub ignore_user_config: bool,
+    pub(crate) ignore_user_config: bool,
     /// Skip auto-injection of AGENTS.md, SOUL.md, .cursorrules, memory, and preloaded skills
     #[arg(long = "ignore-rules")]
-    pub ignore_rules: bool,
+    pub(crate) ignore_rules: bool,
     /// Troubleshooting mode: disable ALL customizations
     #[arg(long = "safe-mode")]
-    pub safe_mode: bool,
+    pub(crate) safe_mode: bool,
     /// Launch the modern TUI instead of the classic REPL
     #[arg(long = "tui")]
-    pub tui: bool,
+    pub(crate) tui: bool,
     /// With --tui: use native terminal scrollback and disable mouse tracking
     #[arg(long = "native", visible_alias = "tui-native")]
-    pub native: bool,
+    pub(crate) native: bool,
     /// Force the classic REPL (overrides display.interface=tui)
     #[arg(long = "cli")]
-    pub cli: bool,
+    pub(crate) cli: bool,
 }
 
 #[derive(Subcommand, Debug)]
-pub enum Command {
+pub(crate) enum Command {
     /// Interactive chat with the agent
     Chat(ChatArgs),
     /// Select default model and provider
@@ -141,75 +141,75 @@ pub enum Command {
 }
 
 #[derive(Args, Debug, Default, Clone)]
-pub struct ChatArgs {
+pub(crate) struct ChatArgs {
     /// Query to run (non-TTY or with --oneshot: answer and exit)
     #[arg(short = 'q', long = "query")]
-    pub query: Option<String>,
+    pub(crate) query: Option<String>,
     /// Read the single query from a file ('-' reads stdin)
     #[arg(long = "query-file", value_name = "PATH")]
-    pub query_file: Option<String>,
+    pub(crate) query_file: Option<String>,
     /// With -q/--query-file: answer the query and exit
     #[arg(long = "oneshot")]
-    pub oneshot: bool,
+    pub(crate) oneshot: bool,
     /// Optional local image path to attach to a single query
     #[arg(long = "image")]
-    pub image: Option<String>,
+    pub(crate) image: Option<String>,
     /// OpenAI-compatible endpoint for --provider custom
     #[arg(long = "base-url", value_name = "URL")]
-    pub base_url: Option<String>,
+    pub(crate) base_url: Option<String>,
     /// API key for this launch only; not persisted.
     #[arg(long = "api-key", value_name = "KEY")]
-    pub api_key: Option<String>,
+    pub(crate) api_key: Option<String>,
     /// Verbose output
     #[arg(short = 'v', long = "verbose")]
-    pub verbose: bool,
+    pub(crate) verbose: bool,
     /// Quiet mode for programmatic use: only the final response (and session id on stderr)
     #[arg(short = 'Q', long = "quiet")]
-    pub quiet: bool,
+    pub(crate) quiet: bool,
     /// Output format for single-query mode
     #[arg(long = "format", value_enum, default_value_t = OutputFormat::Text)]
-    pub format: OutputFormat,
+    pub(crate) format: OutputFormat,
     /// With -c/--continue <name>: create the session if no session matches
     #[arg(long = "create-if-missing")]
-    pub create_if_missing: bool,
+    pub(crate) create_if_missing: bool,
     /// Maximum tool-calling iterations per conversation turn
     #[arg(long = "max-turns", value_name = "N")]
-    pub max_turns: Option<u32>,
+    pub(crate) max_turns: Option<u32>,
     /// Optional wall-clock budget in seconds for each conversation run
     #[arg(long = "run-budget", value_name = "SECONDS")]
-    pub run_budget: Option<f64>,
+    pub(crate) run_budget: Option<f64>,
     /// Session source tag for filtering (default: cli)
     #[arg(long = "source")]
-    pub source: Option<String>,
+    pub(crate) source: Option<String>,
     #[command(flatten)]
-    pub common: Common,
+    pub(crate) common: Common,
 }
 
 #[derive(ValueEnum, Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum OutputFormat {
+pub(crate) enum OutputFormat {
     #[default]
     Text,
     StreamJson,
 }
 
 #[derive(Args, Debug)]
-pub struct ModelArgs {
+pub(crate) struct ModelArgs {
     /// Wipe the model picker cache and re-fetch provider model lists
     #[arg(long)]
-    pub refresh: bool,
+    pub(crate) refresh: bool,
 }
 
 #[derive(Args, Debug)]
-pub struct GatewayArgs {
+pub(crate) struct GatewayArgs {
     /// Auto-approve unseen shell hooks without a TTY prompt
     #[arg(long = "accept-hooks")]
-    pub accept_hooks: bool,
+    pub(crate) accept_hooks: bool,
     #[command(subcommand)]
-    pub command: Option<GatewayCmd>,
+    pub(crate) command: Option<GatewayCmd>,
 }
 
 #[derive(Subcommand, Debug)]
-pub enum GatewayCmd {
+pub(crate) enum GatewayCmd {
     /// Run gateway in foreground
     Run {
         /// Increase stderr log verbosity (-v=INFO, -vv=DEBUG)
@@ -341,108 +341,108 @@ pub enum GatewayCmd {
 }
 
 #[derive(Args, Debug)]
-pub struct SetupArgs {
+pub(crate) struct SetupArgs {
     /// Run a specific setup section instead of the full wizard
     #[arg(value_parser = ["model", "memory", "agent", "webui", "stt", "gateway"])]
-    pub section: Option<String>,
+    pub(crate) section: Option<String>,
     /// Non-interactive mode (use defaults/env vars)
     #[arg(long = "non-interactive")]
-    pub non_interactive: bool,
+    pub(crate) non_interactive: bool,
     /// Reset configuration to defaults
     #[arg(long)]
-    pub reset: bool,
+    pub(crate) reset: bool,
     /// Re-run the full wizard, showing current values as defaults
     #[arg(long)]
-    pub reconfigure: bool,
+    pub(crate) reconfigure: bool,
     /// Only prompt for items that are missing or unset
     #[arg(long)]
-    pub quick: bool,
+    pub(crate) quick: bool,
 }
 
 #[derive(Args, Debug)]
-pub struct StatusArgs {
+pub(crate) struct StatusArgs {
     /// Show every section (keys redacted)
     #[arg(long = "full", visible_alias = "all")]
-    pub full: bool,
+    pub(crate) full: bool,
     /// Run deep checks (implies --full)
     #[arg(long)]
-    pub deep: bool,
+    pub(crate) deep: bool,
 }
 
 #[derive(Args, Debug)]
-pub struct CronArgs {
+pub(crate) struct CronArgs {
     #[arg(long = "accept-hooks")]
-    pub accept_hooks: bool,
+    pub(crate) accept_hooks: bool,
     #[command(subcommand)]
-    pub command: Option<CronCmd>,
+    pub(crate) command: Option<CronCmd>,
 }
 
 #[derive(Args, Debug, Clone, Default)]
-pub struct CronJobFields {
+pub(crate) struct CronJobFields {
     /// Optional human-friendly job name
     #[arg(long)]
-    pub name: Option<String>,
+    pub(crate) name: Option<String>,
     /// Delivery target: origin, local, telegram, discord, platform:chat_id, or bot-chat[:profile]
     #[arg(long)]
-    pub deliver: Option<String>,
+    pub(crate) deliver: Option<String>,
     /// Override target for FAILURE notices only
     #[arg(long = "failure-deliver")]
-    pub failure_deliver: Option<String>,
+    pub(crate) failure_deliver: Option<String>,
     /// Optional repeat count
     #[arg(long)]
-    pub repeat: Option<String>,
+    pub(crate) repeat: Option<String>,
     /// Runs missed while the machine was off
     #[arg(long = "catch-up", value_parser = ["on", "off"])]
-    pub catch_up: Option<String>,
+    pub(crate) catch_up: Option<String>,
     /// Wrap this job's output in the cron header/footer
     #[arg(long = "wrap-response", overrides_with = "no_wrap_response")]
-    pub wrap_response: bool,
+    pub(crate) wrap_response: bool,
     /// Deliver this job's output raw
     #[arg(long = "no-wrap-response")]
-    pub no_wrap_response: bool,
+    pub(crate) no_wrap_response: bool,
     /// Attach a skill. Repeat to add multiple skills.
     #[arg(long = "skill")]
-    pub skill: Vec<String>,
+    pub(crate) skill: Vec<String>,
     /// Path to a script under ~/.hermes/scripts/
     #[arg(long)]
-    pub script: Option<String>,
+    pub(crate) script: Option<String>,
     /// Monitor mode: source script
     #[arg(long = "monitor-script")]
-    pub monitor_script: Option<String>,
+    pub(crate) monitor_script: Option<String>,
     /// Monitor mode: http(s) URL
     #[arg(long = "monitor-url")]
-    pub monitor_url: Option<String>,
+    pub(crate) monitor_url: Option<String>,
     /// Absolute path for the job to run from
     #[arg(long)]
-    pub workdir: Option<String>,
+    pub(crate) workdir: Option<String>,
     /// Pin this job to a specific inference model
     #[arg(long)]
-    pub model: Option<String>,
+    pub(crate) model: Option<String>,
     /// Lock the CURRENT main agent model onto this job
     #[arg(long)]
-    pub pin: bool,
+    pub(crate) pin: bool,
     /// Inference provider paired with --model
     #[arg(long)]
-    pub provider: Option<String>,
+    pub(crate) provider: Option<String>,
     /// Pin this job's reasoning effort
     #[arg(long = "reasoning-effort")]
-    pub reasoning_effort: Option<String>,
+    pub(crate) reasoning_effort: Option<String>,
     /// Python interpreter for a .py script
     #[arg(long)]
-    pub interpreter: Option<String>,
+    pub(crate) interpreter: Option<String>,
     /// IANA zone for this job's schedule
     #[arg(long)]
-    pub timezone: Option<String>,
+    pub(crate) timezone: Option<String>,
     /// Catch-up window override in minutes (0-1440)
     #[arg(long = "grace-minutes")]
-    pub grace_minutes: Option<String>,
+    pub(crate) grace_minutes: Option<String>,
     /// Each run sees the job's own previous output
     #[arg(long)]
-    pub continuity: bool,
+    pub(crate) continuity: bool,
 }
 
 #[derive(Subcommand, Debug)]
-pub enum CronCmd {
+pub(crate) enum CronCmd {
     /// List scheduled jobs
     List {
         /// Include disabled and completed jobs
@@ -544,60 +544,60 @@ pub enum CronCmd {
 }
 
 #[derive(Args, Debug)]
-pub struct WebhookArgs {
+pub(crate) struct WebhookArgs {
     #[command(subcommand)]
-    pub command: Option<WebhookCmd>,
+    pub(crate) command: Option<WebhookCmd>,
 }
 
 #[derive(Args, Debug, Clone)]
-pub struct WebhookSubscribe {
+pub(crate) struct WebhookSubscribe {
     /// Route name (used in URL: /webhooks/<name>)
-    pub name: String,
+    pub(crate) name: String,
     /// Prompt template with {dot.notation} payload refs
     #[arg(long, default_value = "")]
-    pub prompt: String,
+    pub(crate) prompt: String,
     /// Comma-separated event types to accept
     #[arg(long, default_value = "")]
-    pub events: String,
+    pub(crate) events: String,
     /// What this subscription does
     #[arg(long, default_value = "")]
-    pub description: String,
+    pub(crate) description: String,
     /// Comma-separated skill names to load
     #[arg(long, default_value = "")]
-    pub skills: String,
+    pub(crate) skills: String,
     /// Delivery target name: log, telegram, discord, etc.
     #[arg(long, default_value = "log")]
-    pub deliver: String,
+    pub(crate) deliver: String,
     /// Target chat ID for cross-platform delivery
     #[arg(long = "deliver-chat-id", default_value = "")]
-    pub deliver_chat_id: String,
+    pub(crate) deliver_chat_id: String,
     /// HMAC secret (auto-generated if omitted)
     #[arg(long, default_value = "")]
-    pub secret: String,
+    pub(crate) secret: String,
     /// Signature scheme this route accepts
     #[arg(long, value_parser = ["generic", "github", "gitlab", "linear"])]
-    pub signature: Option<String>,
+    pub(crate) signature: Option<String>,
     /// Bind the route to a multiplexed profile
     #[arg(long = "route-profile", value_name = "PROFILE")]
-    pub route_profile: Option<String>,
+    pub(crate) route_profile: Option<String>,
     /// Skip the agent — deliver the rendered prompt directly
     #[arg(long = "deliver-only")]
-    pub deliver_only: bool,
+    pub(crate) deliver_only: bool,
     /// Also write each delivered message into the target chat's session
     #[arg(long = "mirror-to-session")]
-    pub mirror_to_session: bool,
+    pub(crate) mirror_to_session: bool,
     /// Filter/transform script under ~/.hermes/scripts/
     #[arg(long, default_value = "")]
-    pub script: String,
+    pub(crate) script: String,
     /// Fire an existing cron job when this route receives an event
     #[arg(long = "cron-job", default_value = "")]
-    pub cron_job: String,
+    pub(crate) cron_job: String,
 }
 
 // Parsed once per process; boxing the large variant buys nothing.
 #[allow(clippy::large_enum_variant)]
 #[derive(Subcommand, Debug)]
-pub enum WebhookCmd {
+pub(crate) enum WebhookCmd {
     /// Add or update a webhook subscription
     #[command(visible_alias = "add")]
     Subscribe(WebhookSubscribe),
@@ -616,13 +616,13 @@ pub enum WebhookCmd {
 }
 
 #[derive(Args, Debug)]
-pub struct HooksArgs {
+pub(crate) struct HooksArgs {
     #[command(subcommand)]
-    pub command: Option<HooksCmd>,
+    pub(crate) command: Option<HooksCmd>,
 }
 
 #[derive(Subcommand, Debug)]
-pub enum HooksCmd {
+pub(crate) enum HooksCmd {
     /// List configured shell hooks
     #[command(visible_alias = "ls")]
     List,
@@ -642,26 +642,26 @@ pub enum HooksCmd {
 }
 
 #[derive(Args, Debug)]
-pub struct DoctorArgs {
+pub(crate) struct DoctorArgs {
     /// Attempt to fix issues automatically
     #[arg(long)]
-    pub fix: bool,
+    pub(crate) fix: bool,
     /// Run one bounded, read-only real-call health probe per configured tool backend
     #[arg(long)]
-    pub live: bool,
+    pub(crate) live: bool,
     /// Acknowledge a security advisory by ID and exit
     #[arg(long, value_name = "ADVISORY_ID")]
-    pub ack: Option<String>,
+    pub(crate) ack: Option<String>,
 }
 
 #[derive(Args, Debug)]
-pub struct ConfigArgs {
+pub(crate) struct ConfigArgs {
     #[command(subcommand)]
-    pub command: Option<ConfigCmd>,
+    pub(crate) command: Option<ConfigCmd>,
 }
 
 #[derive(Subcommand, Debug)]
-pub enum ConfigCmd {
+pub(crate) enum ConfigCmd {
     /// Show current configuration
     Show,
     /// Open config file in editor
@@ -697,13 +697,13 @@ pub enum ConfigCmd {
 }
 
 #[derive(Args, Debug)]
-pub struct PairingArgs {
+pub(crate) struct PairingArgs {
     #[command(subcommand)]
-    pub command: Option<PairingCmd>,
+    pub(crate) command: Option<PairingCmd>,
 }
 
 #[derive(Subcommand, Debug)]
-pub enum PairingCmd {
+pub(crate) enum PairingCmd {
     /// Show pending + approved users
     List,
     /// Approve a pairing code
@@ -715,13 +715,13 @@ pub enum PairingCmd {
 }
 
 #[derive(Args, Debug)]
-pub struct SkillsArgs {
+pub(crate) struct SkillsArgs {
     #[command(subcommand)]
-    pub command: Option<SkillsCmd>,
+    pub(crate) command: Option<SkillsCmd>,
 }
 
 #[derive(Subcommand, Debug)]
-pub enum SkillsCmd {
+pub(crate) enum SkillsCmd {
     /// List installed skills
     List {
         #[arg(long, default_value = "all", value_parser = ["all", "hub", "builtin", "local"])]
@@ -749,13 +749,13 @@ pub enum SkillsCmd {
 }
 
 #[derive(Args, Debug)]
-pub struct MemoryArgs {
+pub(crate) struct MemoryArgs {
     #[command(subcommand)]
-    pub command: Option<MemoryCmd>,
+    pub(crate) command: Option<MemoryCmd>,
 }
 
 #[derive(Subcommand, Debug)]
-pub enum MemoryCmd {
+pub(crate) enum MemoryCmd {
     /// Show memory status
     Status,
     /// Disable memory (builtin store stays on disk)
@@ -781,16 +781,16 @@ pub enum MemoryCmd {
 }
 
 #[derive(Args, Debug)]
-pub struct ToolsArgs {
+pub(crate) struct ToolsArgs {
     /// Print a summary of enabled tools per platform and exit
     #[arg(long)]
-    pub summary: bool,
+    pub(crate) summary: bool,
     #[command(subcommand)]
-    pub command: Option<ToolsCmd>,
+    pub(crate) command: Option<ToolsCmd>,
 }
 
 #[derive(Subcommand, Debug)]
-pub enum ToolsCmd {
+pub(crate) enum ToolsCmd {
     /// Show enabled toolsets
     List {
         #[arg(long, default_value = "cli")]
@@ -813,13 +813,13 @@ pub enum ToolsCmd {
 }
 
 #[derive(Args, Debug)]
-pub struct McpArgs {
+pub(crate) struct McpArgs {
     #[command(subcommand)]
-    pub command: Option<McpCmd>,
+    pub(crate) command: Option<McpCmd>,
 }
 
 #[derive(Subcommand, Debug)]
-pub enum McpCmd {
+pub(crate) enum McpCmd {
     /// Add an MCP server
     Add {
         name: String,
@@ -880,13 +880,13 @@ pub enum McpCmd {
 }
 
 #[derive(Args, Debug)]
-pub struct SessionsArgs {
+pub(crate) struct SessionsArgs {
     #[command(subcommand)]
-    pub command: Option<SessionsCmd>,
+    pub(crate) command: Option<SessionsCmd>,
 }
 
 #[derive(Subcommand, Debug)]
-pub enum SessionsCmd {
+pub(crate) enum SessionsCmd {
     /// List recent sessions
     List {
         #[arg(long)]
@@ -949,23 +949,23 @@ pub enum SessionsCmd {
 }
 
 #[derive(Args, Debug)]
-pub struct InsightsArgs {
+pub(crate) struct InsightsArgs {
     /// Number of days to analyze
     #[arg(long, default_value_t = 30)]
-    pub days: i64,
+    pub(crate) days: i64,
     /// Filter by platform (cli, telegram, discord, etc.)
     #[arg(long)]
-    pub source: Option<String>,
+    pub(crate) source: Option<String>,
 }
 
 #[derive(Args, Debug)]
-pub struct ProfileArgs {
+pub(crate) struct ProfileArgs {
     #[command(subcommand)]
-    pub command: Option<ProfileCmd>,
+    pub(crate) command: Option<ProfileCmd>,
 }
 
 #[derive(Subcommand, Debug)]
-pub enum ProfileCmd {
+pub(crate) enum ProfileCmd {
     /// List all profiles
     List,
     /// Set sticky default profile
@@ -1002,52 +1002,52 @@ pub enum ProfileCmd {
 }
 
 #[derive(Args, Debug)]
-pub struct LogsArgs {
+pub(crate) struct LogsArgs {
     /// Log to view: agent (default), errors, gateway, gui
-    pub log_name: Option<String>,
+    pub(crate) log_name: Option<String>,
     /// Number of lines to show
     #[arg(short = 'n', long = "lines", default_value_t = 50)]
-    pub lines: usize,
+    pub(crate) lines: usize,
     /// Follow the log in real time (like tail -f)
     #[arg(short = 'f', long)]
-    pub follow: bool,
+    pub(crate) follow: bool,
     /// Minimum log level to show (DEBUG, INFO, WARNING, ERROR)
     #[arg(long, value_name = "LEVEL")]
-    pub level: Option<String>,
+    pub(crate) level: Option<String>,
     /// Filter lines containing this session ID substring
     #[arg(long, value_name = "ID")]
-    pub session: Option<String>,
+    pub(crate) session: Option<String>,
     /// Show lines since TIME ago (e.g. 1h, 30m, 2d)
     #[arg(long, value_name = "TIME")]
-    pub since: Option<String>,
+    pub(crate) since: Option<String>,
     /// Filter by component: gateway, agent, tools, cli, cron, gui
     #[arg(long, value_name = "NAME")]
-    pub component: Option<String>,
+    pub(crate) component: Option<String>,
 }
 
 #[derive(Args, Debug)]
-pub struct DashboardArgs {
+pub(crate) struct DashboardArgs {
     /// Port (default 9119, 0 for auto-assign by OS)
     #[arg(long, default_value_t = 9119)]
-    pub port: u16,
+    pub(crate) port: u16,
     /// Host (default 127.0.0.1)
     #[arg(long, default_value = "127.0.0.1")]
-    pub host: String,
+    pub(crate) host: String,
     /// Stop all running Hermes web server processes and exit
     #[arg(long)]
-    pub stop: bool,
+    pub(crate) stop: bool,
     /// List running Hermes web server processes and exit
     #[arg(long)]
-    pub status: bool,
+    pub(crate) status: bool,
     /// Don't open browser automatically
     #[arg(long = "no-open")]
-    pub no_open: bool,
+    pub(crate) no_open: bool,
     #[command(subcommand)]
-    pub command: Option<DashboardCmd>,
+    pub(crate) command: Option<DashboardCmd>,
 }
 
 #[derive(Subcommand, Debug)]
-pub enum DashboardCmd {
+pub(crate) enum DashboardCmd {
     /// Set the dashboard sign-in password (dashboard.basic_auth)
     Password {
         #[arg(long)]
@@ -1059,13 +1059,13 @@ pub enum DashboardCmd {
 }
 
 #[derive(Args, Debug)]
-pub struct SttArgs {
+pub(crate) struct SttArgs {
     #[command(subcommand)]
-    pub command: SttCmd,
+    pub(crate) command: SttCmd,
 }
 
 #[derive(Subcommand, Debug)]
-pub enum SttCmd {
+pub(crate) enum SttCmd {
     /// Download transcribe.cpp and the cohere-transcribe model into <home>/cache/stt/
     Install {
         /// Model quantization (Q4_K_M, Q5_K_M, Q6_K, Q8_0, F16, BF16)

@@ -425,7 +425,7 @@ async fn auxiliary(State(st): State<DashState>, Query(q): Q) -> Response {
     let tasks: Vec<Value> = AUX_TASK_SLOTS
         .iter()
         .map(|slot| {
-            let s = |k: &str| cfg.get(&format!("auxiliary.{slot}.{k}")).filter(|v| !v.is_null()).map(util::py_str).unwrap_or_default();
+            let s = |k: &str| cfg.get(&format!("auxiliary.{slot}.{k}")).filter(|v| !v.is_null()).map(hermes_core::pyjson::py_str).unwrap_or_default();
             let provider = Some(s("provider")).filter(|p| !p.is_empty()).unwrap_or_else(|| "auto".into());
             let base_url = s("base_url");
             let local = base_url.contains("127.0.0.1") || base_url.contains("localhost");

@@ -2,7 +2,7 @@
 use super::{Busy, CommandDef};
 
 /// `COMMAND_REGISTRY`, registry order.
-pub static COMMANDS: &[CommandDef] = &[
+pub(crate) static COMMANDS: &[CommandDef] = &[
     CommandDef {
         name: "start",
         description: "Acknowledge platform start pings without a reply",
@@ -10,9 +10,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "",
         subcommands: &[],
-        cli_only: false,
         gateway_only: true,
-        gateway_config_gate: None,
         busy: Busy::Dispatch,
     },
     CommandDef {
@@ -22,9 +20,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &["reset"],
         args_hint: "[name]",
         subcommands: &[],
-        cli_only: false,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::InterruptThenDispatch,
     },
     CommandDef {
@@ -34,9 +30,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "[off|help|session-id]",
         subcommands: &["off", "help", "session"],
-        cli_only: false,
         gateway_only: true,
-        gateway_config_gate: None,
         busy: Busy::Reject,
     },
     CommandDef {
@@ -46,9 +40,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "",
         subcommands: &[],
-        cli_only: true,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Reject,
     },
     CommandDef {
@@ -58,9 +50,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "",
         subcommands: &[],
-        cli_only: true,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Reject,
     },
     CommandDef {
@@ -70,9 +60,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "",
         subcommands: &[],
-        cli_only: true,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Reject,
     },
     CommandDef {
@@ -82,9 +70,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "<json|md|html> [filename] [redact]",
         subcommands: &["json", "md", "html"],
-        cli_only: false,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Reject,
     },
     CommandDef {
@@ -94,9 +80,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "",
         subcommands: &[],
-        cli_only: false,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Reject,
     },
     CommandDef {
@@ -106,9 +90,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &["compose"],
         args_hint: "[initial text]",
         subcommands: &[],
-        cli_only: true,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Reject,
     },
     CommandDef {
@@ -118,9 +100,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "[N]",
         subcommands: &[],
-        cli_only: false,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Reject,
     },
     CommandDef {
@@ -130,9 +110,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "[N | fork N]",
         subcommands: &[],
-        cli_only: true,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Reject,
     },
     CommandDef {
@@ -142,9 +120,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "[name]",
         subcommands: &[],
-        cli_only: false,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Reject,
     },
     CommandDef {
@@ -154,9 +130,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "<platform>",
         subcommands: &[],
-        cli_only: true,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Reject,
     },
     CommandDef {
@@ -166,9 +140,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &["fork"],
         args_hint: "[--here] [name]",
         subcommands: &[],
-        cli_only: false,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Reject,
     },
     CommandDef {
@@ -178,9 +150,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "[new [name]|list|prune [--dry-run]]",
         subcommands: &["new", "list", "prune"],
-        cli_only: true,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Reject,
     },
     CommandDef {
@@ -190,9 +160,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &["compact"],
         args_hint: "[here [N] | focus topic | --preview|--dry-run]",
         subcommands: &[],
-        cli_only: false,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Reject,
     },
     CommandDef {
@@ -202,9 +170,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "[number] [--all]",
         subcommands: &[],
-        cli_only: false,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Reject,
     },
     CommandDef {
@@ -214,9 +180,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "[snapshot [list|create [label]|restore <id>|prune [N]] | export [profile] [-o out.tar.gz] | import <archive.tar.gz> [--name <name>]]",
         subcommands: &["snapshot", "export", "import"],
-        cli_only: true,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Reject,
     },
     CommandDef {
@@ -226,9 +190,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "",
         subcommands: &[],
-        cli_only: false,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::InterruptThenDispatch,
     },
     CommandDef {
@@ -238,9 +200,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "",
         subcommands: &[],
-        cli_only: false,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Dispatch,
     },
     CommandDef {
@@ -250,9 +210,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "[reason | off]",
         subcommands: &[],
-        cli_only: false,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Dispatch,
     },
     CommandDef {
@@ -262,9 +220,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "[session|always]",
         subcommands: &["session", "always"],
-        cli_only: false,
         gateway_only: true,
-        gateway_config_gate: None,
         busy: Busy::Dispatch,
     },
     CommandDef {
@@ -274,9 +230,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "[all] [reason]",
         subcommands: &[],
-        cli_only: false,
         gateway_only: true,
-        gateway_config_gate: None,
         busy: Busy::Dispatch,
     },
     CommandDef {
@@ -286,9 +240,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "<prompt>",
         subcommands: &[],
-        cli_only: false,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Dispatch,
     },
     CommandDef {
@@ -298,9 +250,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "<question>",
         subcommands: &[],
-        cli_only: false,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Dispatch,
     },
     CommandDef {
@@ -310,9 +260,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &["tasks"],
         args_hint: "",
         subcommands: &[],
-        cli_only: false,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Dispatch,
     },
     CommandDef {
@@ -322,9 +270,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &["learning", "memory-graph"],
         args_hint: "[list|delete <id>|edit <id>]",
         subcommands: &["list", "delete", "edit"],
-        cli_only: true,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Reject,
     },
     CommandDef {
@@ -334,9 +280,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &["q"],
         args_hint: "[<prompt>|list|edit N <prompt>|rm N|move A B|clear]",
         subcommands: &["list", "edit", "rm", "move", "clear", "add"],
-        cli_only: false,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Dispatch,
     },
     CommandDef {
@@ -346,9 +290,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &["s"],
         args_hint: "<prompt>",
         subcommands: &[],
-        cli_only: false,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Dispatch,
     },
     CommandDef {
@@ -358,9 +300,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "[text | -- <text> | draft <text> | show | add <criterion> | remove <N|all> | subgoals | gate add <cmd> | pause | resume | clear | status | wait <pid> | unwait]",
         subcommands: &[],
-        cli_only: false,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Dispatch,
     },
     CommandDef {
@@ -370,9 +310,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "[focus instructions]",
         subcommands: &[],
-        cli_only: false,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Reject,
     },
     CommandDef {
@@ -382,9 +320,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "[review instructions]",
         subcommands: &[],
-        cli_only: false,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Reject,
     },
     CommandDef {
@@ -394,9 +330,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "[interval] <prompt> [--times N] [--forever] [--later] [--until <condition>] | status | pause | resume | stop",
         subcommands: &[],
-        cli_only: false,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Dispatch,
     },
     CommandDef {
@@ -406,9 +340,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "[task]",
         subcommands: &[],
-        cli_only: false,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Reject,
     },
     CommandDef {
@@ -418,9 +350,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "<prompt>",
         subcommands: &[],
-        cli_only: false,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Reject,
     },
     CommandDef {
@@ -430,9 +360,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "",
         subcommands: &[],
-        cli_only: false,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Dispatch,
     },
     CommandDef {
@@ -442,9 +370,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &["ctx"],
         args_hint: "[all]",
         subcommands: &["all"],
-        cli_only: false,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Dispatch,
     },
     CommandDef {
@@ -454,9 +380,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "",
         subcommands: &[],
-        cli_only: false,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Reject,
     },
     CommandDef {
@@ -466,9 +390,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "",
         subcommands: &[],
-        cli_only: false,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Dispatch,
     },
     CommandDef {
@@ -478,9 +400,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "",
         subcommands: &[],
-        cli_only: false,
         gateway_only: true,
-        gateway_config_gate: None,
         busy: Busy::Reject,
     },
     CommandDef {
@@ -490,9 +410,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "[name|id|number | all | full | search <query>]",
         subcommands: &["name", "id", "number"],
-        cli_only: false,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Reject,
     },
     CommandDef {
@@ -502,9 +420,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "",
         subcommands: &[],
-        cli_only: true,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Reject,
     },
     CommandDef {
@@ -514,9 +430,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "[model|reset] [--provider name] [--reasoning level] [--global|--session] [--refresh] | --runtime [auto|codex_app_server]",
         subcommands: &["model", "reset"],
-        cli_only: false,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Reject,
     },
     CommandDef {
@@ -526,9 +440,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "[name]",
         subcommands: &[],
-        cli_only: false,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Reject,
     },
     CommandDef {
@@ -538,9 +450,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &["sb"],
         args_hint: "[battery [on|off|status] | indicator [ascii|emoji|kaomoji|unicode]]",
         subcommands: &["battery", "indicator"],
-        cli_only: true,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Reject,
     },
     CommandDef {
@@ -550,9 +460,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &["ts"],
         args_hint: "[on|off|status]",
         subcommands: &["on", "off", "status"],
-        cli_only: true,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Reject,
     },
     CommandDef {
@@ -562,9 +470,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "[staged|all|session] [--stat] [path...]",
         subcommands: &["staged", "all", "session"],
-        cli_only: false,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Reject,
     },
     CommandDef {
@@ -574,9 +480,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "[off|new|all|verbose]",
         subcommands: &["off", "new", "all", "verbose", "focus"],
-        cli_only: true,
         gateway_only: false,
-        gateway_config_gate: Some("display.tool_progress_command"),
         busy: Busy::Dispatch,
     },
     CommandDef {
@@ -586,9 +490,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "[on|off|status]",
         subcommands: &["on", "off", "status"],
-        cli_only: false,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Dispatch,
     },
     CommandDef {
@@ -598,9 +500,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "[duration]",
         subcommands: &[],
-        cli_only: false,
         gateway_only: true,
-        gateway_config_gate: None,
         busy: Busy::Dispatch,
     },
     CommandDef {
@@ -610,9 +510,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "",
         subcommands: &[],
-        cli_only: false,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Dispatch,
     },
     CommandDef {
@@ -622,9 +520,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "[manual|smart|off]",
         subcommands: &["manual", "smart", "off"],
-        cli_only: false,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Reject,
     },
     CommandDef {
@@ -637,9 +533,7 @@ pub static COMMANDS: &[CommandDef] = &[
             "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "show", "hide",
             "on", "off", "full", "clamp", "--global",
         ],
-        cli_only: false,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Reject,
     },
     CommandDef {
@@ -660,9 +554,7 @@ pub static COMMANDS: &[CommandDef] = &[
             "off",
             "--global",
         ],
-        cli_only: false,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Reject,
     },
     CommandDef {
@@ -672,9 +564,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "[name]",
         subcommands: &[],
-        cli_only: true,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Reject,
     },
     CommandDef {
@@ -684,9 +574,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "[on|off|tts|status]",
         subcommands: &["on", "off", "tts", "status"],
-        cli_only: false,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Reject,
     },
     CommandDef {
@@ -696,9 +584,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "[on|off|status]",
         subcommands: &["on", "off", "status"],
-        cli_only: true,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Reject,
     },
     CommandDef {
@@ -708,9 +594,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "[queue|steer|interrupt|status]",
         subcommands: &["queue", "steer", "interrupt", "status"],
-        cli_only: false,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Dispatch,
     },
     CommandDef {
@@ -720,9 +604,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "[on|off|later|status]",
         subcommands: &["on", "off", "later", "status"],
-        cli_only: false,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Dispatch,
     },
     CommandDef {
@@ -732,9 +614,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "[list|disable|enable] [name...]",
         subcommands: &["list", "disable", "enable"],
-        cli_only: true,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Reject,
     },
     CommandDef {
@@ -744,9 +624,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "",
         subcommands: &[],
-        cli_only: true,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Reject,
     },
     CommandDef {
@@ -756,9 +634,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "",
         subcommands: &[],
-        cli_only: true,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Reject,
     },
     CommandDef {
@@ -771,9 +647,7 @@ pub static COMMANDS: &[CommandDef] = &[
             "search", "browse", "inspect", "install", "audit", "pending", "approve", "reject",
             "diff", "approval",
         ],
-        cli_only: true,
         gateway_only: false,
-        gateway_config_gate: Some("skills.write_approval"),
         busy: Busy::Reject,
     },
     CommandDef {
@@ -783,9 +657,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "[pending|approve|reject|approval] [id|on|off]",
         subcommands: &["pending", "approve", "reject", "approval"],
-        cli_only: false,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Reject,
     },
     CommandDef {
@@ -795,9 +667,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "",
         subcommands: &[],
-        cli_only: false,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Reject,
     },
     CommandDef {
@@ -807,9 +677,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "[toggle|list|scale <n>|hatch <description>|<slug>]",
         subcommands: &["toggle", "list", "scale", "off", "hatch"],
-        cli_only: true,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Reject,
     },
     CommandDef {
@@ -819,9 +687,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "<what to learn from>",
         subcommands: &[],
-        cli_only: false,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Reject,
     },
     CommandDef {
@@ -831,9 +697,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "[notes]",
         subcommands: &[],
-        cli_only: false,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Reject,
     },
     CommandDef {
@@ -845,9 +709,7 @@ pub static COMMANDS: &[CommandDef] = &[
         subcommands: &[
             "list", "add", "create", "edit", "pause", "resume", "run", "remove",
         ],
-        cli_only: true,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Reject,
     },
     CommandDef {
@@ -857,9 +719,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &["suggest"],
         args_hint: "[accept|dismiss N | catalog]",
         subcommands: &["accept", "dismiss", "catalog", "clear"],
-        cli_only: false,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Reject,
     },
     CommandDef {
@@ -869,9 +729,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &["bp"],
         args_hint: "[name] [slot=value ...]",
         subcommands: &[],
-        cli_only: false,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Reject,
     },
     CommandDef {
@@ -890,9 +748,7 @@ pub static COMMANDS: &[CommandDef] = &[
             "restore",
             "list-archived",
         ],
-        cli_only: false,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Reject,
     },
     CommandDef {
@@ -936,9 +792,7 @@ pub static COMMANDS: &[CommandDef] = &[
             "specify",
             "gc",
         ],
-        cli_only: false,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Dispatch,
     },
     CommandDef {
@@ -948,9 +802,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "[mcp|skills]",
         subcommands: &["mcp", "skills"],
-        cli_only: false,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Reject,
     },
     CommandDef {
@@ -960,9 +812,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "[connect|disconnect|status]",
         subcommands: &["connect", "disconnect", "status"],
-        cli_only: true,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Reject,
     },
     CommandDef {
@@ -972,9 +822,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "[update|auto-update [on|off]]",
         subcommands: &["update", "auto-update"],
-        cli_only: true,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Reject,
     },
     CommandDef {
@@ -984,9 +832,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "[<page>|skills|<filter>]",
         subcommands: &[],
-        cli_only: false,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Dispatch,
     },
     CommandDef {
@@ -996,9 +842,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "",
         subcommands: &[],
-        cli_only: true,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Dispatch,
     },
     CommandDef {
@@ -1008,9 +852,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "",
         subcommands: &[],
-        cli_only: false,
         gateway_only: true,
-        gateway_config_gate: None,
         busy: Busy::Dispatch,
     },
     CommandDef {
@@ -1020,9 +862,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "[reset [--force]]",
         subcommands: &[],
-        cli_only: false,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Reject,
     },
     CommandDef {
@@ -1032,9 +872,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "",
         subcommands: &[],
-        cli_only: false,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Dispatch,
     },
     CommandDef {
@@ -1044,9 +882,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "[topup|upgrade]",
         subcommands: &["topup", "upgrade"],
-        cli_only: false,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Reject,
     },
     CommandDef {
@@ -1056,9 +892,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "[days]",
         subcommands: &[],
-        cli_only: false,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Reject,
     },
     CommandDef {
@@ -1068,9 +902,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "[list|pause <name>|resume <name>]",
         subcommands: &["list", "pause", "resume"],
-        cli_only: false,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Reject,
     },
     CommandDef {
@@ -1080,9 +912,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "[number]",
         subcommands: &[],
-        cli_only: true,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Reject,
     },
     CommandDef {
@@ -1092,9 +922,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "",
         subcommands: &[],
-        cli_only: true,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Reject,
     },
     CommandDef {
@@ -1104,9 +932,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "<path>",
         subcommands: &[],
-        cli_only: true,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Reject,
     },
     CommandDef {
@@ -1116,9 +942,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "",
         subcommands: &[],
-        cli_only: false,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Dispatch,
     },
     CommandDef {
@@ -1128,9 +952,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &["v"],
         args_hint: "",
         subcommands: &[],
-        cli_only: false,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Dispatch,
     },
     CommandDef {
@@ -1140,9 +962,7 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &[],
         args_hint: "[upload|nous upload|local]",
         subcommands: &["upload", "nous"],
-        cli_only: false,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Reject,
     },
     CommandDef {
@@ -1152,15 +972,13 @@ pub static COMMANDS: &[CommandDef] = &[
         aliases: &["exit"],
         args_hint: "[--delete]",
         subcommands: &[],
-        cli_only: true,
         gateway_only: false,
-        gateway_config_gate: None,
         busy: Busy::Reject,
     },
 ];
 
 /// `RETIRED_COMMANDS`: old name → replacement invocation.
-pub static RETIRED: &[(&str, &str)] = &[
+pub(crate) static RETIRED: &[(&str, &str)] = &[
     ("set-home", "sethome"),
     ("platform", "platforms"),
     ("gateway", "platforms"),
@@ -1188,32 +1006,4 @@ pub static RETIRED: &[(&str, &str)] = &[
     ("heartbeat", "loop … --later --forever"),
     ("hb", "loop … --later --forever"),
     ("proactive", "loop"),
-];
-
-/// `HELP_SESSION_SUBGROUPS`.
-pub static HELP_SESSION_SUBGROUPS: &[(&str, &[&str])] = &[
-    (
-        "Context",
-        &["compress", "compact", "context", "ctx", "status"],
-    ),
-    (
-        "Background & Automation",
-        &[
-            "bg",
-            "btw",
-            "agents",
-            "tasks",
-            "queue",
-            "q",
-            "steer",
-            "s",
-            "goal",
-            "refine",
-            "loop",
-            "moa",
-            "journey",
-            "learning",
-            "memory-graph",
-        ],
-    ),
 ];

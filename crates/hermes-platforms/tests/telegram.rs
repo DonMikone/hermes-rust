@@ -469,10 +469,7 @@ async fn redelivered_update_is_dropped_via_receipts() {
     let home = tempfile::tempdir().unwrap();
     std::fs::write(
         home.path().join("telegram_update_receipts_999.json"),
-        format!(
-            r#"{{"update_ids": {{"21": {}}}}}"#,
-            hermes_platforms::util::now_secs()
-        ),
+        format!(r#"{{"update_ids": {{"21": {}}}}}"#, hermes_core::now()),
     )
     .unwrap();
     let fake = Arc::new(Fake::default());

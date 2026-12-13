@@ -4,12 +4,13 @@
 use crate::store::Patience;
 use crate::upstream_sql as sql;
 use crate::{
-    Error, Record, Result, Store, escape_like, lineage, now, placeholders, pyfmt, query_records,
-    rec_str,
+    Error, Record, Result, Store, escape_like, lineage, placeholders, query_records, rec_str,
 };
+use hermes_core::config::truthy;
+use hermes_core::now;
+use hermes_core::pyjson::{Style, dumps};
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 
 /// End reasons that start a separate conversation (`_RESET_END_REASONS`).
 pub const RESET_END_REASONS: [&str; 6] = [
@@ -224,13 +225,7 @@ pub(crate) fn store_system_prompt(
     let Some(prompt) = prompt else {
         return Ok(None);
     };
-    let hash =
-        Sha256::digest(prompt.as_bytes())
-            .iter()
-            .fold(String::with_capacity(64), |mut s, b| {
-                let _ = std::fmt::Write::write_fmt(&mut s, format_args!("{b:02x}"));
-                s
-            });
+    let hash = hermes_core::sha256_hex(prompt);
     conn.execute(
         "INSERT OR IGNORE INTO system_prompts (hash, prompt) VALUES (?, ?)",
         params![hash, prompt],
@@ -257,7 +252,7 @@ pub(crate) fn merge_model_config(raw: Option<&str>, patch: &Record) -> Option<St
             cfg.insert(k.clone(), v.clone());
         }
     }
-    (!cfg.is_empty()).then(|| pyfmt::json_dumps(&Value::Object(cfg), false))
+    (!cfg.is_empty()).then(|| dumps(&Value::Object(cfg), Style::DEFAULT))
 }
 
 /// `SELECT` head of a listing row: resolved prompt plus the preview source (or NULL).
@@ -312,7 +307,7 @@ pub(crate) fn insert_session_row(
     }
     let config_json = config
         .filter(|c| !c.is_empty())
-        .map(|c| pyfmt::json_dumps(&Value::Object(c), false));
+        .map(|c| dumps(&Value::Object(c), Style::DEFAULT));
     let prompt_hash = store_system_prompt(conn, s.system_prompt.as_deref())?;
     conn.execute(
         &format!("{INSERT_SESSION_HEAD}{}", sql::UPSERT_KEEP_EXISTING),
@@ -472,18 +467,6 @@ pub(crate) fn session_row_dict(mut rec: Record) -> Record {
         }
     }
     rec
-}
-
-/// Python truthiness of a JSON value.
-pub(crate) fn truthy(v: &Value) -> bool {
-    match v {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64() != Some(0.0),
-        Value::String(s) => !s.is_empty(),
-        Value::Array(a) => !a.is_empty(),
-        Value::Object(o) => !o.is_empty(),
-    }
 }
 
 /// Tolerant `model_config` decode (`_parse_model_config`).
@@ -737,35 +720,6 @@ impl Store {
         })
     }
 
-    /// Persist the session's `tools[]` pin (content-addressed like a prompt); None clears.
-    pub fn update_session_tool_names(&self, session_id: &str, pin: Option<&Value>) -> Result<()> {
-        let payload = pin.map(|p| pyfmt::json_dumps(p, false));
-        self.write(|c| {
-            let hash = store_system_prompt(c, payload.as_deref())?;
-            c.execute(
-                "UPDATE sessions SET tool_names = ? WHERE id = ?",
-                params![hash, session_id],
-            )?;
-            delete_unreferenced_system_prompts(c)
-        })
-    }
-
-    /// Set `model_config` (raw JSON) and, when given, the model.
-    pub fn update_session_meta(
-        &self,
-        session_id: &str,
-        model_config_json: &str,
-        model: Option<&str>,
-    ) -> Result<()> {
-        self.write(|c| {
-            c.execute(
-                "UPDATE sessions SET model_config = ?, model = COALESCE(?, model) WHERE id = ?",
-                params![model_config_json, model, session_id],
-            )?;
-            Ok(())
-        })
-    }
-
     fn write_model_config_patch(
         &self,
         session_id: &str,
@@ -821,47 +775,6 @@ impl Store {
         )
     }
 
-    /// Set the model after a mid-session `/model` switch and drop any runtime lock; with a provider the
-    /// whole route is written (top-level keys and `gateway_runtime`).
-    pub fn update_session_model(
-        &self,
-        session_id: &str,
-        model: &str,
-        provider: Option<&str>,
-        base_url: Option<&str>,
-        api_mode: Option<&str>,
-    ) -> Result<()> {
-        let mut patch = Record::new();
-        patch.insert("browser_model_lock".into(), Value::Null);
-        if !model.is_empty() {
-            patch.insert("model".into(), model.into());
-        }
-        if let Some(provider) = provider.filter(|p| !p.is_empty()) {
-            let opt =
-                |v: Option<&str>| v.filter(|s| !s.is_empty()).map_or(Value::Null, Value::from);
-            let route = [
-                ("provider", Value::from(provider)),
-                ("base_url", opt(base_url)),
-                ("api_mode", opt(api_mode)),
-            ];
-            let mut runtime: Record = route
-                .iter()
-                .map(|(k, v)| (k.to_string(), v.clone()))
-                .collect();
-            runtime.insert("model".into(), opt(Some(model)));
-            // A None route value (no base_url/api_mode) removes the previous provider's key in the merge.
-            patch.extend(route.map(|(k, v)| (k.to_string(), v)));
-            patch.insert("gateway_runtime".into(), Value::Object(runtime));
-        }
-        let (id, model) = (session_id.to_string(), model.to_string());
-        self.write_model_config_patch(
-            session_id,
-            &patch,
-            "UPDATE sessions SET model = ?, model_config = ? WHERE id = ?",
-            |m| vec![model.clone().into(), m.into(), id.clone().into()],
-        )
-    }
-
     /// Persist a Browser/API-client runtime lock into `model_config` (lineage markers survive).
     pub fn update_session_runtime_lock(
         &self,
@@ -892,24 +805,6 @@ impl Store {
                 ]
             },
         )
-    }
-
-    /// Persist the per-session YOLO flag.
-    pub fn set_session_yolo(&self, session_id: &str, enabled: bool) -> Result<()> {
-        let mut patch = Record::new();
-        patch.insert("yolo_mode".into(), enabled.into());
-        self.patch_session_model_config(session_id, &patch)
-    }
-
-    /// Set the session's working directory.
-    pub fn update_session_cwd(&self, session_id: &str, cwd: &str) -> Result<()> {
-        self.write(|c| {
-            c.execute(
-                "UPDATE sessions SET cwd = ? WHERE id = ?",
-                params![cwd, session_id],
-            )?;
-            Ok(())
-        })
     }
 
     /// Add (or, with `absolute`, set) token/cost counters; creates a placeholder row when missing.
@@ -1627,9 +1522,9 @@ fn retire_sessions(c: &Connection, ids: &[String], expiring: bool) -> Result<()>
         )?;
         let key = format!("{RETIRED_PREFIX}{sid}");
         if expiring {
-            let value = pyfmt::json_dumps(
+            let value = dumps(
                 &json!({"retired_at": now(), "own": true, "expires": true}),
-                false,
+                Style::DEFAULT,
             );
             c.execute(
                 "INSERT INTO state_meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value \
@@ -1637,7 +1532,7 @@ fn retire_sessions(c: &Connection, ids: &[String], expiring: bool) -> Result<()>
                 params![key, value],
             )?;
         } else {
-            let value = pyfmt::json_dumps(&json!({"retired_at": now(), "own": true}), false);
+            let value = dumps(&json!({"retired_at": now(), "own": true}), Style::DEFAULT);
             c.execute(
                 "INSERT INTO state_meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=CASE \
                  WHEN NOT json_valid(state_meta.value) THEN json_remove(excluded.value, '$.own') \

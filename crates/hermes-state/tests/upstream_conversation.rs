@@ -117,7 +117,7 @@ fn compression_chain(s: &Store, t0: f64) {
 #[test]
 fn rename_continuation_back_to_base_transfers_title() {
     let (_d, s) = fresh();
-    compression_chain(&s, hermes_state::now() - 3600.0);
+    compression_chain(&s, hermes_core::now() - 3600.0);
     s.set_session_title("root", Some("fingerprint-scanner"))
         .unwrap();
     s.set_session_title("tip", Some("fingerprint-scanner #2"))
@@ -148,7 +148,7 @@ fn unrelated_session_still_conflicts() {
 #[test]
 fn projected_tip_inherits_root_title_when_untitled() {
     let (_d, s) = fresh();
-    compression_chain(&s, hermes_state::now() - 3600.0);
+    compression_chain(&s, hermes_core::now() - 3600.0);
     s.set_session_title("root", Some("Bot Chat")).unwrap();
     let opts = ListOptions {
         limit: 50,
@@ -969,7 +969,7 @@ fn build_chain(s: &Store, t0: f64) {
 #[test]
 fn get_compression_tip_walks_full_chain() {
     let (_d, s) = fresh();
-    build_chain(&s, hermes_state::now() - 7200.0);
+    build_chain(&s, hermes_core::now() - 7200.0);
     for id in ["root1", "mid1", "tip1"] {
         assert_eq!(s.get_compression_tip(id).unwrap(), "tip1", "{id}");
     }
@@ -984,7 +984,7 @@ fn get_compression_tip_walks_full_chain() {
 #[test]
 fn list_surfaces_tip_for_compressed_root_with_lineage_ids() {
     let (_d, s) = fresh();
-    build_chain(&s, hermes_state::now() - 7200.0);
+    build_chain(&s, hermes_core::now() - 7200.0);
     let rows = s
         .list_sessions_rich(&ListOptions {
             limit: 50,

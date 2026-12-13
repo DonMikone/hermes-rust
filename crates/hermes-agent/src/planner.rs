@@ -126,9 +126,7 @@ fn realpath(p: &Path) -> PathBuf {
 pub fn canonical_path(raw: &str, cwd: &Path) -> PathBuf {
     let expanded = match raw.strip_prefix('~') {
         Some(rest) if rest.is_empty() || rest.starts_with('/') => {
-            let home = std::env::var_os("HOME")
-                .map(PathBuf::from)
-                .unwrap_or_default();
+            let home = std::env::home_dir().unwrap_or_default();
             home.join(rest.trim_start_matches('/'))
         }
         _ => PathBuf::from(raw),

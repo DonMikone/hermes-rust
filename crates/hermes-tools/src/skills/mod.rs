@@ -39,7 +39,7 @@ fn arg_str(args: &Value, k: &str) -> Option<String> {
     match args.get(k)? {
         Value::Null => None,
         Value::String(s) => Some(s.clone()),
-        other => Some(util::py_str(other)),
+        other => Some(hermes_core::pyjson::py_str(other)),
     }
 }
 

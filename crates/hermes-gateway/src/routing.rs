@@ -101,7 +101,7 @@ impl RoutingIndex {
                 c.execute(
                     "INSERT INTO gateway_routing(scope,session_key,entry_json,updated_at) VALUES(?1,?2,?3,?4) \
                      ON CONFLICT(scope,session_key) DO UPDATE SET entry_json=excluded.entry_json,updated_at=excluded.updated_at",
-                    rusqlite::params![scope, key, json, hermes_state::now()],
+                    rusqlite::params![scope, key, json, hermes_core::now()],
                 )?;
                 Ok(())
             }) {

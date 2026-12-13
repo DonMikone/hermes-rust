@@ -10,7 +10,7 @@ use common::{expect_none, gateway, recv};
 use hermes_gateway::platform::{
     BoxFut, Inbound, InboundSink, MediaKind, Metadata, PlatformAdapter, SendResult,
 };
-use hermes_platforms::util::{hex, hmac_sha256, now_secs};
+use hermes_platforms::util::hmac_sha256;
 use hermes_platforms::webhook::{
     WebhookAdapter, render_prompt, route_filters_match, route_from_chat_id, session_chat_id,
     validate_signature,
@@ -30,7 +30,10 @@ fn headers(pairs: &[(&str, &str)]) -> HeaderMap {
 }
 
 fn github_sig(secret: &str, body: &[u8]) -> String {
-    format!("sha256={}", hex(&hmac_sha256(secret.as_bytes(), body)))
+    format!(
+        "sha256={}",
+        hermes_core::hex(&hmac_sha256(secret.as_bytes(), body))
+    )
 }
 
 // ---- signatures ---------------------------------------------------------------------------------
@@ -77,8 +80,8 @@ fn gitlab_token_compares_the_secret() {
 #[test]
 fn v2_signature_needs_a_fresh_timestamp() {
     let body = b"{}";
-    let sign = |ts: &str| hex(&hmac_sha256(b"k", format!("{ts}.{{}}").as_bytes()));
-    let now = (now_secs() as i64).to_string();
+    let sign = |ts: &str| hermes_core::hex(&hmac_sha256(b"k", format!("{ts}.{{}}").as_bytes()));
+    let now = (hermes_core::now() as i64).to_string();
     assert!(validate_signature(
         &headers(&[
             ("X-Webhook-Signature-V2", &sign(&now)),
@@ -88,7 +91,7 @@ fn v2_signature_needs_a_fresh_timestamp() {
         "k",
         None
     ));
-    let stale = (now_secs() as i64 - 301).to_string();
+    let stale = (hermes_core::now() as i64 - 301).to_string();
     assert!(!validate_signature(
         &headers(&[
             ("X-Webhook-Signature-V2", &sign(&stale)),
@@ -113,7 +116,10 @@ fn v2_signature_needs_a_fresh_timestamp() {
 fn legacy_v1_body_only_signature_is_rejected() {
     let body = b"{}";
     assert!(!validate_signature(
-        &headers(&[("X-Webhook-Signature", &hex(&hmac_sha256(b"k", body)))]),
+        &headers(&[(
+            "X-Webhook-Signature",
+            &hermes_core::hex(&hmac_sha256(b"k", body))
+        )]),
         body,
         "k",
         None
@@ -127,7 +133,7 @@ fn svix_whsec_secret_is_base64_decoded() {
         "whsec_{}",
         base64::engine::general_purpose::STANDARD.encode(key)
     );
-    let ts = (now_secs() as i64).to_string();
+    let ts = (hermes_core::now() as i64).to_string();
     let body = br#"{"type":"x"}"#;
     let mut signed = format!("msg_1.{ts}.").into_bytes();
     signed.extend_from_slice(body);
@@ -162,7 +168,10 @@ fn signature_pin_rejects_other_families() {
         !validate_signature(&gl, body, "k", Some("github")),
         "github pin refuses a gitlab token"
     );
-    let lin = headers(&[("linear-signature", &hex(&hmac_sha256(b"k", body)))]);
+    let lin = headers(&[(
+        "linear-signature",
+        &hermes_core::hex(&hmac_sha256(b"k", body)),
+    )]);
     assert!(validate_signature(&lin, body, "k", Some("linear")));
     assert!(!validate_signature(&lin, body, "k", Some("generic")));
 }

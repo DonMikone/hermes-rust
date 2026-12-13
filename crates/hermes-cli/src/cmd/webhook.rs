@@ -2,9 +2,8 @@
 //! `<home>/webhook_subscriptions.json` (mode 0600, flock `.webhook_subscriptions.lock`).
 
 use crate::cli::{WebhookArgs, WebhookCmd, WebhookSubscribe};
-use base64::Engine;
 use hermes_core::fsutil;
-use hermes_platforms::util::{hex, hmac_sha256};
+use hermes_platforms::util::hmac_sha256;
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 
@@ -71,7 +70,7 @@ fn base_url(config: &hermes_core::Config) -> String {
     }
     let port = extra
         .get("port")
-        .map(hermes_core::config::py_display)
+        .map(hermes_core::pyjson::py_str)
         .unwrap_or_else(|| "8644".into());
     format!("http://{display}:{port}")
 }
@@ -94,12 +93,6 @@ fn setup_hint(home: &Path) -> String {
 }
 
 /// `secrets.token_urlsafe(32)`.
-fn token_urlsafe() -> String {
-    let mut b = [0u8; 32];
-    getrandom::fill(&mut b).expect("os rng");
-    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(b)
-}
-
 fn valid_name(name: &str) -> bool {
     let mut chars = name.chars();
     chars
@@ -181,7 +174,7 @@ fn subscribe(home: &Path, config: &hermes_core::Config, a: WebhookSubscribe) -> 
     } else if !changed && let Some(s) = existing["secret"].as_str().filter(|s| !s.is_empty()) {
         s.to_string()
     } else {
-        token_urlsafe()
+        hermes_core::token_urlsafe(32)
     };
     let events = split_csv(&a.events);
     let mut route = json!({
@@ -312,7 +305,7 @@ fn list(config: &hermes_core::Config, home: &Path) -> i32 {
     for (name, route) in &subs {
         let events: Vec<String> = route["events"]
             .as_array()
-            .map(|a| a.iter().map(hermes_core::config::py_display).collect())
+            .map(|a| a.iter().map(hermes_core::pyjson::py_str).collect())
             .unwrap_or_default();
         let mut deliver = route["deliver"].as_str().unwrap_or("log").to_string();
         if !hermes_platforms::webhook::is_dispatchable_target(&deliver) {
@@ -351,13 +344,13 @@ fn list(config: &hermes_core::Config, home: &Path) -> i32 {
 }
 
 /// Signature headers like the route's pinned provider (`_test_signature_headers`).
-pub fn test_headers(
+pub(crate) fn test_headers(
     scheme: Option<&str>,
     secret: &str,
     body: &[u8],
     now: i64,
 ) -> Vec<(String, String)> {
-    let body_mac = hex(&hmac_sha256(secret.as_bytes(), body));
+    let body_mac = hermes_core::hex(&hmac_sha256(secret.as_bytes(), body));
     match scheme {
         Some("github") => vec![
             ("X-Hub-Signature-256".into(), format!("sha256={body_mac}")),
@@ -376,7 +369,7 @@ pub fn test_headers(
             vec![
                 (
                     "X-Webhook-Signature-V2".into(),
-                    hex(&hmac_sha256(secret.as_bytes(), &data)),
+                    hermes_core::hex(&hmac_sha256(secret.as_bytes(), &data)),
                 ),
                 ("X-Webhook-Timestamp".into(), ts),
             ]
@@ -431,7 +424,7 @@ fn test(config: &hermes_core::Config, home: &Path, name: &str, payload: &str) ->
 }
 
 /// Entry.
-pub fn run(home: &Path, a: WebhookArgs) -> i32 {
+pub(crate) fn run(home: &Path, a: WebhookArgs) -> i32 {
     let Some(cmd) = a.command else {
         println!("Usage: hermes-rs webhook {{subscribe|list|remove|test}}");
         println!("Run 'hermes-rs webhook --help' for details.");
@@ -480,11 +473,14 @@ mod tests {
             h[1],
             ("X-Webhook-Timestamp".to_string(), "1700000000".to_string())
         );
-        assert_eq!(h[0].1, hex(&hmac_sha256(b"s", b"1700000000.{}")));
+        assert_eq!(
+            h[0].1,
+            hermes_core::hex(&hmac_sha256(b"s", b"1700000000.{}"))
+        );
         let gh = test_headers(Some("github"), "s", b"{}", 0);
         assert_eq!(
             gh[0].1,
-            format!("sha256={}", hex(&hmac_sha256(b"s", b"{}")))
+            format!("sha256={}", hermes_core::hex(&hmac_sha256(b"s", b"{}")))
         );
     }
 }

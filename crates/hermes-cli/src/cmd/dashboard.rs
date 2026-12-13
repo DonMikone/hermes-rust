@@ -6,7 +6,7 @@ use hermes_api::{DashboardCommand, DashboardOptions};
 use std::path::Path;
 
 /// Entry.
-pub fn run(home: &Path, a: DashboardArgs) -> i32 {
+pub(crate) fn run(home: &Path, a: DashboardArgs) -> i32 {
     let command = match a.command {
         Some(DashboardCmd::Password {
             username,

@@ -15,7 +15,7 @@ use super::quoted_newlines::mask_quoted_newlines;
 use super::windows_hardline::whatif_preview_is_real;
 use super::wmic::WmicShadowDelete;
 use super::wrappers::{hardline_detection_variants, is_query_option, literal_heredoc_bodies};
-use super::{fnmatch, lifecycle, shlex};
+use super::{lifecycle, shlex};
 use crate::approval::pyre::{IS, Re, entry, table_re};
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
@@ -59,7 +59,6 @@ const QUOTE_MASKED_DANGEROUS_DESCRIPTIONS: [&str; 3] = [
 pub const SHELL_CARRIER_NAMES: [&str; 8] =
     ["eval", "sh", "bash", "zsh", "ksh", "dash", "source", "."];
 pub const SHELL_NAMES: [&str; 5] = ["bash", "sh", "zsh", "ksh", "dash"];
-pub const SHELL_NAMES_RE: &str = "bash|sh|zsh|ksh|dash";
 const PS_QUOTED_SCRIPT_LAUNCHERS: [&str; 21] = [
     "ssh",
     "iex",
@@ -1691,7 +1690,7 @@ fn word_may_run_curl_or_wget(word: &str) -> bool {
             let lower = name.to_lowercase();
             if ["curl", "wget", "curl.exe", "wget.exe"]
                 .iter()
-                .any(|t| fnmatch::fnmatchcase(t, &lower))
+                .any(|t| hermes_core::fnmatch::fnmatchcase(t, &lower))
             {
                 return true;
             }

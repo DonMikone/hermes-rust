@@ -107,7 +107,10 @@ fn print_run_result(r: &SpawnResult, parsed: &Option<Value>) {
     }
     match parsed {
         Some(p) if !p.is_null() => {
-            println!("      parsed (Hermes wire shape): {}", hooks::py_dumps(p))
+            println!(
+                "      parsed (Hermes wire shape): {}",
+                hermes_core::pyjson::dumps(p, hermes_core::pyjson::Style::UNICODE)
+            )
         }
         _ => println!("      parsed: <none — hook contributed nothing to the dispatcher>"),
     }
@@ -335,7 +338,7 @@ async fn doctor(home: &Path, cfg: &hermes_core::Config) {
 }
 
 /// Entry.
-pub fn run(home: &Path, a: HooksArgs) -> i32 {
+pub(crate) fn run(home: &Path, a: HooksArgs) -> i32 {
     let Some(cmd) = a.command else {
         println!("Usage: hermes-rs hooks {{list|test|revoke|doctor}}");
         println!("Run 'hermes-rs hooks --help' for details.");

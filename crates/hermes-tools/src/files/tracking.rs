@@ -148,10 +148,6 @@ pub fn file_version(path: &str) -> Option<Version> {
     (m == meta_of(&after)).then(|| (m, h.finalize().into()))
 }
 
-pub fn hex(d: &[u8]) -> String {
-    d.iter().map(|b| format!("{b:02x}")).collect()
-}
-
 fn mtime(path: &str) -> Option<SystemTime> {
     std::fs::metadata(path).and_then(|m| m.modified()).ok()
 }
@@ -386,7 +382,7 @@ impl ReadTracker {
         let Some(v) = file_version(resolved) else {
             return;
         };
-        if expected_sha256.is_some_and(|e| hex(&v.1) != e) {
+        if expected_sha256.is_some_and(|e| hermes_core::hex(&v.1) != e) {
             return;
         }
         self.with(task, |t| {
@@ -416,7 +412,7 @@ impl ReadTracker {
             .iter()
             .filter_map(|r| {
                 let b = baselines.get(r)?;
-                (file_version(r).as_ref() == Some(b)).then(|| (r.clone(), hex(&b.1)))
+                (file_version(r).as_ref() == Some(b)).then(|| (r.clone(), hermes_core::hex(&b.1)))
             })
             .collect()
     }
@@ -468,7 +464,7 @@ impl ReadTracker {
         else {
             return false;
         };
-        file_version(resolved).is_some_and(|v| hex(&v.1) == sha)
+        file_version(resolved).is_some_and(|v| hermes_core::hex(&v.1) == sha)
     }
 
     /// `_read_mtime_drifted`.
@@ -506,11 +502,6 @@ impl ReadTracker {
                 t.patch_failures.remove(r);
             }
         });
-    }
-
-    /// Whether this task has fully read `resolved` at its current version (skill guards).
-    pub fn has_read(&self, resolved: &str, task: &str) -> bool {
-        self.has_full_write_baseline(resolved, task)
     }
 }
 

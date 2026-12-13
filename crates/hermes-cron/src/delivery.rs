@@ -3,12 +3,14 @@
 //! `platform:chat[:thread]`, `room:<id>[@profile]`, `bot-chat[:<profile>]` — resolved to concrete
 //! `{platform, chat_id, thread_id, _resolved_from}` targets. Sending is the caller's hook.
 
+use hermes_core::config::truthy;
+use hermes_core::pyjson::py_str;
 use std::sync::LazyLock;
 
 use regex::Regex;
 use serde_json::{Map, Value, json};
 
-use crate::jobs::{py_str, text, truthy};
+use crate::jobs::text;
 use crate::store::Job;
 
 /// Home-target platforms in upstream priority order (`_HOME_TARGET_PRIORITY`).
@@ -165,7 +167,7 @@ pub fn delivery_lane_value(job: &Job, for_failure: bool) -> Option<&Value> {
 /// `_resolve_origin`: a dict origin with platform + chat_id (non-push platforms excluded).
 pub fn resolve_origin(job: &Job) -> Option<&Map<String, Value>> {
     let o = job.get("origin")?.as_object()?;
-    if !truthy(o.get("platform")) || !truthy(o.get("chat_id")) {
+    if !o.get("platform").is_some_and(truthy) || !o.get("chat_id").is_some_and(truthy) {
         return None;
     }
     let p = py_str(&o["platform"]).to_lowercase();
@@ -241,7 +243,7 @@ pub fn resolve_send_target(platform: &str, rest: &str) -> Result<(String, Option
 /// `_origin_thread_is_stale`: a Slack origin thread on the home chat is a creation artifact.
 fn origin_thread_is_stale(origin: &Map<String, Value>, homes: &dyn HomeChannels) -> bool {
     if py_str(origin.get("platform").unwrap_or(&Value::Null)).to_lowercase() != "slack"
-        || !truthy(origin.get("thread_id"))
+        || !origin.get("thread_id").is_some_and(truthy)
     {
         return false;
     }
@@ -341,7 +343,7 @@ pub fn resolve_single(
             && let Some(o) = origin
             && py_str(&o["platform"]).to_lowercase() == key
             && py_str(&o["chat_id"]) == chat
-            && truthy(o.get("thread_id"))
+            && o.get("thread_id").is_some_and(truthy)
             && !origin_thread_is_stale(o, homes)
         {
             thread = opt_text(o.get("thread_id"));

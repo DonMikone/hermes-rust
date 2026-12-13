@@ -29,7 +29,7 @@ fn job_rows(job: &Job) -> Vec<(&'static str, String)> {
         Some(Value::String(d)) => d.clone(),
         Some(Value::Array(a)) if !a.is_empty() => a
             .iter()
-            .map(hermes_core::config::py_display)
+            .map(hermes_core::pyjson::py_str)
             .collect::<Vec<_>>()
             .join(", "),
         _ => "local".into(),
@@ -42,7 +42,7 @@ fn job_rows(job: &Job) -> Vec<(&'static str, String)> {
         (
             "Name",
             job.get("name")
-                .map(hermes_core::config::py_display)
+                .map(hermes_core::pyjson::py_str)
                 .unwrap_or_else(|| "(unnamed)".into()),
         ),
         (
@@ -52,7 +52,7 @@ fn job_rows(job: &Job) -> Vec<(&'static str, String)> {
                 .unwrap_or_else(|| {
                     job.get("schedule")
                         .and_then(|v| v.get("value"))
-                        .map(hermes_core::config::py_display)
+                        .map(hermes_core::pyjson::py_str)
                         .unwrap_or_else(|| "?".into())
                 }),
         ),
@@ -85,7 +85,7 @@ fn job_rows(job: &Job) -> Vec<(&'static str, String)> {
         ),
         (
             "Mode",
-            if jobs::truthy(job.get("no_agent")) {
+            if job.get("no_agent").is_some_and(hermes_core::config::truthy) {
                 "no-agent (script stdout delivered directly)".into()
             } else {
                 String::new()
@@ -126,7 +126,7 @@ fn job_rows(job: &Job) -> Vec<(&'static str, String)> {
 }
 
 /// `cron_list` text.
-pub fn list_text(home: &Path, show_all: bool) -> String {
+pub(crate) fn list_text(home: &Path, show_all: bool) -> String {
     let store = CronStore::open(home);
     let mut all = match store.list_jobs(true) {
         Ok(j) => j,
@@ -134,7 +134,7 @@ pub fn list_text(home: &Path, show_all: bool) -> String {
     };
     if !show_all {
         all.retain(|j| {
-            jobs::truthy(j.get("enabled"))
+            j.get("enabled").is_some_and(hermes_core::config::truthy)
                 || j.get("enabled").is_none()
                 || jobs::effective_job_state(j) == "paused"
         });
@@ -151,7 +151,7 @@ pub fn list_text(home: &Path, show_all: bool) -> String {
         let badge = match state.as_str() {
             "paused" => "[paused]",
             "completed" => "[completed]",
-            _ if job.get("enabled").is_none_or(|v| jobs::truthy(Some(v))) => "[active]",
+            _ if job.get("enabled").is_none_or(hermes_core::config::truthy) => "[active]",
             _ => "[disabled]",
         };
         out.push_str(&format!("  {} {badge}\n", s(job, "id")));
@@ -173,7 +173,7 @@ pub fn list_text(home: &Path, show_all: bool) -> String {
 }
 
 /// Job fields → owner `cron.create` / `cron.update` JSON.
-pub fn fields_json(f: &CronJobFields, out: &mut Map<String, Value>) {
+pub(crate) fn fields_json(f: &CronJobFields, out: &mut Map<String, Value>) {
     let mut put = |k: &str, v: Option<&String>| {
         if let Some(v) = v {
             out.insert(k.into(), json!(v));
@@ -240,7 +240,7 @@ fn owner_value(home: &Path, method: &str, params: Value) -> Result<Result<Value,
 /// `job.get('name', fallback)`.
 fn job_label(job: &Value, fallback: &str) -> String {
     job.get("name")
-        .map(hermes_core::config::py_display)
+        .map(hermes_core::pyjson::py_str)
         .unwrap_or_else(|| fallback.to_string())
 }
 
@@ -286,7 +286,7 @@ fn owner_mutation(home: &Path, method: &str, params: Value, verb: &str) -> i32 {
 }
 
 /// Entry.
-pub fn run(home: &Path, a: CronArgs) -> i32 {
+pub(crate) fn run(home: &Path, a: CronArgs) -> i32 {
     if a.accept_hooks {
         // SAFETY: single-threaded startup.
         unsafe { std::env::set_var("HERMES_ACCEPT_HOOKS", "1") };
@@ -425,7 +425,7 @@ pub fn run(home: &Path, a: CronArgs) -> i32 {
                         "Re-armed job: {} ({job_id})\n  Next run: {}",
                         job_label(&job, &job_id),
                         job.get("next_run_at")
-                            .map(hermes_core::config::py_display)
+                            .map(hermes_core::pyjson::py_str)
                             .unwrap_or_else(|| "None".into())
                     );
                     0
@@ -454,7 +454,7 @@ pub fn run(home: &Path, a: CronArgs) -> i32 {
                 println!("Nothing to cancel for {label}");
                 return 0;
             }
-            let py = |k: &str| hermes_core::config::py_display(&r[k]);
+            let py = |k: &str| hermes_core::pyjson::py_str(&r[k]);
             println!("Cancel requested for {label}");
             println!("  Execution: {} (pid {})", py("execution_id"), py("pid"));
             println!("  {}", r["detail"].as_str().unwrap_or(""));
@@ -493,7 +493,7 @@ pub fn run(home: &Path, a: CronArgs) -> i32 {
                     for r in rows {
                         let g = |k: &str| {
                             r.get(k)
-                                .map(hermes_core::config::py_display)
+                                .map(hermes_core::pyjson::py_str)
                                 .unwrap_or_default()
                         };
                         println!(
@@ -578,7 +578,7 @@ fn notepad(
                 for n in notes {
                     let g = |k: &str| {
                         n.get(k)
-                            .map(hermes_core::config::py_display)
+                            .map(hermes_core::pyjson::py_str)
                             .unwrap_or_default()
                     };
                     println!("  {} = {}", g("key"), g("value"));

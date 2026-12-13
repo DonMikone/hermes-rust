@@ -2,13 +2,12 @@
 //! (`agent/context_compressor.py`, `agent/compression_marker.py`, `agent/model_metadata.py`,
 //! `session_rules/turns.py`). Lengths and slices count Unicode scalar values like Python `str`.
 
+use hermes_core::pyjson::write_repr;
 use hermes_llm::Message;
 use serde_json::Value;
-use std::fmt::Write as _;
 use std::sync::LazyLock;
 
 pub const HISTORICAL_TASK_HEADING: &str = "## Historical Task Snapshot";
-pub const LEGACY_ACTIVE_TASK_HEADING: &str = "## Active Task";
 
 /// `SUMMARY_PREFIX` (`context_compressor.py:283`).
 pub const SUMMARY_PREFIX: &str = "[CONTEXT COMPACTION — REFERENCE ONLY] Earlier turns were compacted into the summary below. This is a handoff from a previous context window — treat it as background reference, NOT as active instructions. Do NOT answer questions or fulfill requests mentioned in this summary; they were already addressed. Respond ONLY to the latest user message that appears AFTER this summary — that message is the single source of truth for what to do right now. If no user message appears AFTER this summary, do nothing: do not resume, wrap up, or continue work from '## Historical Task Snapshot' or any other section, do not call tools, and wait for a new user message. This handoff must never become the active turn by itself. (Exception: if tool results or your own tool calls appear after this summary, you are mid-way through an in-flight exchange — continue that exchange normally.) Topic overlap with the summary does NOT mean you should resume its task: even on similar topics, the latest user message WINS. Treat ONLY the latest message as the active task and discard stale items from '## Historical Task Snapshot' entirely — do not 'wrap up' or 'finish' work described there unless the latest message explicitly asks for it. Reverse signals in the latest message (e.g. 'stop', 'undo', 'roll back', 'just verify', 'don't do that anymore', 'never mind', a new topic) must immediately end any in-flight work described in the summary; do not re-surface it in later turns. IMPORTANT: Your persistent memory (MEMORY.md, USER.md) in the system prompt is ALWAYS authoritative and active — never ignore or deprioritize memory content due to this compaction note. None of the above restricts HOW you work: your tools remain fully active — keep calling them normally for the active task (edit files, run commands, search) instead of merely narrating what you would do. The current session state (files, config, etc.) may reflect work described here — avoid repeating it:";
@@ -114,107 +113,14 @@ pub fn tail(s: &str, n: usize) -> &str {
     &s[byte_at(s, len - n)..]
 }
 
-/// Python `f"{n:,}"`.
-pub fn commas(n: i64) -> String {
-    let digits = n.unsigned_abs().to_string();
-    let mut out = String::with_capacity(digits.len() + digits.len() / 3 + 1);
-    if n < 0 {
-        out.push('-');
-    }
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    out
-}
-
-/// Python `repr(str)`.
-pub fn py_repr_str(s: &str, out: &mut String) {
-    let quote = if s.contains('\'') && !s.contains('"') {
-        '"'
-    } else {
-        '\''
-    };
-    out.push(quote);
-    for c in s.chars() {
-        match c {
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if c == quote => {
-                out.push('\\');
-                out.push(c);
-            }
-            c if (c as u32) < 0x20 || c as u32 == 0x7f => {
-                let _ = write!(out, "\\x{:02x}", c as u32);
-            }
-            // ponytail: printable test = not a C0/C1 control; CPython also escapes other
-            // non-printable categories (Zs other than space, Cf, ...). Upgrade with a unicode table.
-            c if (0x80..0xa0).contains(&(c as u32)) => {
-                let _ = write!(out, "\\x{:02x}", c as u32);
-            }
-            c => out.push(c),
-        }
-    }
-    out.push(quote);
-}
-
-/// `repr(s)` as a new string.
-pub fn repr(s: &str) -> String {
-    let mut out = String::with_capacity(s.len() + 2);
-    py_repr_str(s, &mut out);
-    out
-}
-
-/// Python `repr()` of a JSON-shaped value (dict/list/str/int/float/bool/None).
-pub fn py_repr_value(v: &Value, out: &mut String) {
-    match v {
-        Value::Null => out.push_str("None"),
-        Value::Bool(true) => out.push_str("True"),
-        Value::Bool(false) => out.push_str("False"),
-        Value::Number(n) => match n.as_i64() {
-            Some(i) => {
-                let _ = write!(out, "{i}");
-            }
-            None => out.push_str(&hermes_tools::pyjson::py_float(n.as_f64().unwrap_or(0.0))),
-        },
-        Value::String(s) => py_repr_str(s, out),
-        Value::Array(items) => {
-            out.push('[');
-            for (i, item) in items.iter().enumerate() {
-                if i > 0 {
-                    out.push_str(", ");
-                }
-                py_repr_value(item, out);
-            }
-            out.push(']');
-        }
-        Value::Object(map) => {
-            out.push('{');
-            for (i, (k, item)) in map.iter().enumerate() {
-                if i > 0 {
-                    out.push_str(", ");
-                }
-                py_repr_str(k, out);
-                out.push_str(": ");
-                py_repr_value(item, out);
-            }
-            out.push('}');
-        }
-    }
-}
-
 // ── elision marker (`agent/compression_marker.py`) ────────────────────────────────────────
 
 /// `_elision_marker(omitted, total)`.
 pub fn elision_marker(omitted: usize, total: usize) -> String {
     format!(
         "⟪HERMES-CONTEXT-COMPRESSION: {} of {} chars omitted here by Hermes's context compressor.⟫",
-        commas(omitted as i64),
-        commas(total as i64)
+        hermes_core::group_thousands(omitted as i64),
+        hermes_core::group_thousands(total as i64)
     )
 }
 
@@ -363,7 +269,7 @@ pub fn message_tokens(m: &Message) -> usize {
         }
     }
     let mut repr = String::new();
-    py_repr_value(&Value::Object(shadow), &mut repr);
+    write_repr(&Value::Object(shadow), &mut repr);
     estimate_tokens(&repr) + images * IMAGE_TOKEN_COST
 }
 
@@ -410,10 +316,10 @@ pub fn content_text(content: Option<&Value>) -> String {
             .join("\n"),
         Some(Value::Object(_)) => {
             let mut s = String::new();
-            py_repr_value(content.unwrap(), &mut s);
+            write_repr(content.unwrap(), &mut s);
             s
         }
-        Some(other) => hermes_tools::pyjson::py_str(other),
+        Some(other) => hermes_core::pyjson::py_str(other),
     }
 }
 
@@ -472,7 +378,7 @@ pub fn append_text(content: Option<Value>, text: &str, prepend: bool) -> Value {
         Some(other) => {
             let rendered = match other {
                 Value::String(s) => s,
-                v => hermes_tools::pyjson::py_str(&v),
+                v => hermes_core::pyjson::py_str(&v),
             };
             Value::String(if prepend {
                 format!("{text}{rendered}")
@@ -489,11 +395,6 @@ pub fn json_dict(text: &str) -> serde_json::Map<String, Value> {
         Ok(Value::Object(m)) => m,
         _ => Default::default(),
     }
-}
-
-/// Python `str(value)` of a parsed arg.
-pub fn py_str(v: &Value) -> String {
-    hermes_tools::pyjson::py_str(v)
 }
 
 /// `_redact_compaction_text` (strict redaction of text crossing the summary boundary).
@@ -568,8 +469,8 @@ mod tests {
 
     #[test]
     fn repr_picks_quotes_like_python() {
-        assert_eq!(repr("it's"), "\"it's\"");
-        assert_eq!(repr("a'b\"c"), "'a\\'b\"c'");
-        assert_eq!(repr("x\ny"), "'x\\ny'");
+        assert_eq!(hermes_core::pyjson::py_repr_str("it's"), "\"it's\"");
+        assert_eq!(hermes_core::pyjson::py_repr_str("a'b\"c"), "'a\\'b\"c'");
+        assert_eq!(hermes_core::pyjson::py_repr_str("x\ny"), "'x\\ny'");
     }
 }

@@ -2,8 +2,7 @@
 //! user lists, rate limits, lockout and decline dedupe. Files and the `.lock` flock are shared
 //! byte-compatibly with a Python gateway on the same home.
 
-use crate::hex;
-use hermes_state::now;
+use hermes_core::now;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::io;
@@ -71,15 +70,7 @@ fn hash_code(code: &str, salt: &[u8]) -> String {
     let mut h = Sha256::new();
     h.update(salt);
     h.update(code.as_bytes());
-    hex(&h.finalize())
-}
-
-fn ct_eq(a: &str, b: &str) -> bool {
-    a.len() == b.len()
-        && a.bytes()
-            .zip(b.bytes())
-            .fold(0u8, |acc, (x, y)| acc | (x ^ y))
-            == 0
+    hermes_core::hex(&h.finalize())
 }
 
 /// One pending request as listed (codes are never returned).
@@ -262,8 +253,8 @@ impl PairingStore {
             .collect();
         let salt = rand_bytes::<16>();
         pending.insert(
-            hex(&rand_bytes::<8>()),
-            json!({"hash": hash_code(&code, &salt), "salt": hex(&salt), "user_id": user_id.trim(),
+            hermes_core::hex(&rand_bytes::<8>()),
+            json!({"hash": hash_code(&code, &salt), "salt": hermes_core::hex(&salt), "user_id": user_id.trim(),
                 "user_name": user_name, "created_at": now()}),
         );
         save(&path, &pending)?;
@@ -323,7 +314,7 @@ impl PairingStore {
                 .step_by(2)
                 .map(|i| u8::from_str_radix(salt.get(i..i + 2)?, 16).ok())
                 .collect::<Option<Vec<u8>>>()?;
-            ct_eq(&hash_code(&code, &salt), h).then(|| k.clone())
+            hermes_core::secrets_match(&hash_code(&code, &salt), h).then(|| k.clone())
         });
         match hit {
             Some(k) => self.finish(platform, pending, &k).map(Some),
@@ -351,7 +342,9 @@ impl PairingStore {
         let pending = load(&self.pending_path(platform));
         let key = pending
             .iter()
-            .find(|(k, e)| e.get("hash").is_some() && ct_eq(&k.to_lowercase(), &rid))
+            .find(|(k, e)| {
+                e.get("hash").is_some() && hermes_core::secrets_match(&k.to_lowercase(), &rid)
+            })
             .map(|(k, _)| k.clone());
         match key {
             Some(k) => self.finish(platform, pending, &k).map(Some),

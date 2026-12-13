@@ -7,14 +7,14 @@
 //! platforms (`crate::runner`), cron. Canonical `hermes-gateway-v1` methods dispatch through
 //! [`Authority::dispatch`].
 
+use crate::Guard;
 use crate::agent::{
     AgentControl, AgentFactory, AgentSpec, ApprovalHook, ClarifyHook, ClarifyQuestion,
     ClarifyResponse, SessionAgent, TurnRequest,
 };
-use crate::{Guard, hex};
 
 mod features;
-use hermes_state::now;
+use hermes_core::now;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, VecDeque};
@@ -745,7 +745,7 @@ impl Authority {
             return Ok(a.sequence);
         };
         let payload = json!({"text": a.text}).to_string();
-        let digest = hex(&Sha256::digest(payload.as_bytes()));
+        let digest = hermes_core::hex(&Sha256::digest(payload.as_bytes()));
         let a = a.clone();
         let epoch = self.authority_epoch;
         store

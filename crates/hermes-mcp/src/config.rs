@@ -10,7 +10,6 @@ use tracing::{error, warn};
 use crate::errors::McpError;
 use crate::policy::config_cost_policy;
 use crate::security::validate_mcp_server_entry;
-use crate::util::{fnmatch, py_json_compact_sorted, sha256_hex, truthy};
 
 /// `${VAR}` / tool-name lookup supplied by the embedder.
 pub type EnvLookup = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
@@ -179,7 +178,7 @@ pub fn matches_name_filter(tool: &str, patterns: &HashSet<String>) -> bool {
         || patterns
             .iter()
             .filter(|p| p.contains(['*', '?', '[']))
-            .any(|p| fnmatch(tool, p))
+            .any(|p| hermes_core::fnmatch::fnmatchcase(tool, p))
 }
 
 /// One `mcp_servers.<name>` entry: the raw config (templates intact) and the rendered one.
@@ -299,7 +298,9 @@ impl ServerConfig {
     }
 
     pub fn single_instance(&self) -> bool {
-        truthy(self.cfg.get("single_instance"))
+        self.cfg
+            .get("single_instance")
+            .is_some_and(hermes_core::config::truthy)
     }
 
     pub fn events_enabled(&self) -> bool {
@@ -307,11 +308,15 @@ impl ServerConfig {
     }
 
     pub fn skip_preflight(&self) -> bool {
-        truthy(self.cfg.get("skip_preflight"))
+        self.cfg
+            .get("skip_preflight")
+            .is_some_and(hermes_core::config::truthy)
     }
 
     pub fn strict_redirect_headers(&self) -> bool {
-        truthy(self.cfg.get("strict_redirect_headers"))
+        self.cfg
+            .get("strict_redirect_headers")
+            .is_some_and(hermes_core::config::truthy)
     }
 
     pub fn tool_filter(&self) -> ToolFilter {
@@ -382,7 +387,7 @@ impl ServerConfig {
         let Value::Object(map) = raw else {
             return ignore(format!(
                 "must be a mapping with 'name' and 'value'/'value_from' keys (got {})",
-                crate::errors::py_type_name(raw)
+                hermes_core::pyjson::py_type_name(raw)
             ));
         };
         let name = match map.get("name").and_then(Value::as_str).map(str::trim) {
@@ -419,7 +424,13 @@ impl ServerConfig {
             .filter(|(k, _)| !VIEW_POLICY_KEYS.contains(&k.as_str()))
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
-        sha256_hex(py_json_compact_sorted(&Value::Object(non_view)).as_bytes())
+        hermes_core::sha256_hex(
+            hermes_core::pyjson::dumps(
+                &Value::Object(non_view),
+                hermes_core::pyjson::Style::DEFAULT.sorted().compact(),
+            )
+            .as_bytes(),
+        )
     }
 
     /// Digest of the view-policy keys: a change is hot-applied without reconnecting.
@@ -430,7 +441,13 @@ impl ServerConfig {
             .filter(|(k, _)| VIEW_POLICY_KEYS.contains(&k.as_str()))
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
-        sha256_hex(py_json_compact_sorted(&Value::Object(view)).as_bytes())
+        hermes_core::sha256_hex(
+            hermes_core::pyjson::dumps(
+                &Value::Object(view),
+                hermes_core::pyjson::Style::DEFAULT.sorted().compact(),
+            )
+            .as_bytes(),
+        )
     }
 }
 
@@ -459,11 +476,13 @@ pub fn config_fingerprint(cfg: &Map<String, Value>) -> String {
             }
             _ => Vec::new(),
         };
-        items.sort_by_key(py_json_compact_sorted);
+        items.sort_by_key(|v| {
+            hermes_core::pyjson::dumps(v, hermes_core::pyjson::Style::DEFAULT.sorted().compact())
+        });
         Value::Array(items)
     };
     let or_empty_list = |v: Option<&Value>| {
-        if truthy(v) {
+        if v.is_some_and(hermes_core::config::truthy) {
             v.cloned().unwrap_or(Value::Null)
         } else {
             Value::Array(Vec::new())
@@ -477,7 +496,14 @@ pub fn config_fingerprint(cfg: &Map<String, Value>) -> String {
         "tools_include": sorted("include"),
         "tools_exclude": sorted("exclude"),
     });
-    sha256_hex(py_json_compact_sorted(&payload).as_bytes())[..16].to_owned()
+    hermes_core::sha256_hex(
+        hermes_core::pyjson::dumps(
+            &payload,
+            hermes_core::pyjson::Style::DEFAULT.sorted().compact(),
+        )
+        .as_bytes(),
+    )[..16]
+        .to_owned()
 }
 
 static ENV_VAR_PATTERN: LazyLock<regex::Regex> =
@@ -496,8 +522,8 @@ fn workspace_folder() -> String {
 }
 
 fn home_dir_string() -> String {
-    std::env::var("HOME")
-        .or_else(|_| std::env::var("USERPROFILE"))
+    std::env::home_dir()
+        .map(|h| h.to_string_lossy().into_owned())
         .unwrap_or_default()
 }
 

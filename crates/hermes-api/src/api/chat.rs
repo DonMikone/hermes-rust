@@ -149,7 +149,7 @@ pub async fn chat_completions(
             .find(|m| m["role"] == "user")
             .map(|m| match &m["content"] {
                 Value::String(s) => s.clone(),
-                other => util::py_dumps_unicode(other),
+                other => hermes_core::pyjson::dumps(other, hermes_core::pyjson::Style::UNICODE),
             })
             .unwrap_or_default();
         util::derive_chat_session_id(system.as_deref(), &first_user)

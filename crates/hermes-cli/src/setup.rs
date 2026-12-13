@@ -8,63 +8,63 @@ use std::io::{BufRead, IsTerminal, Write};
 use std::path::Path;
 
 /// Memory/USER size presets (chars): (label, memory, user).
-pub const SIZE_PRESETS: [(&str, usize, usize); 3] = [
+pub(crate) const SIZE_PRESETS: [(&str, usize, usize); 3] = [
     ("Small", 2200, 1375),
     ("Medium", 4400, 2750),
     ("Large", 8800, 5500),
 ];
 
 /// Chars per token for the preset estimate.
-pub const CHARS_PER_TOKEN: f64 = 2.75;
+pub(crate) const CHARS_PER_TOKEN: f64 = 2.75;
 
 /// Env var holding a custom endpoint's key (`model.api_key: ${HERMES_MODEL_API_KEY}`).
 // ponytail: upstream derives a per-endpoint `HERMES_CUSTOM_<HOST>_<HASH>_API_KEY`; one shared
 // variable covers the single custom endpoint the wizard configures.
-pub const CUSTOM_KEY_ENV: &str = "HERMES_MODEL_API_KEY";
+pub(crate) const CUSTOM_KEY_ENV: &str = "HERMES_MODEL_API_KEY";
 
 /// A messaging platform answer.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct PlatformAnswer {
-    pub token: String,
-    pub allowed_users: String,
+pub(crate) struct PlatformAnswer {
+    pub(crate) token: String,
+    pub(crate) allowed_users: String,
 }
 
 /// Every onboarding answer (`None` = question skipped / keep current).
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Answers {
-    pub provider: Option<String>,
-    pub api_key: Option<String>,
-    pub model: Option<String>,
+pub(crate) struct Answers {
+    pub(crate) provider: Option<String>,
+    pub(crate) api_key: Option<String>,
+    pub(crate) model: Option<String>,
     /// `custom` provider endpoint.
-    pub base_url: Option<String>,
+    pub(crate) base_url: Option<String>,
     /// `builtin | okf | sqlite`.
-    pub memory_backend: Option<String>,
+    pub(crate) memory_backend: Option<String>,
     /// (memory_char_limit, user_char_limit).
-    pub sizes: Option<(usize, usize)>,
-    pub concise: Option<bool>,
+    pub(crate) sizes: Option<(usize, usize)>,
+    pub(crate) concise: Option<bool>,
     /// `Some(None)` = disabled; `Some(Some((host, port)))` = enabled.
-    pub webui: Option<Option<(String, u16)>>,
+    pub(crate) webui: Option<Option<(String, u16)>>,
     /// (quant, language).
-    pub stt: Option<(String, String)>,
-    pub telegram: Option<PlatformAnswer>,
-    pub discord: Option<PlatformAnswer>,
+    pub(crate) stt: Option<(String, String)>,
+    pub(crate) telegram: Option<PlatformAnswer>,
+    pub(crate) discord: Option<PlatformAnswer>,
 }
 
 /// What applying the answers changes.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Plan {
+pub(crate) struct Plan {
     /// Dotted config key → value.
-    pub config: Vec<(String, Value)>,
+    pub(crate) config: Vec<(String, Value)>,
     /// `.env` key → value.
-    pub env: Vec<(String, String)>,
+    pub(crate) env: Vec<(String, String)>,
     /// Switch the memory backend (with import).
-    pub memory_backend: Option<String>,
+    pub(crate) memory_backend: Option<String>,
     /// Run `stt install --quant Q` with this default language.
-    pub stt_install: Option<(String, String)>,
+    pub(crate) stt_install: Option<(String, String)>,
 }
 
 /// The `.env` variable a provider's API key goes to.
-pub fn key_env_for(provider: &str) -> Option<String> {
+pub(crate) fn key_env_for(provider: &str) -> Option<String> {
     if provider == "custom" {
         return Some(CUSTOM_KEY_ENV.into());
     }
@@ -72,7 +72,7 @@ pub fn key_env_for(provider: &str) -> Option<String> {
 }
 
 /// Answers → config/env diff (pure).
-pub fn plan(a: &Answers, current_backend: &str) -> Plan {
+pub(crate) fn plan(a: &Answers, current_backend: &str) -> Plan {
     let mut p = Plan::default();
     if let Some(provider) = &a.provider {
         p.config.push(("model.provider".into(), json!(provider)));
@@ -166,12 +166,12 @@ pub fn plan(a: &Answers, current_backend: &str) -> Plan {
 }
 
 /// `~N tokens` for a char budget.
-pub fn token_estimate(chars: usize) -> usize {
+pub(crate) fn token_estimate(chars: usize) -> usize {
     (chars as f64 / CHARS_PER_TOKEN).round() as usize
 }
 
 /// Apply a plan to `home`.
-pub fn apply(home: &Path, plan: &Plan) -> Result<(), String> {
+pub(crate) fn apply(home: &Path, plan: &Plan) -> Result<(), String> {
     for (k, v) in &plan.env {
         hermes_core::dotenv::save_env_value(home, k, v)?;
     }
@@ -445,13 +445,13 @@ fn q_platforms(a: &mut Answers) {
 
 /// Options of [`run_wizard`].
 #[derive(Clone, Debug, Default)]
-pub struct WizardOptions {
-    pub non_interactive: bool,
-    pub reset: bool,
+pub(crate) struct WizardOptions {
+    pub(crate) non_interactive: bool,
+    pub(crate) reset: bool,
 }
 
 /// The full wizard (also the first-run onboarding).
-pub fn run_wizard(home: &Path, o: &WizardOptions) -> i32 {
+pub(crate) fn run_wizard(home: &Path, o: &WizardOptions) -> i32 {
     let _ = hermes_core::home::ensure_hermes_home(home);
     if o.reset {
         let path = hermes_core::config::config_path(home);
@@ -515,7 +515,7 @@ fn finish(home: &Path, a: &Answers) -> i32 {
 }
 
 /// One wizard section (`setup <section>`, `hermes-rs model`, `gateway setup`).
-pub fn run_section(home: &Path, section: &str) -> i32 {
+pub(crate) fn run_section(home: &Path, section: &str) -> i32 {
     if !std::io::stdin().is_terminal() {
         eprintln!("Error: setup {section} needs an interactive terminal.");
         return 1;
@@ -538,7 +538,7 @@ pub fn run_section(home: &Path, section: &str) -> i32 {
 }
 
 /// Entry.
-pub fn run(home: &Path, a: SetupArgs) -> i32 {
+pub(crate) fn run(home: &Path, a: SetupArgs) -> i32 {
     if let Some(s) = &a.section {
         return run_section(home, s);
     }

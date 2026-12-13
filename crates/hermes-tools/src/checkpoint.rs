@@ -9,10 +9,10 @@
 //! [`DEFAULT_EXCLUDES`]. Git runs with `GIT_DIR`/`GIT_WORK_TREE`/`GIT_INDEX_FILE` and the user's
 //! global/system config disabled, so nothing leaks into the project.
 
-use crate::files::tracking::hex;
-use crate::files::v4a::py_repr;
 use hermes_core::Config;
-use hermes_state::now;
+use hermes_core::fnmatch::fnmatchcase;
+use hermes_core::fsutil::{Mode, atomic_write};
+use hermes_core::now;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
@@ -108,13 +108,13 @@ pub fn validate_commit_hash(h: &str) -> Option<String> {
     if h.starts_with('-') {
         return Some(format!(
             "Invalid commit hash (must not start with '-'): {}",
-            py_repr(h)
+            hermes_core::pyjson::py_repr_str(h)
         ));
     }
     if !(4..=64).contains(&h.len()) || !h.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Some(format!(
             "Invalid commit hash (expected 4-64 hex characters): {}",
-            py_repr(h)
+            hermes_core::pyjson::py_repr_str(h)
         ));
     }
     None
@@ -128,14 +128,14 @@ pub fn validate_file_path(file_path: &str, working_dir: &Path) -> Option<String>
     if Path::new(file_path).is_absolute() {
         return Some(format!(
             "File path must be relative, got absolute path: {}",
-            py_repr(file_path)
+            hermes_core::pyjson::py_repr_str(file_path)
         ));
     }
     let root = normalize(working_dir);
     if !normalize(&root.join(file_path)).starts_with(&root) {
         return Some(format!(
             "File path escapes the working directory via traversal: {}",
-            py_repr(file_path)
+            hermes_core::pyjson::py_repr_str(file_path)
         ));
     }
     None
@@ -152,7 +152,7 @@ fn normalize(p: &Path) -> PathBuf {
 /// `_project_hash`: `sha256(abs_path)[:16]`.
 pub fn project_hash(working_dir: &Path) -> String {
     let d = Sha256::digest(normalize(working_dir).to_string_lossy().as_bytes());
-    hex(&d)[..16].to_string()
+    hermes_core::hex(&d)[..16].to_string()
 }
 
 fn ref_name(dir_hash: &str) -> String {
@@ -170,7 +170,7 @@ fn hash_file(p: &Path) -> Option<String> {
         }
         h.update(&buf[..n]);
     }
-    Some(hex(&h.finalize()))
+    Some(hermes_core::hex(&h.finalize()))
 }
 
 /// `_store_pathspecs`: the base and its lock file relative to `working_dir` (empty when outside).
@@ -245,36 +245,10 @@ fn too_broad(abs_dir: &Path) -> bool {
     if abs_dir == Path::new("/") {
         return true;
     }
-    let Some(home) = std::env::var_os("HOME").map(|h| normalize(Path::new(&h))) else {
+    let Some(home) = std::env::home_dir().map(|h| normalize(&h)) else {
         return false;
     };
     home.ancestors().any(|a| a == abs_dir)
-}
-
-/// Minimal `fnmatch.fnmatchcase` (`*`, `?`) for the default exclude patterns.
-fn fnmatch(name: &str, pat: &str) -> bool {
-    let (n, p): (Vec<char>, Vec<char>) = (name.chars().collect(), pat.chars().collect());
-    let (mut i, mut j, mut star, mut mark) = (0usize, 0usize, None::<usize>, 0usize);
-    while i < n.len() {
-        if j < p.len() && (p[j] == '?' || p[j] == n[i]) {
-            i += 1;
-            j += 1;
-        } else if j < p.len() && p[j] == '*' {
-            star = Some(j);
-            mark = i;
-            j += 1;
-        } else if let Some(s) = star {
-            j = s + 1;
-            mark += 1;
-            i = mark;
-        } else {
-            return false;
-        }
-    }
-    while j < p.len() && p[j] == '*' {
-        j += 1;
-    }
-    j == p.len()
 }
 
 /// `_dir_file_count`: checkpoint candidates, pruning the default excludes (stops past the cap).
@@ -296,10 +270,10 @@ fn dir_file_count(root: &Path) -> usize {
             let name = e.file_name().to_string_lossy().into_owned();
             let Ok(ft) = e.file_type() else { continue };
             if ft.is_dir() {
-                if !dirs.iter().chain(&files).any(|p| fnmatch(&name, p)) {
+                if !dirs.iter().chain(&files).any(|p| fnmatchcase(&name, p)) {
                     stack.push(e.path());
                 }
-            } else if !files.iter().any(|p| fnmatch(&name, p)) {
+            } else if !files.iter().any(|p| fnmatchcase(&name, p)) {
                 count += 1;
             }
             if count > MAX_FILES {
@@ -628,11 +602,11 @@ fn save_ledger(store: &Path, dir_hash: &str, mut ledger: Map<String, Value>) {
         ledger = items.into_iter().collect();
     }
     let p = ledger_path(store, dir_hash);
-    let _ = fs::create_dir_all(p.parent().unwrap_or(store));
-    let tmp = p.with_extension("json.tmp");
-    if fs::write(&tmp, Value::Object(ledger).to_string()).is_ok() {
-        let _ = fs::rename(&tmp, &p);
-    }
+    let _ = atomic_write(
+        &p,
+        Value::Object(ledger).to_string().as_bytes(),
+        Mode::Preserve,
+    );
 }
 
 /// `store_lock`: one whole operation at a time across processes (non-blocking; busy → error).
@@ -930,7 +904,7 @@ impl CheckpointManager {
             ".hg",
             "Gemfile",
         ];
-        let home = std::env::var_os("HOME").map(|h| normalize(Path::new(&h)));
+        let home = std::env::home_dir().map(|h| normalize(&h));
         let broad = |p: &Path| home.as_ref().is_some_and(|h| h.ancestors().any(|a| a == p));
         let mut check = candidate.clone();
         while let Some(parent) = check.parent().map(Path::to_path_buf) {

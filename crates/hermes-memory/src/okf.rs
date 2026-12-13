@@ -12,8 +12,8 @@ use unicode_normalization::UnicodeNormalization;
 use yaml_rust2::{Yaml, YamlLoader};
 
 use crate::articles::Article;
-use crate::fsutil;
 use crate::{Target, articles};
+use hermes_core::fsutil::{Mode, atomic_write};
 
 const MAX_SLUG: usize = 64;
 const ROOT_FRONTMATTER: &str = "---\nokf_version: \"0.3\"\ntitle: Hermes memory\ndescription: Agent notes and user facts that Hermes keeps across sessions.\n---\n";
@@ -198,7 +198,11 @@ impl Okf {
 
     fn save_usage(&self, usage: &BTreeMap<String, Usage>) -> io::Result<()> {
         let json = serde_json::to_string_pretty(usage).map_err(io::Error::other)?;
-        fsutil::atomic_write(&self.root.join(".usage.json"), json.as_bytes(), ".usage_")
+        atomic_write(
+            &self.root.join(".usage.json"),
+            json.as_bytes(),
+            Mode::OverwriteAs(0o600),
+        )
     }
 
     fn read_concept(
@@ -321,7 +325,11 @@ impl Okf {
         body: &str,
     ) -> io::Result<()> {
         let text = format!("{}\n{}\n", fm.render(), body.trim());
-        fsutil::atomic_write(&self.path(target, slug), text.as_bytes(), ".okf_")
+        atomic_write(
+            &self.path(target, slug),
+            text.as_bytes(),
+            Mode::OverwriteAs(0o600),
+        )
     }
 
     fn generated(now: &str) -> String {
@@ -506,7 +514,7 @@ impl Okf {
             }
             out.push_str(&format!("\n{heading}\n{entry}"));
         }
-        fsutil::atomic_write(&path, out.as_bytes(), ".log_")
+        atomic_write(&path, out.as_bytes(), Mode::OverwriteAs(0o600))
     }
 
     /// Regenerate `index.md` of the root (keeping its frontmatter) and of both folders.
@@ -530,10 +538,10 @@ impl Okf {
                     a.description
                 ));
             }
-            fsutil::atomic_write(
+            atomic_write(
                 &self.root.join(folder(t)).join("index.md"),
                 index.as_bytes(),
-                ".index_",
+                Mode::OverwriteAs(0o600),
             )?;
             let what = match t {
                 Target::Memory => {
@@ -553,10 +561,10 @@ impl Okf {
             .ok()
             .and_then(|text| split_frontmatter(&text).map(|(fm, _)| format!("---\n{fm}---\n")))
             .unwrap_or_else(|| ROOT_FRONTMATTER.to_owned());
-        fsutil::atomic_write(
+        atomic_write(
             &path,
             format!("{frontmatter}\n{root_body}").as_bytes(),
-            ".index_",
+            Mode::OverwriteAs(0o600),
         )
     }
 }

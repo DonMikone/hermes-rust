@@ -12,7 +12,7 @@ use chrono::{DateTime, FixedOffset, Local, NaiveDateTime, TimeZone, Utc};
 use hermes_core::Config;
 use serde_json::Value;
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// Kurz-Modus block (`hermes_rs.agent.concise`), placed right after the SOUL/identity section.
 pub const CONCISE_BLOCK: &str = "## Response style\nAnswer as briefly and precisely as possible without omitting relevant information.\nContent over grammar: fragments and bullet points are fine.\nUse as few words as possible. Be exact. No filler, no preamble, no rambling, no repetition.\nAlways reply in the language the user writes in.";
@@ -465,13 +465,6 @@ fn uname_release() -> String {
     String::new()
 }
 
-fn user_home() -> PathBuf {
-    std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(PathBuf::from)
-        .unwrap_or_default()
-}
-
 /// The terminal backend (`TERMINAL_ENV`, bridged from `terminal.backend`).
 pub fn terminal_backend(config: &Config, env: &dyn Fn(&str) -> Option<String>) -> String {
     env("TERMINAL_ENV")
@@ -505,7 +498,10 @@ pub fn environment_hints(
         let scratch = home.join("cache").join("scratch");
         let lines = [
             format!("Host: {}", host_label()),
-            format!("User home directory: {}", user_home().display()),
+            format!(
+                "User home directory: {}",
+                std::env::home_dir().unwrap_or_default().display()
+            ),
             format!("Current working directory: {}", cwd.display()),
             format!(
                 "Scratch directory: {} (TMPDIR points here; write temporary files and probes there, never under the system temp dir; entries idle for 24h are pruned)",
@@ -588,25 +584,10 @@ pub fn timestamp_line(i: &PromptInputs) -> String {
     line
 }
 
-/// `get_default_hermes_root` (the parent of `profiles/<name>` homes).
-fn default_root(home: &Path) -> PathBuf {
-    match home.parent() {
-        Some(p) if p.file_name().is_some_and(|n| n == "profiles") => p
-            .parent()
-            .map(Path::to_path_buf)
-            .unwrap_or_else(|| home.to_path_buf()),
-        _ => home.to_path_buf(),
-    }
-}
-
 /// `_active_profile_line`.
 pub fn active_profile_line(home: &Path) -> String {
-    let root = default_root(home);
-    let profile = home
-        .parent()
-        .filter(|p| p.file_name().is_some_and(|n| n == "profiles"))
-        .and_then(|_| home.file_name())
-        .map(|n| n.to_string_lossy().into_owned());
+    let root = hermes_core::home::profile_layout_root(home);
+    let profile = hermes_core::home::profile_layout_name(home);
     match profile {
         None => format!(
             "Active Hermes profile: default. Other profiles (if any) live under {}/profiles/<name>/. Each profile has its own skills/, plugins/, cron/, and memories/ that affect a different session than this one. Do not modify another profile's skills/plugins/cron/memories unless the user explicitly directs you to.",

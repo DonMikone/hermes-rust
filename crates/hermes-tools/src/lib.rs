@@ -14,7 +14,6 @@ pub mod env_passthrough;
 pub mod files;
 pub mod fuzzy_match;
 pub mod memory_tool;
-pub mod pyjson;
 pub mod redact;
 pub mod registry;
 pub mod results;

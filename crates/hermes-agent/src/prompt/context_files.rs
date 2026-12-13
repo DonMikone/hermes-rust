@@ -192,16 +192,11 @@ fn git_root(start: &Path) -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
-fn user_home() -> Option<PathBuf> {
-    std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(PathBuf::from)
-        .and_then(|h| std::fs::canonicalize(h).ok())
-}
-
 /// `_containment_root`: a root at or above `$HOME` narrows to the file's own directory.
 fn containment_root(anchor: &Path, directory: &Path) -> PathBuf {
-    let wide = user_home().is_none_or(|h| h.starts_with(anchor));
+    let wide = std::env::home_dir()
+        .and_then(|h| std::fs::canonicalize(h).ok())
+        .is_none_or(|h| h.starts_with(anchor));
     if wide {
         directory.to_path_buf()
     } else {

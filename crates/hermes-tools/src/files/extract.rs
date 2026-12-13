@@ -32,8 +32,8 @@ pub fn extract(data: &[u8], path: &str) -> Result<String, String> {
     if data.len() as u64 > MAX_DOCUMENT_BYTES {
         return Err(format!(
             "Document too large to convert ({} bytes, limit is {})",
-            super::ops::group(data.len() as u64),
-            super::ops::group(MAX_DOCUMENT_BYTES)
+            hermes_core::group_thousands(data.len() as u64),
+            hermes_core::group_thousands(MAX_DOCUMENT_BYTES)
         ));
     }
     match super::safety::splitext_lower(path).as_str() {
@@ -404,7 +404,7 @@ fn output_text(o: &Value) -> String {
             if let Some(h) = get(&data, "text/html") {
                 return format!(
                     "[text/html output — {} chars, omitted]",
-                    super::ops::group(source_text(&h).chars().count() as u64)
+                    hermes_core::group_thousands(source_text(&h).chars().count() as u64)
                 );
             }
             let names: Vec<String> = data.drain(..).map(|(k, _)| k).collect();
@@ -479,7 +479,7 @@ fn notebook(data: &[u8]) -> Result<String, String> {
                 joined = joined.chars().take(20_000).collect::<String>()
                     + &format!(
                         "\n… [{} output chars truncated]",
-                        super::ops::group(omitted as u64)
+                        hermes_core::group_thousands(omitted as u64)
                     );
             }
             if !joined.is_empty() {
@@ -965,7 +965,7 @@ fn sqlite_cell(v: rusqlite::types::ValueRef) -> String {
         ValueRef::Null => return "NULL".into(),
         ValueRef::Blob(b) => return format!("<blob {} bytes>", b.len()),
         ValueRef::Integer(i) => i.to_string(),
-        ValueRef::Real(f) => crate::pyjson::py_float(f),
+        ValueRef::Real(f) => hermes_core::pyjson::py_float(f),
         ValueRef::Text(t) => String::from_utf8_lossy(t).into_owned(),
     };
     let text = text.replace('|', "\\|").replace('\n', " ");
@@ -1040,7 +1040,7 @@ fn sqlite_render(path: &std::path::Path) -> Result<String, String> {
         out.push(String::new());
         out.push(format!(
             "## {name}  ({} rows)",
-            super::ops::group(count.max(0) as u64)
+            hermes_core::group_thousands(count.max(0) as u64)
         ));
         out.push(sql.trim().to_owned());
         let mut st = con

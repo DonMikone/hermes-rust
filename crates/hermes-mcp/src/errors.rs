@@ -267,7 +267,7 @@ pub fn validate_remote_url(server: &str, url: Option<&Value>) -> Result<String, 
         Some(other) => {
             return Err(bad(format!(
                 "expected a string, got {}",
-                py_type_name(other)
+                hermes_core::pyjson::py_type_name(other)
             )));
         }
         None => return Err(bad("expected a string, got NoneType".into())),
@@ -308,18 +308,6 @@ pub fn validate_remote_url(server: &str, url: Option<&Value>) -> Result<String, 
         return Err(bad(format!("missing hostname ('{stripped}')")));
     }
     Ok(stripped.to_owned())
-}
-
-pub(crate) fn py_type_name(value: &Value) -> &'static str {
-    match value {
-        Value::Null => "NoneType",
-        Value::Bool(_) => "bool",
-        Value::Number(n) if n.is_f64() => "float",
-        Value::Number(_) => "int",
-        Value::String(_) => "str",
-        Value::Array(_) => "list",
-        Value::Object(_) => "dict",
-    }
 }
 
 /// Remedy-naming error when stderr shows a Node native-addon ABI mismatch (`errors.py::node_abi_error`).

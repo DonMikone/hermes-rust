@@ -71,7 +71,7 @@ pub fn list_row(mut row: Map<String, Value>, profile: &str, now: f64) -> Value {
 /// `_conditional_list_response`: content ETag + `If-None-Match` → 304.
 fn conditional(headers: &HeaderMap, payload: &Value) -> Response {
     let body = serde_json::to_vec(payload).unwrap_or_default();
-    let etag = format!("\"{}\"", util::sha256_hex(&body));
+    let etag = format!("\"{}\"", hermes_core::sha256_hex(&body));
     let hit = headers
         .get("if-none-match")
         .and_then(|v| v.to_str().ok())
@@ -132,7 +132,7 @@ async fn list(State(st): State<DashState>, headers: HeaderMap, Query(q): Q) -> R
         min_message_count: num("min_messages", 0).max(0),
         ..Default::default()
     };
-    let now = util::now();
+    let now = hermes_core::now();
     let rows = store.list_sessions_rich(&opts).unwrap_or_default();
     let total = store.session_count(&opts).unwrap_or(0);
     let sessions: Vec<Value> = rows
@@ -160,7 +160,7 @@ async fn search(State(st): State<DashState>, Query(q): Q) -> Response {
         return json_response(200, json!({"results": []}), &[]);
     };
     let profile = profile_label(&home);
-    let now = util::now();
+    let now = hermes_core::now();
     let mut seen: Vec<String> = Vec::new();
     let mut results = Vec::new();
     let mut add = |sid: &str, payload: Map<String, Value>, results: &mut Vec<Value>| {
@@ -373,7 +373,11 @@ async fn detail_route(
     };
     let sid = store.resolve_session_id(&id).ok().flatten().unwrap_or(id);
     match store.get_session(&sid) {
-        Ok(Some(row)) => json_response(200, list_row(row, &profile_label(&home), util::now()), &[]),
+        Ok(Some(row)) => json_response(
+            200,
+            list_row(row, &profile_label(&home), hermes_core::now()),
+            &[],
+        ),
         _ => detail(404, NOT_FOUND),
     }
 }

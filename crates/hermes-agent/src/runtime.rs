@@ -74,7 +74,7 @@ pub fn task_setting(config: &Config, task: &str, key: &str) -> String {
     config
         .get(&format!("auxiliary.{task}.{key}"))
         .filter(|v| !v.is_null())
-        .map(hermes_core::config::py_display)
+        .map(hermes_core::pyjson::py_str)
         .unwrap_or_default()
         .trim()
         .to_string()
@@ -191,7 +191,7 @@ impl ProviderRuntime {
         };
         let mut bound: Option<Active> = None;
         let now = self.now();
-        let now_wall = hermes_state::now();
+        let now_wall = hermes_core::now();
         let sw = self
             .fallback
             .try_activate(reason, reset_at, now, now_wall, |entry| {

@@ -66,7 +66,9 @@ pub fn sanitize_persisted_error(error: Option<&str>) -> Option<String> {
 pub fn scrub_retained_stamps(job: &mut Job) {
     for key in ["last_failure", "last_fire_error"] {
         if let Some(Value::Object(stamp)) = job.get_mut(key)
-            && let Some(d) = stamp.get("detail").filter(|d| crate::jobs::truthy(Some(d)))
+            && let Some(d) = stamp
+                .get("detail")
+                .filter(|d| hermes_core::config::truthy(d))
         {
             let text = match d {
                 Value::String(s) => s.clone(),
@@ -251,24 +253,6 @@ pub fn generic_failure_notice(home: &str, job_name: &str, job_id: &str, cleaned:
     )
 }
 
-pub fn delivery_failed_notice(
-    home: &str,
-    job_name: &str,
-    job_id: &str,
-    reason: &str,
-    uncertain: bool,
-) -> String {
-    let outcome = if uncertain {
-        "its result may not have been delivered"
-    } else {
-        "delivering its result failed"
-    };
-    format!(
-        "⚠️ Cron '{job_name}' ran, but {outcome}: {reason}. The output is saved under {}; see `hermes cron runs {job_id}`, or change where it goes with `hermes cron edit {job_id} --deliver <target>`.",
-        output_dir_display(home, job_id)
-    )
-}
-
 pub fn script_timeout_notice(home: &str, job_name: &str, job_id: &str) -> String {
     format!(
         "⚠️ Cron '{job_name}' failed: its script timed out. No model was invoked. Check the script's output under {} or `hermes cron runs {job_id}`, then run it again with `hermes cron run {job_id}`.",
@@ -432,7 +416,7 @@ pub fn summarize_failure(
     if IDLE.is_match(&text.to_lowercase()) {
         return inactivity_notice(home, &job_name, &job_id);
     }
-    if !crate::jobs::truthy(job.get("no_agent"))
+    if !job.get("no_agent").is_some_and(hermes_core::config::truthy)
         && let Some(n) = provider_notice
     {
         return n;

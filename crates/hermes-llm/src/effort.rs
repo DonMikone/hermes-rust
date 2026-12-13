@@ -30,7 +30,6 @@ pub const GLM52_EFFORTS: &[&str] = &["high", "max"];
 pub const GLM53_EFFORTS: &[&str] = &["low", "medium", "high", "max"];
 pub const DEEPSEEK_V4_EFFORTS: &[&str] = &["low", "medium", "high", "max"];
 pub const OLLAMA_CLOUD_EFFORTS: &[&str] = &["none", "low", "medium", "high", "max"];
-pub const META_AI_EFFORTS: &[&str] = &["minimal", "low", "medium", "high", "xhigh"];
 
 fn ladder_idx(level: &str) -> Option<usize> {
     EFFORT_LADDER.iter().position(|l| *l == level)
@@ -103,9 +102,7 @@ pub fn effort_field(cfg: Option<&Value>) -> String {
 pub fn py_str(v: &Value) -> String {
     match v {
         Value::Null | Value::Bool(false) => String::new(),
-        Value::String(s) => s.clone(),
-        Value::Bool(true) => "True".into(),
-        other => other.to_string(),
+        other => hermes_core::pyjson::py_str(other),
     }
 }
 

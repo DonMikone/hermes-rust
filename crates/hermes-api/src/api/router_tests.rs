@@ -1634,10 +1634,10 @@ async fn runs_sweep_drops_old_terminal_runs() {
         .await;
     let run_id = v["run_id"].as_str().unwrap().to_string();
     wait_run(&h, &run_id).await;
-    h.state.runs.sweep(crate::util::now() + 10.0);
+    h.state.runs.sweep(hermes_core::now() + 10.0);
     let (s, _) = h.json("GET", &format!("/v1/runs/{run_id}"), None).await;
     assert_eq!(s, 200, "fresh runs survive");
-    h.state.runs.sweep(crate::util::now() + 7200.0);
+    h.state.runs.sweep(hermes_core::now() + 7200.0);
     let (s, st) = h.json("GET", &format!("/v1/runs/{run_id}"), None).await;
     // The durable idempotency record is per key; an unkeyed run is gone after the TTL.
     assert_eq!(

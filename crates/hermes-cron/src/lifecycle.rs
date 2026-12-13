@@ -46,16 +46,6 @@ fn is_match(re: &Regex, text: &str) -> bool {
     re.is_match(text).unwrap_or(true)
 }
 
-/// The profile a home belongs to: `<root>/profiles/<name>` → `name`, else `default`.
-pub fn profile_name_for_home(home: &Path) -> String {
-    match (home.parent(), home.file_name()) {
-        (Some(p), Some(n)) if p.file_name().is_some_and(|f| f == "profiles") => {
-            n.to_string_lossy().into_owned()
-        }
-        _ => "default".into(),
-    }
-}
-
 /// `contains_gateway_lifecycle_command`.
 /// ponytail: raw-text and profile-flag passes plus the order-independent launchctl pass only;
 /// the heredoc data exemption, the shell-tokenized splice pass and the interpreter-kill branch
@@ -104,7 +94,7 @@ pub fn resolve_runnable_script(home: &Path, script: &str) -> std::result::Result
     if script.contains('\0') {
         return Err(format!(
             "Blocked: script path contains a NUL byte: {}",
-            crate::schedule::py_repr_str(script)
+            hermes_core::pyjson::py_repr_str(script)
         ));
     }
     let raw = expand_user(script);
@@ -128,7 +118,7 @@ pub fn resolve_runnable_script(home: &Path, script: &str) -> std::result::Result
         return Err(format!(
             "Blocked: script path resolves outside the scripts directory ({}): {}",
             scripts_resolved.display(),
-            crate::schedule::py_repr_str(script)
+            hermes_core::pyjson::py_repr_str(script)
         ));
     }
     if !path.exists() {
@@ -180,7 +170,7 @@ pub fn resolve_cron_interpreter(interpreter: &str) -> std::result::Result<PathBu
     if !resolved.is_absolute() {
         return Err(format!(
             "Interpreter must be an absolute or ~-prefixed path (got {}). Bare names like 'python3' are not stable across PATH changes.",
-            crate::schedule::py_repr_str(raw)
+            hermes_core::pyjson::py_repr_str(raw)
         ));
     }
     let meta = match std::fs::metadata(&resolved) {
@@ -191,7 +181,7 @@ pub fn resolve_cron_interpreter(interpreter: &str) -> std::result::Result<PathBu
         Err(e) => {
             return Err(format!(
                 "Unable to resolve interpreter path {}: {e}",
-                crate::schedule::py_repr_str(raw)
+                hermes_core::pyjson::py_repr_str(raw)
             ));
         }
     };
@@ -287,7 +277,10 @@ pub fn check_gateway_lifecycle(home: &Path, prompt: &str, script: Option<&str>) 
             "Blocked: the lifecycle guard could not scan this cron job or referenced script: {r}. Nothing in the job is known to contain a gateway lifecycle command, but a script the job executes must be scannable (a regular text file under 1 MiB) before it can run."
         )));
     }
-    if contains_gateway_lifecycle_command(&combined, &profile_name_for_home(home)) {
+    if contains_gateway_lifecycle_command(
+        &combined,
+        &hermes_core::home::profile_layout_name(home).unwrap_or_else(|| "default".into()),
+    ) {
         return Err(CronError::Invalid(
             "Blocked: cron job contains a gateway lifecycle command or persistent launchctl submit operation. This is blocked to prevent agent-driven SIGTERM-respawn loops under launchd/systemd supervision (#30719). Run `hermes gateway restart` from a shell outside the running gateway instead.".into(),
         ));
@@ -329,7 +322,7 @@ pub fn validate_job_mode_invariants(
     {
         return Err(CronError::Invalid(format!(
             "script must name a file under {display_home}/scripts/ (e.g. 'watchdog.sh'), not a shell command line: {} has no such file. Write the command into a script there and pass its filename.",
-            crate::schedule::py_repr_str(s)
+            hermes_core::pyjson::py_repr_str(s)
         )));
     }
     Ok(())

@@ -578,7 +578,10 @@ impl GatewayConfig {
                 .and_then(|t| t.get("require_mention"))
                 .is_none()
         {
-            gw.setdefault_env("TELEGRAM_REQUIRE_MENTION", py_str(rm).to_lowercase());
+            gw.setdefault_env(
+                "TELEGRAM_REQUIRE_MENTION",
+                hermes_core::pyjson::py_str(rm).to_lowercase(),
+            );
         }
         data.insert("platforms".into(), Value::Object(platforms));
         gw.apply_dict(&data);
@@ -832,14 +835,6 @@ fn csv_list(raw: &str) -> Value {
         .filter(|s| !s.is_empty())
         .map(|s| json!(s))
         .collect()
-}
-
-fn py_str(v: &Value) -> String {
-    match v {
-        Value::String(s) => s.clone(),
-        Value::Bool(b) => if *b { "True" } else { "False" }.into(),
-        other => other.to_string(),
-    }
 }
 
 const PRESENCE_KEYS: &[&str] = &[

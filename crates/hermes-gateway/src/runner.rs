@@ -21,7 +21,7 @@ use crate::runtime::{OwnerOptions, OwnerRuntime, StartError, start_owner};
 use crate::session::{SessionEntry, build_session_key, label_shared_sender};
 use crate::status;
 use crate::stream::StreamConsumer;
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::future::Future;
 use std::path::PathBuf;
@@ -1679,10 +1679,5 @@ impl Messaging {
             .platforms
             .get(platform)
             .and_then(|p| p.home_channel.clone())
-    }
-
-    /// Snapshot of the routing entry for a key.
-    pub fn routing_entry(&self, key: &str) -> Option<Map<String, Value>> {
-        self.index(key).get(key).map(|e| e.to_dict())
     }
 }

@@ -9,7 +9,7 @@ use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
 use super::safety::{self, IMAGE_EXTENSIONS};
-use super::tracking::{Version, hex};
+use super::tracking::Version;
 use crate::difflib;
 
 /// `_RAW_READ_MAX_BYTES`.
@@ -663,8 +663,8 @@ pub fn read_file_raw(path: &str) -> ReadResult {
             too_large: true,
             error: Some(format!(
                 "File is too large ({} bytes, limit is {}). Read a range with offset/limit instead.",
-                group(size),
-                group(RAW_READ_MAX_BYTES)
+                hermes_core::group_thousands(size),
+                hermes_core::group_thousands(RAW_READ_MAX_BYTES)
             )),
             ..Default::default()
         };
@@ -699,22 +699,9 @@ pub fn read_file_raw(path: &str) -> ReadResult {
     ReadResult {
         content,
         file_size: size,
-        content_sha256: Some(hex(&Sha256::digest(&data))),
+        content_sha256: Some(hermes_core::sha256_hex(&data)),
         ..Default::default()
     }
-}
-
-/// `f"{n:,}"`.
-pub fn group(n: u64) -> String {
-    let s = n.to_string();
-    let mut out = String::new();
-    for (i, c) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    out
 }
 
 fn detect_line_ending(sample: &str) -> Option<&'static str> {
@@ -858,9 +845,9 @@ pub fn write_file(
     if let Err(e) = atomic_write(p, bytes) {
         return WriteResult::err(format!("Failed to write file: {e}"));
     }
-    let sha = hex(&Sha256::digest(bytes));
+    let sha = hermes_core::sha256_hex(bytes);
     let verified = match std::fs::read(p) {
-        Ok(d) if hex(&Sha256::digest(&d)) == sha => true,
+        Ok(d) if hermes_core::sha256_hex(&d) == sha => true,
         Ok(_) => {
             return WriteResult::err(format!(
                 "Post-write verification failed for {path}: on-disk sha256 does not match the intended content. The write did not persist correctly; re-read the file and retry."
@@ -1002,7 +989,7 @@ pub fn patch_replace(
         note: (!note.is_empty()).then(|| note.join("\n")),
         writes: vec![(
             path.to_owned(),
-            Some(hex(&Sha256::digest(&data))),
+            Some(hermes_core::sha256_hex(&data)),
             w.content_sha256,
         )],
         ..Default::default()

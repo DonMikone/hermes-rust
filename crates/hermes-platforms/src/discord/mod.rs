@@ -226,7 +226,7 @@ fn truncate_component(text: &str, limit: usize) -> String {
 }
 
 fn str_of(v: Option<&Value>) -> Option<String> {
-    v.filter(|v| !v.is_null()).map(crate::util::scalar_str)
+    v.filter(|v| !v.is_null()).map(hermes_core::pyjson::py_str)
 }
 
 /// Discord display name: member nick > global name > username (discord.py `display_name`).
@@ -354,7 +354,7 @@ impl DiscordAdapter {
         let threads = std::fs::read_to_string(home.join(THREADS_FILE))
             .ok()
             .and_then(|r| serde_json::from_str::<Vec<Value>>(r.trim_start_matches('\u{feff}')).ok())
-            .map(|v| v.iter().map(crate::util::scalar_str).collect())
+            .map(|v| v.iter().map(hermes_core::pyjson::py_str).collect())
             .unwrap_or_default();
         Some(DiscordAdapter {
             inner: Arc::new(Inner {
@@ -412,7 +412,7 @@ impl Inner {
         if let Value::Bool(b) = v {
             return b;
         }
-        let t = crate::util::scalar_str(&v).trim().to_lowercase();
+        let t = hermes_core::pyjson::py_str(&v).trim().to_lowercase();
         if truthy {
             matches!(t.as_str(), "true" | "1" | "yes" | "on")
         } else {
@@ -444,7 +444,7 @@ impl Inner {
         let raw = self
             .s
             .raw("allow_bots", "DISCORD_ALLOW_BOTS")
-            .map(|v| crate::util::scalar_str(&v))
+            .map(|v| hermes_core::pyjson::py_str(&v))
             .unwrap_or_default();
         let r = raw.trim().to_lowercase();
         if r.is_empty() { "none".into() } else { r }
@@ -669,7 +669,7 @@ impl Inner {
             let roles: Vec<String> = msg
                 .pointer("/member/roles")
                 .and_then(Value::as_array)
-                .map(|r| r.iter().map(crate::util::scalar_str).collect())
+                .map(|r| r.iter().map(hermes_core::pyjson::py_str).collect())
                 .unwrap_or_default();
             let (ok, by_role) = self.is_allowed_user(&source, &roles, keys.as_ref());
             if !ok {
@@ -918,9 +918,11 @@ impl Inner {
                     bs.iter()
                         .find(|b| str_of(b.get("id")).as_deref() == Some(cid))
                         .and_then(|b| match b.get("skills").or_else(|| b.get("skill")) {
-                            Some(Value::Array(a)) => {
-                                Some(a.iter().map(crate::util::scalar_str).collect::<Vec<_>>())
-                            }
+                            Some(Value::Array(a)) => Some(
+                                a.iter()
+                                    .map(hermes_core::pyjson::py_str)
+                                    .collect::<Vec<_>>(),
+                            ),
                             Some(Value::String(s)) => Some(vec![s.clone()]),
                             _ => None,
                         })
@@ -993,7 +995,7 @@ impl Inner {
             .s
             .extra()
             .get("max_attachment_bytes")
-            .map(crate::util::scalar_str)
+            .map(hermes_core::pyjson::py_str)
             .or_else(|| self.s.env("DISCORD_MAX_ATTACHMENT_BYTES"));
         match raw.as_deref().map(str::trim) {
             None | Some("") => 32 * 1024 * 1024,
@@ -1104,11 +1106,11 @@ impl Inner {
                 .s
                 .env(&format!("DISCORD_ALLOW_MENTION_{}", name.to_uppercase()))
             {
-                return crate::util::truthy_str(&v);
+                return hermes_core::truthy_str(&v);
             }
             match am.get(key) {
                 Some(Value::Bool(b)) => *b,
-                Some(v) => crate::util::truthy_str(&crate::util::scalar_str(v)),
+                Some(v) => hermes_core::truthy_str(&hermes_core::pyjson::py_str(v)),
                 None => default,
             }
         };
@@ -1599,7 +1601,7 @@ impl Inner {
         let roles: Vec<String> = i
             .pointer("/member/roles")
             .and_then(Value::as_array)
-            .map(|r| r.iter().map(crate::util::scalar_str).collect())
+            .map(|r| r.iter().map(hermes_core::pyjson::py_str).collect())
             .unwrap_or_default();
         let keys = (src.chat_type != "dm").then(|| self.channel_keys(&src.chat_id, ch));
         let (ok, by_role) = self.is_allowed_user(src, &roles, keys.as_ref());
@@ -1652,7 +1654,11 @@ impl Inner {
                     .collect()
             })
             .unwrap_or_default();
-        let opt = |k: &str| opts.get(k).map(crate::util::scalar_str).unwrap_or_default();
+        let opt = |k: &str| {
+            opts.get(k)
+                .map(hermes_core::pyjson::py_str)
+                .unwrap_or_default()
+        };
         info!(
             "[Discord] slash '/{name}' invoked by id={:?} channel={}",
             src.user_id, src.chat_id
@@ -1677,7 +1683,7 @@ impl Inner {
                 for (a, kind, _, _, _) in args.iter() {
                     let v = if *kind == "int" {
                         opts.get(*a)
-                            .map(crate::util::scalar_str)
+                            .map(hermes_core::pyjson::py_str)
                             .unwrap_or_else(|| "7".into())
                     } else {
                         opt(a)
@@ -2107,7 +2113,7 @@ impl Inner {
                 "[Discord] Reached Discord's limit of {MAX_APP_COMMANDS} slash commands; skipped {dropped} lower-priority command(s) to keep the command sync working."
             );
         }
-        if crate::util::truthy_str(
+        if hermes_core::truthy_str(
             &self
                 .s
                 .env("DISCORD_HIDE_SLASH_COMMANDS")
@@ -2200,7 +2206,7 @@ impl Inner {
         let fingerprint = fingerprint(&payload);
         let state = self.read_sync_state();
         let entry = state.get(&app).cloned().unwrap_or(Value::Null);
-        let now = crate::util::now_secs();
+        let now = hermes_core::now();
         if entry
             .get("retry_after_until")
             .and_then(Value::as_f64)
@@ -2243,14 +2249,14 @@ impl Inner {
                 );
                 self.write_sync_state(
                     &app,
-                    json!({"fingerprint": fingerprint, "last_attempt_at": crate::util::now_secs(), "last_success_at": crate::util::now_secs(), "summary": summary}),
+                    json!({"fingerprint": fingerprint, "last_attempt_at": hermes_core::now(), "last_success_at": hermes_core::now(), "summary": summary}),
                 );
             }
             Err(e) if e.is_rate_limit() => {
                 let wait = e.retry_after.unwrap_or(30.0).max(1.0);
                 attempt.insert(
                     "retry_after_until".into(),
-                    (crate::util::now_secs() + wait).into(),
+                    (hermes_core::now() + wait).into(),
                 );
                 attempt.insert("retry_after".into(), wait.into());
                 self.write_sync_state(&app, Value::Object(attempt));
@@ -2791,7 +2797,7 @@ fn canonical_command(p: &Value) -> Value {
         "type": p.get("type").and_then(Value::as_i64).unwrap_or(1),
         "name": p.get("name").and_then(Value::as_str).unwrap_or_default(),
         "description": p.get("description").and_then(Value::as_str).unwrap_or_default(),
-        "default_member_permissions": p.get("default_member_permissions").filter(|v| !v.is_null()).map(crate::util::scalar_str),
+        "default_member_permissions": p.get("default_member_permissions").filter(|v| !v.is_null()).map(hermes_core::pyjson::py_str),
         "dm_permission": p.get("dm_permission").and_then(Value::as_bool).unwrap_or(true),
         "nsfw": p.get("nsfw").and_then(Value::as_bool).unwrap_or(false),
         "contexts": sorted("contexts"),
@@ -2802,18 +2808,10 @@ fn canonical_command(p: &Value) -> Value {
 
 /// sha256 of `json.dumps(v, sort_keys=True, separators=(",", ":"))`, ASCII-escaped like Python.
 fn fingerprint(v: &Value) -> String {
-    use sha2::{Digest, Sha256};
-    let mut json = String::new();
-    for c in crate::util::sort_keys(v).to_string().chars() {
-        if c.is_ascii() {
-            json.push(c);
-        } else {
-            for u in c.encode_utf16(&mut [0; 2]) {
-                json.push_str(&format!("\\u{u:04x}"));
-            }
-        }
-    }
-    crate::util::hex(&Sha256::digest(json))
+    hermes_core::sha256_hex(hermes_core::pyjson::dumps(
+        v,
+        hermes_core::pyjson::Style::DEFAULT.sorted().compact(),
+    ))
 }
 
 impl PlatformAdapter for DiscordAdapter {

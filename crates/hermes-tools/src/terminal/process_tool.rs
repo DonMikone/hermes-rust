@@ -5,9 +5,9 @@ use futures::future::BoxFuture;
 use serde_json::{Value, json};
 
 use super::process::{not_found, redact_result};
-use crate::pyjson;
 use crate::registry::tool_error;
 use crate::spec::{ToolCtx, ToolResult};
+use hermes_core::pyjson;
 
 const MAX_HANDOFF_NOTE: &str = "handoff requires `data`: one sentence saying what the process is for and what the parent should do with its result.";
 
@@ -27,17 +27,19 @@ pub fn handle(ctx: ToolCtx, args: Value) -> BoxFuture<'static, ToolResult> {
                 .into_iter()
                 .filter(|p| owned_json(&ctx, p))
                 .collect::<Vec<_>>();
-            return Ok(pyjson::to_string(&redact_result(
-                json!({"processes": list}),
-            )));
+            return Ok(pyjson::dumps(
+                &redact_result(json!({"processes": list})),
+                pyjson::Style::UNICODE,
+            ));
         }
         if action == "handoff" {
             if sid.is_empty() {
                 return Ok(tool_error("session_id is required for handoff"));
             }
             if ctx.delegate_depth == 0 {
-                return Ok(pyjson::to_string(
+                return Ok(pyjson::dumps(
                     &json!({"error": "handoff is only available to a running subagent with a live parent; you are not one."}),
+                    pyjson::Style::UNICODE,
                 ));
             }
             let note = a
@@ -47,20 +49,26 @@ pub fn handle(ctx: ToolCtx, args: Value) -> BoxFuture<'static, ToolResult> {
                 .trim()
                 .to_owned();
             if note.is_empty() {
-                return Ok(pyjson::to_string(&json!({"error": MAX_HANDOFF_NOTE})));
+                return Ok(pyjson::dumps(
+                    &json!({"error": MAX_HANDOFF_NOTE}),
+                    pyjson::Style::UNICODE,
+                ));
             }
             let session = reg
                 .resolve(&sid)
                 .filter(|s| owns(&ctx, &s.task_id, &s.owner_task_id, &s.session_key));
-            return Ok(pyjson::to_string(&match session {
-                Some(s) if reg.transfer(&s.id, &note) => json!({
-                    "status": "handed_off", "session_id": s.id, "command": s.command,
-                    "note": "Your parent now owns this process and will receive its completion; you will not. Mention the handoff in your final answer.",
-                }),
-                _ => {
-                    json!({"error": format!("cannot hand off {sid}: not a running process you own (already exited? read its result with poll/log and report it instead).")})
-                }
-            }));
+            return Ok(pyjson::dumps(
+                &match session {
+                    Some(s) if reg.transfer(&s.id, &note) => json!({
+                        "status": "handed_off", "session_id": s.id, "command": s.command,
+                        "note": "Your parent now owns this process and will receive its completion; you will not. Mention the handoff in your final answer.",
+                    }),
+                    _ => {
+                        json!({"error": format!("cannot hand off {sid}: not a running process you own (already exited? read its result with poll/log and report it instead).")})
+                    }
+                },
+                pyjson::Style::UNICODE,
+            ));
         }
         if !matches!(
             action.as_str(),
@@ -77,7 +85,7 @@ pub fn handle(ctx: ToolCtx, args: Value) -> BoxFuture<'static, ToolResult> {
             .resolve(&sid)
             .filter(|s| owns(&ctx, &s.task_id, &s.owner_task_id, &s.session_key))
         else {
-            return Ok(pyjson::to_string(&not_found(&sid)));
+            return Ok(pyjson::dumps(&not_found(&sid), pyjson::Style::UNICODE));
         };
         let id = session.id.clone();
         let int = |k: &str| {
@@ -101,11 +109,10 @@ pub fn handle(ctx: ToolCtx, args: Value) -> BoxFuture<'static, ToolResult> {
         })
         .await
         .map_err(|e| e.to_string())?;
-        Ok(pyjson::to_string(&if r.1 {
-            redact_result(r.0)
-        } else {
-            r.0
-        }))
+        Ok(pyjson::dumps(
+            &if r.1 { redact_result(r.0) } else { r.0 },
+            pyjson::Style::UNICODE,
+        ))
     })
 }
 

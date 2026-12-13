@@ -6,16 +6,16 @@ use crate::cli::InsightsArgs;
 use std::path::Path;
 
 #[derive(Default, Debug, PartialEq)]
-pub struct Overview {
-    pub sessions: i64,
-    pub messages: i64,
-    pub user_messages: i64,
-    pub tool_calls: i64,
-    pub input_tokens: i64,
-    pub output_tokens: i64,
-    pub hours: f64,
-    pub start: Option<f64>,
-    pub end: Option<f64>,
+pub(crate) struct Overview {
+    pub(crate) sessions: i64,
+    pub(crate) messages: i64,
+    pub(crate) user_messages: i64,
+    pub(crate) tool_calls: i64,
+    pub(crate) input_tokens: i64,
+    pub(crate) output_tokens: i64,
+    pub(crate) hours: f64,
+    pub(crate) start: Option<f64>,
+    pub(crate) end: Option<f64>,
 }
 
 fn section(t: &str) -> Vec<String> {
@@ -42,7 +42,7 @@ type Rows = (
 
 fn query(home: &Path, days: i64, source: Option<&str>) -> Option<Rows> {
     let store = crate::db::open_ro(home)?;
-    let cutoff = hermes_state::now() - days as f64 * 86400.0;
+    let cutoff = hermes_core::now() - days as f64 * 86400.0;
     let src = source.unwrap_or("").to_string();
     store
         .read(|c| {
@@ -104,7 +104,7 @@ fn query(home: &Path, days: i64, source: Option<&str>) -> Option<Rows> {
 }
 
 /// The terminal report.
-pub fn report(home: &Path, days: i64, source: Option<&str>) -> String {
+pub(crate) fn report(home: &Path, days: i64, source: Option<&str>) -> String {
     let empty = || {
         let src = source
             .map(|s| format!(" (source: {s})"))
@@ -152,21 +152,21 @@ pub fn report(home: &Path, days: i64, source: Option<&str>) -> String {
     l.push(format!(
         "  Sessions:          {:<12}  Messages:        {}",
         o.sessions,
-        crate::thousands(o.messages)
+        hermes_core::group_thousands(o.messages)
     ));
     l.push(format!(
         "  Tool calls:        {:<12}  User messages:   {}",
-        crate::thousands(o.tool_calls),
-        crate::thousands(o.user_messages)
+        hermes_core::group_thousands(o.tool_calls),
+        hermes_core::group_thousands(o.user_messages)
     ));
     l.push(format!(
         "  Input tokens:      {:<12}  Output tokens:   {}",
-        crate::thousands(o.input_tokens),
-        crate::thousands(o.output_tokens)
+        hermes_core::group_thousands(o.input_tokens),
+        hermes_core::group_thousands(o.output_tokens)
     ));
     l.push(format!(
         "  Total tokens:      {}",
-        crate::thousands(o.input_tokens + o.output_tokens)
+        hermes_core::group_thousands(o.input_tokens + o.output_tokens)
     ));
     if o.hours > 0.0 {
         l.push(format!(
@@ -190,7 +190,7 @@ pub fn report(home: &Path, days: i64, source: Option<&str>) -> String {
             l.push(format!(
                 "  {:<30} {s:>8} {:>12}",
                 m.chars().take(28).collect::<String>(),
-                crate::thousands(*t)
+                hermes_core::group_thousands(*t)
             ));
         }
         l.push(String::new());
@@ -204,8 +204,8 @@ pub fn report(home: &Path, days: i64, source: Option<&str>) -> String {
         for (p, s, m, t) in &platforms {
             l.push(format!(
                 "  {p:<14} {s:>8} {:>10} {:>14}",
-                crate::thousands(*m),
-                crate::thousands(*t)
+                hermes_core::group_thousands(*m),
+                hermes_core::group_thousands(*t)
             ));
         }
         l.push(String::new());
@@ -217,7 +217,7 @@ pub fn report(home: &Path, days: i64, source: Option<&str>) -> String {
         for (t, c) in tools.iter().take(15) {
             l.push(format!(
                 "  {t:<28} {:>8} {:>7.1}%",
-                crate::thousands(*c),
+                hermes_core::group_thousands(*c),
                 *c as f64 * 100.0 / total.max(1) as f64
             ));
         }
@@ -230,7 +230,7 @@ pub fn report(home: &Path, days: i64, source: Option<&str>) -> String {
 }
 
 /// Entry.
-pub fn run(home: &Path, a: InsightsArgs) -> i32 {
+pub(crate) fn run(home: &Path, a: InsightsArgs) -> i32 {
     if let Err(code) = crate::python_owner_guard(home) {
         return code;
     }

@@ -36,25 +36,6 @@ pub fn machine_id() -> String {
     }
 }
 
-/// `_pid_exists`: alive check that never signals the target.
-pub fn pid_exists(pid: i64) -> bool {
-    if pid <= 0 || pid > i64::from(i32::MAX) {
-        return false;
-    }
-    #[cfg(unix)]
-    {
-        // SAFETY: signal 0 only performs the existence/permission check.
-        let rc = unsafe { libc::kill(pid as libc::pid_t, 0) };
-        rc == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
-    }
-    #[cfg(not(unix))]
-    {
-        // ponytail: no Windows liveness probe; treating every pid as alive fails safe (never
-        // rewrites another owner's state). Upgrade path: OpenProcess via windows-sys.
-        true
-    }
-}
-
 /// `get_process_start_time`: Linux `/proc/<pid>/stat` field 22 (clock ticks); macOS the kernel
 /// start time in centiseconds (psutil `create_time(monotonic=True)` × 100); `None` elsewhere.
 pub fn process_start_time(pid: u32) -> Option<i64> {
@@ -97,7 +78,7 @@ pub const START_TIME_DRIFT_TOLERANCE: i64 = 200;
 
 /// `_owner_is_live(pid, started_at)` of the cron ledgers: fail safe (unprovable death = live).
 pub fn owner_is_live(pid: i64, started_at: Option<i64>) -> bool {
-    if !pid_exists(pid) {
+    if !hermes_core::pid_alive(pid) {
         return false;
     }
     let Some(recorded) = started_at else {
@@ -130,7 +111,9 @@ pub fn claim_owner_is_dead(claim: &Map<String, Value>) -> bool {
     if parts[0] != hostname() {
         return false;
     }
-    parts[1].parse::<i64>().is_ok_and(|pid| !pid_exists(pid))
+    parts[1]
+        .parse::<i64>()
+        .is_ok_and(|pid| !hermes_core::pid_alive(pid))
 }
 
 #[cfg(test)]
@@ -140,7 +123,7 @@ mod tests {
     #[test]
     fn own_process_is_live_and_dead_claims_release() {
         let me = std::process::id();
-        assert!(pid_exists(i64::from(me)));
+        assert!(hermes_core::pid_alive(i64::from(me)));
         assert!(owner_is_live(i64::from(me), process_start_time(me)));
         let mut claim = Map::new();
         claim.insert(

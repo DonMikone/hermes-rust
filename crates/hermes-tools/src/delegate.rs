@@ -5,7 +5,6 @@
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
 
-use crate::pyjson;
 use crate::registry::{tool_error, upstream_schema, upstream_str};
 use crate::spec::{ToolCtx, ToolResult};
 
@@ -63,7 +62,7 @@ pub fn independent_completions(ctx: &ToolCtx) -> bool {
             s.trim().to_lowercase().as_str(),
             "1" | "true" | "yes" | "on"
         ),
-        v => pyjson::truthy(v),
+        v => v.is_some_and(hermes_core::config::truthy),
     }
 }
 

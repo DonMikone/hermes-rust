@@ -298,9 +298,9 @@ pub fn max_inbound_media_bytes(cfg: &Config) -> u64 {
 /// `os.path.expanduser`.
 pub fn expanduser(p: &str) -> PathBuf {
     if (p == "~" || p.starts_with("~/"))
-        && let Some(h) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))
+        && let Some(h) = std::env::home_dir()
     {
-        return PathBuf::from(h).join(p.trim_start_matches('~').trim_start_matches('/'));
+        return h.join(p.trim_start_matches('~').trim_start_matches('/'));
     }
     PathBuf::from(p)
 }
@@ -321,11 +321,7 @@ fn resolve(p: &Path) -> Option<PathBuf> {
 }
 
 fn credential_home_roots(home: &Path) -> Vec<PathBuf> {
-    let root = home
-        .parent()
-        .filter(|p| p.file_name().is_some_and(|n| n == "profiles"))
-        .and_then(Path::parent)
-        .map_or_else(|| home.to_path_buf(), Path::to_path_buf);
+    let root = hermes_core::home::profile_layout_root(home);
     let mut v = vec![home.to_path_buf()];
     if !v.contains(&root) {
         v.push(root.clone());
@@ -1067,17 +1063,7 @@ pub struct CachedMedia {
     pub display_name: String,
 }
 
-impl CachedMedia {
-    /// Transcript note pointing the agent at the file.
-    pub fn context_note(&self) -> String {
-        format!(
-            "[{} '{}' saved at: {}]",
-            self.kind,
-            self.display_name,
-            self.path.display()
-        )
-    }
-}
+impl CachedMedia {}
 
 fn lookup(table: &[(&str, &'static str)], ext: &str) -> Option<&'static str> {
     table.iter().find(|(e, _)| *e == ext).map(|(_, m)| *m)

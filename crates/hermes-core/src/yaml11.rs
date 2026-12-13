@@ -5,6 +5,7 @@
 //! `_` separators, `.inf/.nan`), duplicate keys are an error and `<<` merge keys are honoured.
 //! Values land in a `serde_json::Value` tree; non-string mapping keys use Python's `str()` form.
 
+use crate::pyjson::{py_repr, py_repr_str};
 use serde_json::{Map, Number, Value};
 use std::collections::HashMap;
 use std::fmt;
@@ -220,15 +221,15 @@ impl Builder {
                             "DuplicateKeyError",
                             format!(
                                 "found duplicate key \"{}\" with value \"{}\" (original value: \"{}\")",
-                                py_str(&k),
-                                py_str(&v),
-                                py_str(orig)
+                                key_str(&k),
+                                key_str(&v),
+                                key_str(orig)
                             ),
                             Some(kmark),
                         ));
                     }
                     seen.insert(id, v.clone());
-                    map.insert(py_str(&k), v);
+                    map.insert(key_str(&k), v);
                 }
             },
         }
@@ -675,56 +676,22 @@ fn key_identity(v: &Value) -> String {
         },
         Value::String(s) => format!("s:{s}"),
         Value::Null => "z".into(),
-        other => format!("t:{}", py_str(other)),
+        other => format!("t:{}", key_str(other)),
     }
 }
 
-/// Python `str()` of a loaded value (keys, messages).
-pub fn py_str(v: &Value) -> String {
+/// Python `str()` of a loaded key or value; sequences render as tuples (ruamel's hashable keys).
+fn key_str(v: &Value) -> String {
     match v {
         Value::String(s) => s.clone(),
-        other => py_repr(other),
+        other => key_repr(other),
     }
 }
 
-/// Python `repr()` of a loaded value; sequences render as tuples (ruamel's hashable keys).
-pub fn py_repr(v: &Value) -> String {
+fn key_repr(v: &Value) -> String {
     match v {
-        Value::Null => "None".into(),
-        Value::Bool(true) => "True".into(),
-        Value::Bool(false) => "False".into(),
-        Value::Number(n) => match (n.as_i64(), n.as_u64(), n.as_f64()) {
-            (Some(i), _, _) => i.to_string(),
-            (_, Some(u), _) => u.to_string(),
-            (_, _, Some(f)) => py_float(f),
-            _ => n.to_string(),
-        },
-        Value::String(s) => {
-            let q = if s.contains('\'') && !s.contains('"') {
-                '"'
-            } else {
-                '\''
-            };
-            let mut out = String::with_capacity(s.len() + 2);
-            out.push(q);
-            for c in s.chars() {
-                match c {
-                    '\\' => out.push_str("\\\\"),
-                    '\n' => out.push_str("\\n"),
-                    '\r' => out.push_str("\\r"),
-                    '\t' => out.push_str("\\t"),
-                    c if c == q => {
-                        out.push('\\');
-                        out.push(c);
-                    }
-                    c => out.push(c),
-                }
-            }
-            out.push(q);
-            out
-        }
         Value::Array(items) => {
-            let inner: Vec<String> = items.iter().map(py_repr).collect();
+            let inner: Vec<String> = items.iter().map(key_repr).collect();
             if inner.len() == 1 {
                 format!("({},)", inner[0])
             } else {
@@ -734,31 +701,12 @@ pub fn py_repr(v: &Value) -> String {
         Value::Object(m) => {
             let inner: Vec<String> = m
                 .iter()
-                .map(|(k, v)| format!("{}: {}", py_repr(&Value::String(k.clone())), py_repr(v)))
+                .map(|(k, v)| format!("{}: {}", py_repr_str(k), key_repr(v)))
                 .collect();
             format!("{{{}}}", inner.join(", "))
         }
+        other => py_repr(other),
     }
-}
-
-/// Python `repr(float)`: shortest round-trip digits, always with a `.0` or exponent.
-pub fn py_float(f: f64) -> String {
-    if f.is_nan() {
-        return "nan".into();
-    }
-    if f.is_infinite() {
-        return if f > 0.0 { "inf" } else { "-inf" }.into();
-    }
-    let abs = f.abs();
-    if abs != 0.0 && !(1e-4..1e16).contains(&abs) {
-        // Python: 1e+16, 1.5e-05
-        let s = format!("{f:e}");
-        let (m, e) = s.split_once('e').unwrap_or((&s, "0"));
-        let e: i32 = e.parse().unwrap_or(0);
-        return format!("{m}e{}{:02}", if e < 0 { '-' } else { '+' }, e.abs());
-    }
-    let s = f.to_string();
-    if s.contains('.') { s } else { format!("{s}.0") }
 }
 
 /// Plain spellings YAML 1.1 would not read back as the same string (`on`, `yes`, `null`, `1`,

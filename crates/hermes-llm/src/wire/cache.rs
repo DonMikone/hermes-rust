@@ -357,11 +357,6 @@ fn apply_system_markers(
     1
 }
 
-fn has_part_marker(c: Option<&Value>) -> bool {
-    c.and_then(Value::as_array)
-        .is_some_and(|a| a.iter().any(|p| p.get("cache_control").is_some()))
-}
-
 /// `strip_anthropic_cache_control` for one message (undo decoration-produced shapes).
 pub fn strip_message(msg: &mut Value) {
     let Some(o) = msg.as_object_mut() else { return };
@@ -527,25 +522,6 @@ pub fn apply(messages: &mut [Value], tools: &mut [Value], plan: Plan<'_>) {
     for &i in non_sys.iter().skip(non_sys.len().saturating_sub(budget)) {
         apply_marker(&mut messages[i], &m, plan.native, plan.tool_part_markers);
     }
-}
-
-/// `is_one_shot_request`: no tools, no assistant/tool turns, ≤ 1 user turn, no prior markers.
-pub fn is_one_shot(messages: &[Value], tools: &[Value]) -> bool {
-    if !tools.is_empty() {
-        return false;
-    }
-    if messages
-        .iter()
-        .any(|m| m.get("cache_control").is_some() || has_part_marker(m.get("content")))
-    {
-        return false;
-    }
-    let roles: Vec<&str> = messages
-        .iter()
-        .filter_map(|m| m.get("role").and_then(Value::as_str))
-        .collect();
-    roles.iter().filter(|r| **r == "user").count() <= 1
-        && !roles.iter().any(|r| *r == "assistant" || *r == "tool")
 }
 
 #[cfg(test)]

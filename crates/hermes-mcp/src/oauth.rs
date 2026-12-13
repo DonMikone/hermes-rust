@@ -18,8 +18,7 @@ use tracing::{debug, info, warn};
 
 use crate::errors::McpError;
 use crate::util::{
-    atomic_write, form_encode, quote_all, random_bytes, read_json_lenient, sanitize_error,
-    write_json_atomic,
+    form_encode, quote_all, random_bytes, read_json_lenient, sanitize_error, write_json_atomic,
 };
 
 pub const DEVICE_GRANT: &str = "urn:ietf:params:oauth:grant-type:device_code";
@@ -33,13 +32,6 @@ const BINDING_LOCK_TIMEOUT: Duration = Duration::from_secs(30);
 const DISCOVERY_PROTOCOL_VERSION: &str = "2026-07-28";
 const FIGMA_DCR_CLIENT_NAME: &str = "Claude Code";
 const FIGMA_DEFAULT_SCOPE: &str = "mcp:connect";
-
-fn now_secs() -> f64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs_f64())
-        .unwrap_or(0.0)
-}
 
 fn auth_err(msg: impl Into<String>) -> McpError {
     McpError::Auth(msg.into())
@@ -333,7 +325,11 @@ fn write_private_json(path: &Path, data: &Map<String, Value>) -> std::io::Result
     if let Some(dir) = path.parent() {
         ensure_private_dir(dir)?;
     }
-    write_json_atomic(path, &Value::Object(data.clone()), Some(0o600))
+    write_json_atomic(
+        path,
+        &Value::Object(data.clone()),
+        hermes_core::fsutil::Mode::Force(0o600),
+    )
 }
 
 /// Exclusive advisory lock held until drop (`flock`, compatible with Python `fcntl.flock`).
@@ -457,7 +453,7 @@ impl TokenStorage {
                 warn!(
                     "Corrupt {label} at {} -- ignoring: expected a JSON object, got {}",
                     path.display(),
-                    crate::errors::py_type_name(&other)
+                    hermes_core::pyjson::py_type_name(&other)
                 );
                 Ok(None)
             }
@@ -507,7 +503,7 @@ impl TokenStorage {
     pub fn set_tokens(&self, tokens: &OAuthToken) -> std::io::Result<()> {
         let mut payload = tokens.to_json();
         if let Some(e) = tokens.expires_in {
-            payload.insert("expires_at".into(), json!(now_secs() + e as f64));
+            payload.insert("expires_at".into(), json!(hermes_core::now() + e as f64));
         }
         if let Some(issuer) = self.bound_issuer.lock().expect("bound").clone() {
             payload.insert("hermes_issuer".into(), json!(issuer));
@@ -530,7 +526,7 @@ impl TokenStorage {
         };
         if data
             .get("hermes_issuer")
-            .is_some_and(|v| crate::util::truthy(Some(v)))
+            .is_some_and(hermes_core::config::truthy)
         {
             return;
         }
@@ -547,7 +543,7 @@ impl TokenStorage {
         };
         if !data
             .get("refresh_token")
-            .is_some_and(|v| crate::util::truthy(Some(v)))
+            .is_some_and(hermes_core::config::truthy)
         {
             return;
         }
@@ -659,11 +655,6 @@ impl TokenStorage {
         Some(meta)
     }
 
-    pub fn mark_cimd_rejected(&self) {
-        let _ = ensure_private_dir(&token_dir(&self.home))
-            .and_then(|_| std::fs::write(self.cimd_rejected_path(), b""));
-    }
-
     pub fn cimd_rejected(&self) -> bool {
         self.cimd_rejected_path().exists()
     }
@@ -743,7 +734,11 @@ impl TokenStorage {
         self.remove(false);
         let dir = token_dir(&self.home);
         for (name, data) in snapshot {
-            if let Err(e) = atomic_write(&dir.join(name), data, Some(0o600)) {
+            if let Err(e) = hermes_core::fsutil::atomic_write(
+                &dir.join(name),
+                data,
+                hermes_core::fsutil::Mode::Force(0o600),
+            ) {
                 warn!("Failed to restore OAuth state {name}: {e}");
             }
         }
@@ -761,7 +756,11 @@ impl TokenStorage {
                 .map(|f| f.to_string_lossy())
                 .unwrap_or_default()
         ));
-        if let Err(e) = atomic_write(&backup, &bytes, Some(0o600)) {
+        if let Err(e) = hermes_core::fsutil::atomic_write(
+            &backup,
+            &bytes,
+            hermes_core::fsutil::Mode::Force(0o600),
+        ) {
             warn!("Could not back up client info at {}: {e}", path.display());
         }
         let _ = std::fs::remove_file(&path);
@@ -776,14 +775,6 @@ impl TokenStorage {
                 .unwrap_or_default()
         );
         true
-    }
-
-    pub fn has_cached_tokens(&self) -> std::io::Result<bool> {
-        match std::fs::metadata(self.tokens_path()) {
-            Ok(_) => Ok(true),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
-            Err(e) => Err(e),
-        }
     }
 
     /// `stat()` stamp of the token and client files: what any re-authorization rewrites.
@@ -803,7 +794,7 @@ fn remaining_seconds(abs: &Value) -> i64 {
     match abs {
         Value::Number(n) => n
             .as_f64()
-            .map(|f| f - now_secs())
+            .map(|f| f - hermes_core::now())
             .filter(|r| r.is_finite() && *r > 0.0)
             .map_or(0, |r| r as i64),
         _ => 0,
@@ -1247,7 +1238,7 @@ impl ProviderState {
         self.tokens
             .as_ref()
             .is_some_and(|t| !t.access_token.is_empty())
-            && self.expiry.is_none_or(|e| now_secs() <= e)
+            && self.expiry.is_none_or(|e| hermes_core::now() <= e)
     }
 
     fn can_refresh(&self) -> bool {
@@ -1260,9 +1251,9 @@ impl ProviderState {
     fn set_tokens(&mut self, t: OAuthToken) {
         self.expiry = t.expires_in.map(|e| {
             if e <= 0 {
-                now_secs() - 1.0
+                hermes_core::now() - 1.0
             } else {
-                now_secs() + e as f64
+                hermes_core::now() + e as f64
             }
         });
         self.tokens = Some(t);
@@ -1368,9 +1359,9 @@ impl OAuthProvider {
         let expires_in = st.tokens.as_ref().and_then(|t| t.expires_in);
         st.expiry = expires_in.map(|e| {
             if e <= 0 {
-                now_secs() - 1.0
+                hermes_core::now() - 1.0
             } else {
-                now_secs() + e as f64
+                hermes_core::now() + e as f64
             }
         });
         st.stamp = self.storage.credential_stamp();

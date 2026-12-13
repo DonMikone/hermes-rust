@@ -19,7 +19,7 @@ use std::time::Instant;
 
 /// How a single query prints.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum OneShotMode {
+pub(crate) enum OneShotMode {
     /// `-z`: only the final response text.
     Final,
     /// `-Q`: final response, `session_id:` on stderr.
@@ -189,7 +189,7 @@ fn next_answer(
 }
 
 /// Map typed approval input to one of the offered choices (default `deny`).
-pub fn approval_choice(input: &str, choices: &[&str]) -> String {
+pub(crate) fn approval_choice(input: &str, choices: &[&str]) -> String {
     let pick = match input.trim().to_lowercase().as_str() {
         "o" | "once" | "y" | "yes" => "once",
         "s" | "session" => "session",
@@ -205,7 +205,7 @@ pub fn approval_choice(input: &str, choices: &[&str]) -> String {
 }
 
 /// Map typed clarify input: a number picks from `choices`, anything else is the free answer.
-pub fn clarify_answer(input: &str, choices: &[String]) -> String {
+pub(crate) fn clarify_answer(input: &str, choices: &[String]) -> String {
     match input.trim().parse::<usize>() {
         Ok(n) if n >= 1 && n <= choices.len() => choices[n - 1].clone(),
         _ => input.trim().to_string(),
@@ -406,7 +406,7 @@ fn print_final(ui: &mut TermUi, end: &TurnEnd) {
 }
 
 /// Single-query mode: one turn, print per `mode`, exit with `turn_exit_code`.
-pub async fn one_shot(
+pub(crate) async fn one_shot(
     launch: Launch,
     query: String,
     image: Option<String>,
@@ -596,7 +596,7 @@ fn build_editor(home: &Path, multiline_shortcuts: bool, history: &[String]) -> R
 
 /// The line shown for an owner event that arrives while the REPL is idle at the prompt
 /// (side answers, background results, goal/loop status and the turns they chain).
-pub fn idle_event_line(ty: &str, p: &Value) -> Option<String> {
+pub(crate) fn idle_event_line(ty: &str, p: &Value) -> Option<String> {
     let text = |k: &str| p[k].as_str().filter(|t| !t.is_empty()).map(str::to_string);
     match ty {
         "btw.complete" => text("text").map(|t| format!("💬 btw: {t}")),
@@ -666,7 +666,7 @@ fn spawn_input_thread(
 }
 
 /// The interactive REPL.
-pub async fn run(launch: Launch, config: hermes_core::Config) -> i32 {
+pub(crate) async fn run(launch: Launch, config: hermes_core::Config) -> i32 {
     let home = launch.home.clone();
     let mut chat = match Chat::open(&home, &launch).await {
         Ok(c) => c,

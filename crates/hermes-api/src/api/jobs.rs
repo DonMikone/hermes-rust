@@ -136,7 +136,7 @@ pub async fn create(State(st): State<ApiState>, headers: HeaderMap, body: Bytes)
     }
     let deliver = body
         .get("deliver")
-        .map(util::py_str)
+        .map(hermes_core::pyjson::py_str)
         .unwrap_or_else(|| "local".into());
     let o = CreateJob {
         prompt: Some(prompt),
@@ -147,7 +147,7 @@ pub async fn create(State(st): State<ApiState>, headers: HeaderMap, body: Bytes)
         origin: Some(json!({"platform": "api_server", "source": "api_server"})),
         skills: body
             .get("skills")
-            .filter(|v| util::truthy(Some(v)))
+            .filter(|v| hermes_core::config::truthy(v))
             .cloned(),
         paused: util::coerce_bool(body.get("paused"), false),
         paused_reason: body
@@ -276,7 +276,7 @@ pub async fn run(
     if let Ok(Value::Object(b)) = serde_json::from_slice::<Value>(&body)
         && let Some(p) = b.get("prompt").filter(|v| !v.is_null())
     {
-        let p = util::py_str(p);
+        let p = hermes_core::pyjson::py_str(p);
         if let Some(r) = validate_prompt(&p) {
             return r;
         }

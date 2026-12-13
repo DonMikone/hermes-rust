@@ -16,7 +16,7 @@ pub mod latex;
 pub mod markdown;
 
 use crate::format::py_strip;
-use crate::util::{Lanes, Settings, SleepFn, Stop, interact, now_secs, py_float, tokio_sleep};
+use crate::util::{Lanes, Settings, SleepFn, Stop, interact, tokio_sleep};
 use api::{BotApi, TgError, bot_api_urls};
 use chunking::{
     separate_chunk_indicator_from_fence, split_formatted_mdv2, split_raw_carrying_emphasis,
@@ -185,7 +185,7 @@ fn metadata_thread_id(meta: &Metadata) -> Option<String> {
     meta.get("thread_id")
         .filter(|v| !v.is_null() && v.as_str() != Some(""))
         .or_else(|| meta.get("message_thread_id").filter(|v| !v.is_null()))
-        .map(crate::util::scalar_str)
+        .map(hermes_core::pyjson::py_str)
 }
 
 /// Numeric chat ids as numbers, `@username` as a string (`normalize_telegram_chat_id`).
@@ -198,7 +198,10 @@ fn chat_id_value(chat_id: &str) -> Value {
 fn flood_cap_result(wait: f64) -> SendResult {
     SendResult {
         success: false,
-        error: Some(format!("flood_control:{}", py_float(wait))),
+        error: Some(format!(
+            "flood_control:{}",
+            hermes_core::pyjson::py_float(wait)
+        )),
         retry_after: Some(wait),
         error_kind: Some("rate_limited"),
         ..Default::default()
@@ -293,7 +296,7 @@ impl TelegramAdapter {
             .unwrap_or_else(|| {
                 s.extra()
                     .get("notifications")
-                    .map(crate::util::scalar_str)
+                    .map(hermes_core::pyjson::py_str)
                     .unwrap_or_default()
             })
             .trim()
@@ -361,10 +364,10 @@ impl Inner {
 
     /// "important" mode silences everything but final replies and approval prompts.
     fn notification(&self, meta: &Metadata, p: &mut Map<String, Value>) {
-        let loud = meta.get("notify").is_some_and(crate::util::truthy_value)
+        let loud = meta.get("notify").is_some_and(hermes_core::config::truthy)
             || meta
                 .get("is_approval_prompt")
-                .is_some_and(crate::util::truthy_value);
+                .is_some_and(hermes_core::config::truthy);
         if !self.notifications_all && !loud {
             p.insert("disable_notification".into(), Value::Bool(true));
         }
@@ -600,7 +603,7 @@ impl Inner {
             {
                 Ok(msg) => delivered.push(
                     msg.get("message_id")
-                        .map(crate::util::scalar_str)
+                        .map(hermes_core::pyjson::py_str)
                         .unwrap_or_default(),
                 ),
                 Err(res) => {
@@ -681,13 +684,14 @@ impl Inner {
             if let Some(r) = reply_to.filter(|_| self.reply_to_mode != "off") {
                 form = form.text("reply_to_message_id", r.to_string());
             }
-            if !self.notifications_all && !meta.get("notify").is_some_and(crate::util::truthy_value)
+            if !self.notifications_all
+                && !meta.get("notify").is_some_and(hermes_core::config::truthy)
             {
                 form = form.text("disable_notification", "true");
             }
             match self.api.call_form(method, form, MEDIA_SEND_DEADLINE).await {
                 Ok(msg) => {
-                    return SendResult::ok(msg.get("message_id").map(crate::util::scalar_str));
+                    return SendResult::ok(msg.get("message_id").map(hermes_core::pyjson::py_str));
                 }
                 Err(e)
                     if e.is_bad_request()
@@ -944,7 +948,7 @@ impl Inner {
                 Ok(msg) => {
                     prev = msg
                         .get("message_id")
-                        .map(crate::util::scalar_str)
+                        .map(hermes_core::pyjson::py_str)
                         .unwrap_or(prev);
                     continuation.push(prev.clone());
                 }
@@ -1097,7 +1101,7 @@ impl Inner {
         let from = q.get("from").cloned().unwrap_or(Value::Null);
         let user_id = from
             .get("id")
-            .map(crate::util::scalar_str)
+            .map(hermes_core::pyjson::py_str)
             .unwrap_or_default();
         let user_display = from
             .get("first_name")
@@ -1266,7 +1270,7 @@ impl Inner {
                     if let Some(t) = message.and_then(|m| m.get("message_thread_id")) {
                         meta.insert(
                             "thread_id".into(),
-                            Value::String(crate::util::scalar_str(t)),
+                            Value::String(hermes_core::pyjson::py_str(t)),
                         );
                     }
                     let _ = self
@@ -1437,7 +1441,7 @@ impl Inner {
             Some(r)
                 if is_forum || (is_group && is_topic) || (chat_type == "private" && is_topic) =>
             {
-                Some(crate::util::scalar_str(r))
+                Some(hermes_core::pyjson::py_str(r))
             }
             Some(_) => None,
             None => is_forum.then(|| GENERAL_TOPIC_THREAD_ID.to_string()),
@@ -1477,7 +1481,7 @@ impl Inner {
         let chat_type = Self::gateway_chat_type(msg);
         let chat_id = chat
             .get("id")
-            .map(crate::util::scalar_str)
+            .map(hermes_core::pyjson::py_str)
             .unwrap_or_default();
         let user_name = match user {
             Some(u) => Self::full_name(u),
@@ -1488,7 +1492,7 @@ impl Inner {
             None => None,
         };
         let user_id = match user {
-            Some(u) => u.get("id").map(crate::util::scalar_str),
+            Some(u) => u.get("id").map(hermes_core::pyjson::py_str),
             None if chat_type == "dm" || chat_type == "channel" => Some(chat_id.clone()),
             None => None,
         };
@@ -1504,7 +1508,7 @@ impl Inner {
             user_id,
             user_name,
             thread_id: Self::effective_thread_id(msg),
-            message_id: msg.get("message_id").map(crate::util::scalar_str),
+            message_id: msg.get("message_id").map(hermes_core::pyjson::py_str),
             is_bot: user
                 .and_then(|u| u.get("is_bot"))
                 .and_then(Value::as_bool)
@@ -1702,7 +1706,7 @@ impl Inner {
         }
         let chat_id = msg
             .pointer("/chat/id")
-            .map(crate::util::scalar_str)
+            .map(hermes_core::pyjson::py_str)
             .unwrap_or_default();
         if self.s.flag(
             "exclusive_bot_mentions",
@@ -1820,7 +1824,7 @@ impl Inner {
         let Some(r) = msg.get("reply_to_message") else {
             return (None, None);
         };
-        let id = r.get("message_id").map(crate::util::scalar_str);
+        let id = r.get("message_id").map(hermes_core::pyjson::py_str);
         let quote = msg
             .pointer("/quote/text")
             .and_then(Value::as_str)
@@ -2162,7 +2166,7 @@ impl Inner {
         let mut event = MessageEvent {
             text: String::new(),
             message_type: msg_type,
-            message_id: msg.get("message_id").map(crate::util::scalar_str),
+            message_id: msg.get("message_id").map(hermes_core::pyjson::py_str),
             platform_update_id: Some(update_id),
             reply_to_message_id,
             reply_to_text,
@@ -2252,7 +2256,7 @@ impl Inner {
         }
         let mut st = self.st.lock().unwrap();
         st.inflight.remove(&key);
-        st.seen.insert(key.clone(), now_secs());
+        st.seen.insert(key.clone(), hermes_core::now());
         st.seen_order.push_back(key);
         while st.seen_order.len() > SEEN_CAP {
             if let Some(old) = st.seen_order.pop_front() {
@@ -2280,7 +2284,7 @@ impl Inner {
         let Some(Value::Object(ids)) = payload.get("update_ids") else {
             return;
         };
-        let cutoff = now_secs() - RECEIPT_TTL_SECONDS;
+        let cutoff = hermes_core::now() - RECEIPT_TTL_SECONDS;
         let mut fresh: Vec<(f64, String)> = ids
             .iter()
             .filter_map(|(uid, ts)| Some((ts.as_f64()?, uid.clone())))
@@ -2311,7 +2315,7 @@ impl Inner {
 
     fn flush_receipts(&self) {
         let prefix = format!("{}:", self.bot_id());
-        let cutoff = now_secs() - RECEIPT_TTL_SECONDS;
+        let cutoff = hermes_core::now() - RECEIPT_TTL_SECONDS;
         let ids: Map<String, Value> = {
             let st = self.st.lock().unwrap();
             st.seen_order
@@ -2353,7 +2357,7 @@ impl Inner {
                     && m.get("forum_topic_created").is_none()
             })
             .and_then(|m| m.get("message_thread_id"))
-            .map(crate::util::scalar_str);
+            .map(hermes_core::pyjson::py_str);
         let me = self.clone();
         self.lanes.push((chat, topic), update, move |u| {
             let me = me.clone();
@@ -2468,7 +2472,7 @@ impl Inner {
                             .get("X-Telegram-Bot-Api-Secret-Token")
                             .and_then(|v| v.to_str().ok())
                             .unwrap_or("");
-                        if !crate::util::secrets_match(got, &secret) {
+                        if !hermes_core::secrets_match(got, &secret) {
                             return axum::http::StatusCode::FORBIDDEN;
                         }
                         if let Ok(update) = serde_json::from_slice::<Value>(&body) {
@@ -2630,7 +2634,7 @@ impl Inner {
                 .call(method, &Value::Object(p), MEDIA_SEND_DEADLINE)
                 .await
             {
-                Ok(m) => SendResult::ok(m.get("message_id").map(crate::util::scalar_str)),
+                Ok(m) => SendResult::ok(m.get("message_id").map(hermes_core::pyjson::py_str)),
                 // A refused URL goes out as a link.
                 Err(e) => {
                     warn!("[Telegram] {method} by URL failed ({e}); sending the link as text");
@@ -2855,7 +2859,7 @@ impl PlatformAdapter for TelegramAdapter {
                         .unwrap()
                         .slash_confirm
                         .insert(confirm_id.to_string(), session_key.to_string());
-                    SendResult::ok(msg.get("message_id").map(crate::util::scalar_str))
+                    SendResult::ok(msg.get("message_id").map(hermes_core::pyjson::py_str))
                 }
                 Err(e) => SendResult::err(e.to_string()),
             }
@@ -3027,7 +3031,7 @@ impl Inner {
             None => false,
             Some(Value::Bool(b)) => b,
             Some(v) => !matches!(
-                crate::util::scalar_str(&v).to_lowercase().as_str(),
+                hermes_core::pyjson::py_str(&v).to_lowercase().as_str(),
                 "false" | "0" | "no"
             ),
         };

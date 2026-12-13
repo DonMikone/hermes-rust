@@ -3,21 +3,16 @@
 use futures::FutureExt;
 use serde_json::{Map, Value, json};
 
-use crate::pyjson;
 use crate::registry::tool_error;
 use crate::spec::{ToolCtx, ToolResult};
+use hermes_core::pyjson;
 
 pub const VALID_STATUSES: [&str; 4] = ["pending", "in_progress", "completed", "cancelled"];
 pub const MAX_TODO_CONTENT_CHARS: usize = 4000;
 pub const MAX_TODO_ITEMS: usize = 256;
-/// Max todo tool-result payload accepted during history hydration.
-pub const MAX_TODO_RESULT_CHARS: usize = 512_000;
 const TRUNCATION_MARKER: &str = "… [truncated]";
 pub const TODO_INJECTION_HEADER: &str =
     "[Your active task list was preserved across context compression]";
-pub const TODO_INJECTION_FOOTER: &str = "[End of preserved task list]";
-/// Pre-rename names that replay as the todo tool.
-pub const TODO_LEGACY_ALIASES: [&str; 1] = ["todo"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TodoItem {
@@ -49,16 +44,6 @@ fn field_str(item: &Map<String, Value>, key: &str) -> String {
         .to_owned()
 }
 
-fn status_marker(status: &str) -> &'static str {
-    match status {
-        "completed" => "[x]",
-        "in_progress" => "[>]",
-        "pending" => "[ ]",
-        "cancelled" => "[~]",
-        _ => "[?]",
-    }
-}
-
 #[derive(Debug, Default, Clone)]
 pub struct TodoStore {
     items: Vec<TodoItem>,
@@ -68,10 +53,6 @@ pub struct TodoStore {
 impl TodoStore {
     pub fn read(&self) -> Vec<TodoItem> {
         self.items.clone()
-    }
-
-    pub fn has_items(&self) -> bool {
-        !self.items.is_empty()
     }
 
     pub fn revision(&self) -> u64 {
@@ -122,17 +103,17 @@ impl TodoStore {
                 self.items.push(v);
                 continue;
             };
-            if pyjson::truthy(obj.get("content")) {
+            if obj.get("content").is_some_and(hermes_core::config::truthy) {
                 cur.content = cap_content(pyjson::py_str(&obj["content"]).trim());
             }
-            if pyjson::truthy(obj.get("status")) {
+            if obj.get("status").is_some_and(hermes_core::config::truthy) {
                 let s = pyjson::py_str(&obj["status"]).trim().to_lowercase();
                 if VALID_STATUSES.contains(&s.as_str()) {
                     cur.status = s;
                 }
             }
             if let Some(p) = obj.get("parent") {
-                let p = if pyjson::truthy(Some(p)) {
+                let p = if hermes_core::config::truthy(p) {
                     pyjson::py_str(p).trim().to_owned()
                 } else {
                     String::new()
@@ -161,46 +142,6 @@ impl TodoStore {
             _ => 0,
         };
         Ok(self.read())
-    }
-
-    /// Post-compression injection block (active items, parents of active children), or None.
-    pub fn format_for_injection(&self) -> Option<String> {
-        if self.items.is_empty() {
-            return None;
-        }
-        fn render<'a>(
-            item: &'a TodoItem,
-            depth: usize,
-            items: &'a [TodoItem],
-            out: &mut Vec<String>,
-        ) -> bool {
-            let mut kid_lines = Vec::new();
-            let mut active_kid = false;
-            for kid in items
-                .iter()
-                .filter(|k| k.parent.as_deref() == Some(item.id.as_str()))
-            {
-                active_kid |= render(kid, depth + 1, items, &mut kid_lines);
-            }
-            let keep = matches!(item.status.as_str(), "pending" | "in_progress") || active_kid;
-            if keep {
-                out.push(format!(
-                    "{}- {} {}. {} ({})",
-                    "  ".repeat(depth),
-                    status_marker(&item.status),
-                    item.id,
-                    item.content,
-                    item.status
-                ));
-                out.extend(kid_lines);
-            }
-            keep
-        }
-        let mut lines = vec![TODO_INJECTION_HEADER.to_owned()];
-        for item in self.items.iter().filter(|i| i.parent.is_none()) {
-            render(item, 0, &self.items, &mut lines);
-        }
-        (lines.len() > 1).then(|| lines.join("\n"))
     }
 }
 
@@ -239,7 +180,7 @@ fn validate(item: &Value) -> Result<TodoItem, String> {
         || "pending".into(),
         |s| pyjson::py_str(s).trim().to_lowercase(),
     );
-    let parent = if pyjson::truthy(obj.get("parent")) {
+    let parent = if obj.get("parent").is_some_and(hermes_core::config::truthy) {
         field_str(obj, "parent")
     } else {
         String::new()
@@ -344,16 +285,19 @@ pub fn todo_tool(store: &mut TodoStore, todos: Option<&Value>, merge: bool) -> S
         "completed": count("completed"),
         "cancelled": count("cancelled"),
     });
-    pyjson::to_string(&json!({
-        "todos": items.iter().map(TodoItem::to_value).collect::<Vec<_>>(),
-        "revision": store.revision(),
-        "summary": summary,
-    }))
+    pyjson::dumps(
+        &json!({
+            "todos": items.iter().map(TodoItem::to_value).collect::<Vec<_>>(),
+            "revision": store.revision(),
+            "summary": summary,
+        }),
+        pyjson::Style::UNICODE,
+    )
 }
 
 pub(crate) fn handle(ctx: ToolCtx, args: Value) -> futures::future::BoxFuture<'static, ToolResult> {
     async move {
-        let merge = pyjson::truthy(args.get("merge"));
+        let merge = args.get("merge").is_some_and(hermes_core::config::truthy);
         let mut store = ctx.todo.lock().map_err(|e| e.to_string())?;
         Ok(todo_tool(&mut store, args.get("todos"), merge))
     }

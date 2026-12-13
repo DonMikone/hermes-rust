@@ -1,0 +1,183 @@
+# Ponytail debt ledger
+
+Every deliberate simplification marked `ponytail:` in the code: location and the comment (limit, upgrade path). Generated with `grep -rnE '(#|//) ?ponytail:'`.
+
+- `crates/hermes-agent/src/compaction.rs:21`: no live `/models` / models.dev / local-server probes and no relay-slug version
+- `crates/hermes-agent/src/compress/mod.rs:685`: synchronous single-row SQLite reads/writes (sub-millisecond); move behind spawn_blocking
+- `crates/hermes-agent/src/compress/mod.rs:1836`: the route model is the configured `auxiliary.compression.model`; an `auto` route that
+- `crates/hermes-agent/src/compress/prune.rs:73`: single `/skill` invocations and auto-load headers; bundle/stacked headers are not parsed.
+- `crates/hermes-agent/src/compress/prune.rs:468`: comma-split multi-select legacy notices are not re-joined; whole-item notices are dropped.
+- `crates/hermes-agent/src/compress/prune.rs:770`: archive pointers (`tools/results.py` offload) are not produced here, so only lean stubs match.
+- `crates/hermes-agent/src/compress/store.rs:127`: no `salvage_grown_transcript` pass; a growing candidate is refused outright.
+- `crates/hermes-agent/src/compress/text.rs:218`: the shadow drops persistence fields, collapses image parts and the duplicate `reasoning`;
+- `crates/hermes-agent/src/compress/text.rs:407`: no `<function name=...>` block or unterminated tool-call/arg-tag fragment passes.
+- `crates/hermes-agent/src/compress/turns.rs:63`: `_may_carry_paraphrased_handoff` narrowed to role=assistant.
+- `crates/hermes-agent/src/guards.rs:132`: the terse-log "pronounless action + transition cue" branch (ACP-agent launch wording)
+- `crates/hermes-agent/src/hooks/outbound.rs:161`: process env only; per-profile secret scopes arrive with gateway multiplexing.
+- `crates/hermes-agent/src/hooks/payload.rs:15`: kanban is out of scope, so only the env side of the predicate (a delegated child never
+- `crates/hermes-agent/src/hooks/spawn.rs:45`: interpreter resolved via PATH; upstream finds Git-for-Windows bash and sys.executable.
+- `crates/hermes-agent/src/loops.rs:769`: legacy `/heartbeat` rows (`heartbeat:<sid>`) are not shown or controlled here; they
+- `crates/hermes-agent/src/planner.rs:187`: no `tool_call` bridge peeling and no registry execution_timeout barrier — the Rust
+- `crates/hermes-agent/src/prompt/context_files.rs:214`: no read deny-list (`file_safety.get_read_block_error`) on the resolved target; the
+- `crates/hermes-agent/src/prompt/context_files.rs:466`: no Bot-Mode legacy roster strip (`strip_legacy_protocol`); Bot Mode is a desktop
+- `crates/hermes-agent/src/prompt/mod.rs:106`: Windows `%Z` is the long display name ("W. Europe Standard Time"); omitted here,
+- `crates/hermes-agent/src/prompt/mod.rs:239`: no kanban worker guidance — kanban is out of scope.
+- `crates/hermes-agent/src/prompt/mod.rs:432`: no build-number probe (Windows 11 = build ≥ 22000); reports the major version.
+- `crates/hermes-agent/src/prompt/mod.rs:487`: no live backend probe (`_probe_remote_backend`); the fallback description is
+- `crates/hermes-agent/src/prompt/mod.rs:638`: no `skills.auto_load` pinned skill blocks and no coding-posture brief / workspace
+- `crates/hermes-agent/src/prompt/mod.rs:641`: no host toolchain probe line (`environment_probe`): it reports the Python
+- `crates/hermes-agent/src/subagent.rs:498`: no durable delegation ledger / restart recovery of background units.
+- `crates/hermes-agent/src/title.rs:27`: no `/skill` invocation summary, control-wrapper strip or paste-preview merge
+- `crates/hermes-agent/src/tools_exec.rs:163`: upstream `_build_tool_preview` has per-tool formatters; this takes the first primary
+- `crates/hermes-agent/src/tools_exec.rs:247`: records the call's `path` argument; upstream also parses V4A multi-file patches.
+- `crates/hermes-api/src/api/info.rs:209`: provider catalogs/pricing/capabilities are not fetched; rows list the saved model
+- `crates/hermes-api/src/api/info.rs:375`: only the web backends' keys are checked; out-of-scope media toolsets report false.
+- `crates/hermes-api/src/api/responses.rs:906`: no 50 ms delta batching; one output_text.delta per agent delta.
+- `crates/hermes-api/src/api/sessions.rs:706`: no opaque before_cursor paging; clients page with offset.
+- `crates/hermes-api/src/dashboard/mod.rs:465`: a pid file instead of upstream's process-table scan; upgrade = scan cmdlines.
+- `crates/hermes-api/src/dashboard/routes.rs:407`: no auxiliary-LLM describer; the SOUL.md's first prose line is the description.
+- `crates/hermes-api/src/dashboard/routes.rs:916`: skill usage analytics are not aggregated yet; the block keeps its shape.
+- `crates/hermes-api/src/dashboard/routes_config.rs:93`: `_SCHEMA_OVERRIDES` (select options/descriptions) are not ported; fields use the inferred shape.
+- `crates/hermes-api/src/dashboard/routes_config.rs:401`: no models.dev probe; auto context = 0 and empty capabilities unless configured.
+- `crates/hermes-api/src/dashboard/routes_ops.rs:922`: the redirect lands on hermes-mcp's loopback listener (same host as the browser);
+- `crates/hermes-api/src/dashboard/routes_ops.rs:1087`: memory/disk totals and cpu_percent are omitted (optional in the contract; no psutil port).
+- `crates/hermes-cli/src/cmd/cron.rs:543`: headless ticks run no agent jobs (upstream refuses them without a gateway too);
+- `crates/hermes-cli/src/cmd/insights.rs:2`: overview, models, platforms and top tools only; cost, skills, activity patterns and
+- `crates/hermes-cli/src/cmd/mcp.rs:251`: every discovered tool is enabled; narrow later with `hermes-rs tools disable server:tool`.
+- `crates/hermes-cli/src/cmd/profile.rs:2`: no wrapper aliases, distributions, export/import or identity migration; profiles are
+- `crates/hermes-cli/src/cmd/sessions.rs:310`: workspace key = recorded cwd (no git-root lookup), substring or basename match.
+- `crates/hermes-cli/src/cmd/skills.rs:33`: no hub lock file or bundled manifest in hermes-rs, so every installed skill is "local".
+- `crates/hermes-cli/src/markdown.rs:62`: char count, not East-Asian display width; upgrade with unicode-width if CJK wraps badly.
+- `crates/hermes-cli/src/setup.rs:21`: upstream derives a per-endpoint `HERMES_CUSTOM_<HOST>_<HASH>_API_KEY`; one shared
+- `crates/hermes-cli/src/skin.rs:267`: no OSC-11 terminal query; set HERMES_TUI_BACKGROUND (or COLORFGBG) to force it.
+- `crates/hermes-cli/src/slash/exec.rs:670`: the owner rebuilds agents per session; a reload re-reads config on the next turn.
+- `crates/hermes-cli/src/tui/keys.rs:447`: Esc Esc transcript rewind is not bound; `/rewind` covers it.
+- `crates/hermes-cli/src/tui/keys.rs:501`: large pastes are inserted verbatim (upstream collapses them to a file placeholder).
+- `crates/hermes-cli/src/tui/mod.rs:144`: no mouse capture (keeps native terminal selection); scroll with PageUp/PageDown and
+- `crates/hermes-cli/src/tui/view.rs:580`: Intl compact notation approximated (one decimal, k/M/B); locale digits out.
+- `crates/hermes-core/src/config.rs:1870`: list entries match by position, not by `name`; upgrade if reordering lists with masks matters.
+- `crates/hermes-core/src/config.rs:1926`: the lossless parser could not round-trip this file; re-emit it whole (comments lost).
+- `crates/hermes-core/src/home.rs:1212`: `/etc/passwd` lookup instead of NSS `getpwnam`; LDAP/sssd users fall back to `/home/<user>`.
+- `crates/hermes-core/src/lib.rs:93`: no Windows liveness probe; treating every pid as alive fails safe (never
+- `crates/hermes-core/src/pyjson.rs:333`: covers controls, format chars, separators and private use; unassigned code points (Cn)
+- `crates/hermes-core/src/yaml11.rs:259`: `!!set` becomes a mapping of nulls (JSON has no set), the shape it is written in.
+- `crates/hermes-core/src/yaml11.rs:504`: Python ints are unbounded; beyond i64/u64 we fall back to f64.
+- `crates/hermes-core/src/yaml11.rs:553`: JSON cannot hold inf/nan; they are kept as Python's str() so readers see a value.
+- `crates/hermes-cron/src/deliveries.rs:365`: no delivery-failure incident / notice for a fenced send (cron/incidents.py is not
+- `crates/hermes-cron/src/delivery.rs:273`: no Desktop Inbox surface in this port; `inbox` resolves like `origin`.
+- `crates/hermes-cron/src/due.rs:560`: store-outage coverage (cron/store_health.py) is not ported: a one-shot due while
+- `crates/hermes-cron/src/jobs.rs:639`: provider from `model.provider` rather than the runtime resolution ladder;
+- `crates/hermes-cron/src/jobs.rs:1445`: no admission journals in this port, so earlier completion ids are
+- `crates/hermes-cron/src/ledger.rs:47`: plain WAL switch; upstream's network-FS fallback probe is not ported. Upgrade
+- `crates/hermes-cron/src/lifecycle.rs:50`: raw-text and profile-flag passes plus the order-independent launchctl pass only;
+- `crates/hermes-cron/src/notices.rs:45`: without an installed redactor only the common credential shapes are masked.
+- `crates/hermes-cron/src/schedule.rs:178`: croner's grammar and error text stand in for croniter's; exotic croniter-only syntax
+- `crates/hermes-cron/src/scheduler.rs:638`: media directives, live/standalone lanes and per-target verification are the
+- `crates/hermes-cron/src/store.rs:952`: no root-writer chown back to the store owner (needs euid); upgrade path:
+- `crates/hermes-gateway/src/agent_bridge.rs:118`: reviews memory and skills both; upstream gates skills on `skill_manage`
+- `crates/hermes-gateway/src/authority.rs:34`: fixed ring per live session (upstream shares one bounded cache); raise if replays truncate.
+- `crates/hermes-gateway/src/authority.rs:319`: upstream's `retire_stale_children` is not ported (no child workers here).
+- `crates/hermes-gateway/src/authority.rs:944`: an override change rebuilds the agent (it resumes from state.db), as
+- `crates/hermes-gateway/src/authority.rs:1579`: delivered off the reply without upstream's wait-before-first-turn gate;
+- `crates/hermes-gateway/src/authority/features.rs:99`: no `undo_hint` (the /undo changed-files line) on the listing.
+- `crates/hermes-gateway/src/authority/features.rs:153`: no ANSI `rendered` form; clients render the raw diff themselves.
+- `crates/hermes-gateway/src/control.rs:410`: the pipe is same-user by its default DACL; no SID re-check.
+- `crates/hermes-gateway/src/cron.rs:208`: 120 s cap and a plain `python3` for `.py` without `interpreter`; upstream's managed
+- `crates/hermes-gateway/src/cron.rs:336`: skills load from `<home>/skills/**/<name>/SKILL.md` verbatim; upstream's skill
+- `crates/hermes-gateway/src/cron.rs:375`: block = activation note + SKILL.md + skill dir; upstream's preprocessing, config
+- `crates/hermes-gateway/src/media.rs:406`: docker container-path translation (`/workspace/...` → host sandbox) is not ported;
+- `crates/hermes-gateway/src/runner.rs:935`: the rest of the slash registry (hermes_cli/commands.py) is dispatched by
+- `crates/hermes-gateway/src/service.rs:44`: the "home pinned by an installed bare unit" owner rule (sudo remaps) is not ported.
+- `crates/hermes-gateway/src/service.rs:135`: no stop-mark / cgroup-cleanup helpers (Python modules) and no watchdog Type=notify;
+- `crates/hermes-gateway/src/service.rs:188`: no osascript Local-Network wrapper and no stderr timestamp wrapper (both Python
+- `crates/hermes-gateway/src/status.rs:91`: no start-time fingerprint on Windows/other Unix; PID equality decides there.
+- `crates/hermes-gateway/src/status.rs:122`: Windows liveness via `tasklist` filter; upgrade to OpenProcess FFI if hot.
+- `crates/hermes-llm/src/client.rs:89`: inline images count as zero, not the learned per-image token price.
+- `crates/hermes-llm/src/fallback.rs:253`: a small pattern set instead of upstream's full `agent/redact.py`; upgrade by porting it.
+- `crates/hermes-llm/src/profiles.rs:416`: static copy of `static_catalog("nvidia")` @ pin; refresh with the pin.
+- `crates/hermes-llm/src/resolve.rs:186`: no single-model auto-detect of a local server (network probe at resolve time);
+- `crates/hermes-llm/src/resolve.rs:680`: minted at resolution, not per request; the agent re-resolves the route each turn.
+- `crates/hermes-llm/src/resolve.rs:895`: no auth.json `active_provider` (OAuth out), no Nous free tier, no Bedrock chain.
+- `crates/hermes-llm/src/resolve.rs:1120`: the model-block-key ownership refinement (#100413) is not ported; the first
+- `crates/hermes-llm/src/resolve.rs:1277`: no managed llama.cpp runtime; upstream's "turned off" text.
+- `crates/hermes-llm/src/resolve.rs:1538`: Anthropic OAT (Claude Code subscription tokens) is out of scope.
+- `crates/hermes-llm/src/resolve.rs:1570`: zai's cached endpoint probe (coding vs general plan) is not ported.
+- `crates/hermes-llm/src/wire/chat.rs:812`: no LM Studio `allowed_options` probe; unknown options = no reasoning param
+- `crates/hermes-llm/src/wire/chat.rs:880`: Nous reasoning-caps catalog not fetched; unknown caps = cannot disable (upstream's cold answer).
+- `crates/hermes-llm/src/wire/chat.rs:965`: OpenRouter reasoning-caps catalog not fetched (cold-cache answer: config as-is).
+- `crates/hermes-llm/src/wire/chat.rs:1232`: LM Studio options probe not ported (unknown = unsupported)
+- `crates/hermes-llm/src/wire/chat.rs:1235`: Ollama /api/show probe not ported (unknown = no thinking capability)
+- `crates/hermes-llm/src/wire/chat.rs:1242`: OpenRouter live capability catalog not fetched; static prefix list (upstream cold fallback).
+- `crates/hermes-mcp/src/config.rs:742`: no portable (plugin-provided) servers; the Python plugin system is out of scope.
+- `crates/hermes-mcp/src/errors.rs:314`: no Hermes-managed Node (`pm`) in hermes-rs, so the remedy is always the generic
+- `crates/hermes-mcp/src/osv.rs:198`: no stale-while-revalidate background refresh or batch prefetch; a stale entry is
+- `crates/hermes-mcp/src/policy.rs:575`: credential-pattern redaction stands in for `agent.redact.redact_sensitive_text(force=True)`.
+- `crates/hermes-mcp/src/render.rs:72`: fixed table instead of the OS mime database; unknown types fall back per caller.
+- `crates/hermes-mcp/src/security.rs:197`: POSIX shlex instead of the GNU `env -S` parser (`approval/detection/env_split.py`);
+- `crates/hermes-mcp/src/transport.rs:156`: no external secret-source passthrough (`secret_source_names`); the parent process env
+- `crates/hermes-mcp/src/transport.rs:211`: no Hermes-managed npx/node/uv (`pm`) swap; bare launchers resolve on the child PATH.
+- `crates/hermes-mcp/src/transport.rs:664`: encrypted private keys are not supported by the rustls identity loader.
+- `crates/hermes-mcp/src/util.rs:121`: no registered-secret scrub before the cut (`redact_exact_values`); the vault lives in the agent crate.
+- `crates/hermes-memory/src/mirror.rs:107`: only additions and index-line edits flow back; an entry Python removes from the
+- `crates/hermes-memory/src/okf.rs:408`: `generated` is rewritten whole, so extension keys nested inside it are dropped;
+- `crates/hermes-memory/src/threat.rs:81`: word-length bounds (`\w{1,64}` fillers, `\w{0,256}` env names) are unbounded here,
+- `crates/hermes-platforms/src/telegram/mod.rs:2218`: sticker vision (vision_analyze) is out of scope; every sticker gets the
+- `crates/hermes-platforms/src/webhook.rs:1033`: skill invocation (`build_skill_invocation_message`) is the gateway's; the
+- `crates/hermes-state/src/compression.rs:84`: stale = expired only (upstream also reclaims provably dead local holder processes).
+- `crates/hermes-state/src/compression.rs:364`: no covered-id proof, carried-tail rewind flags or display re-fold (coverage.py); the
+- `crates/hermes-state/src/compression.rs:429`: the destructive modes only (no `archive_dropped` kept-prefix rewind mode).
+- `crates/hermes-state/src/messages.rs:429`: carrier/steer keys need the session_rules turn split; upstream recomputes NULL identities.
+- `crates/hermes-state/src/messages.rs:752`: a lease is stale only by expiry (upstream also reclaims provably dead local holders).
+- `crates/hermes-state/src/messages.rs:1069`: no row-addressed rewrite/CAS repair of re-flushed durable messages (transcript_repair.py).
+- `crates/hermes-state/src/messages.rs:1103`: ancestor reads concatenate segments without the compaction-generation dedupe.
+- `crates/hermes-state/src/messages.rs:1424`: reads the durable display projection only (no live-history reconcile); the
+- `crates/hermes-state/src/sessions.rs:484`: no `/skill` invocation rewrite (describe_skill_invocation); the scaffold excerpt is cut at its joint.
+- `crates/hermes-state/src/sessions.rs:1495`: settled admission/worker receipts are dropped, not archived into state_meta for exact retries,
+- `crates/hermes-state/src/store.rs:342`: one bounded merge per index per 1000 writes (upstream: up to 4 while progressing).
+- `crates/hermes-state/src/store.rs:601`: triggers + source view only; the vtable row stays until upstream's writable open removes it.
+- `crates/hermes-stt/src/cloud.rs:177`: SDK renders the body as a Python dict repr; we pass the raw body text.
+- `crates/hermes-stt/src/cloud.rs:261`: managed Nous tool gateway is out of scope (PARITY), so the ladder ends at env keys.
+- `crates/hermes-stt/src/cloud.rs:393`: upstream reports the SDK exception class name; HTTP failures raise `SDKError`.
+- `crates/hermes-stt/src/cloud.rs:464`: xAI OAuth credentials are out of scope (provider OAuth flows); API key only.
+- `crates/hermes-stt/src/command.rs:172`: shell out instead of a libc/windows-sys dependency for one signal.
+- `crates/hermes-stt/src/local.rs:619`: fixed cuts, no silence alignment; a word on a seam may split.
+- `crates/hermes-stt/src/transcriber.rs:113`: no pre_transcription plugin hook (Python plugin system is out); the hook layer lives in hermes-agent.
+- `crates/hermes-stt/src/transcriber.rs:213`: no `.silk` (pilk) decoding and no credential-store read guard; both live outside this crate's scope.
+- `crates/hermes-tools/src/approval/write_approval.rs:217`: the memory tool's gate is a sync trait; block this worker on the async prompt.
+- `crates/hermes-tools/src/checkpoint.rs:549`: no directory identity on Windows (upstream reads zero st_ino there too).
+- `crates/hermes-tools/src/checkpoint.rs:1187`: a file-scoped restore checks nested repos by path prefix; upstream also
+- `crates/hermes-tools/src/checkpoint.rs:1381`: oversize files are dropped from the index after `add -A` (upstream also
+- `crates/hermes-tools/src/clarify.rs:187`: sanitize_command_for_display's control-char/bidi scrub is approximated by dropping
+- `crates/hermes-tools/src/cronjob.rs:438`: target resolution approximated: an origin or a non-local deliver counts as a real
+- `crates/hermes-tools/src/cronjob.rs:980`: without an in-process runner the run is queued for the owner's next scheduler
+- `crates/hermes-tools/src/delegate.rs:71`: the gateway `delegation.gateway_mode: inline` variant is decided by the gateway
+- `crates/hermes-tools/src/files/extract.rs:827`: no hosted OCR of scanned pages; an image-only PDF reports no text layer.
+- `crates/hermes-tools/src/files/ops.rs:685`: bytes past the 1000-byte sample that are not UTF-8 are refused instead of
+- `crates/hermes-tools/src/files/ops.rs:740`: .py/.toml in-process linters (ast/tomllib) are not ported; they report skipped.
+- `crates/hermes-tools/src/redact.rs:365`: closed name list + secret-word affix check; upstream also applies the full JSON
+- `crates/hermes-tools/src/redact.rs:520`: the held-secret cross-check of excused slugs (a user's custom word-shaped key) is
+- `crates/hermes-tools/src/registry.rs:443`: plain 30 s TTL; upstream's 60 s failure-grace (serve last-good on a flake) is
+- `crates/hermes-tools/src/results.rs:368`: no age sweep of cache/spillover here (upstream prunes once per process, keeping
+- `crates/hermes-tools/src/skills/bundles.rs:112`: rescans on every call (a handful of small files); upstream caches by content digest.
+- `crates/hermes-tools/src/skills/bundles.rs:222`: member blocks are activation note + SKILL.md + skill directory; upstream's
+- `crates/hermes-tools/src/skills/catalog.rs:94`: rescans per call; upstream's 30 s signature cache is a latency optimisation only.
+- `crates/hermes-tools/src/skills/catalog.rs:731`: no secret-capture callback in this port; the CLI reports missing vars, messaging
+- `crates/hermes-tools/src/skills/catalog.rs:1013`: plugin skills are out (no plugin system); an unknown namespace falls through.
+- `crates/hermes-tools/src/skills/catalog.rs:1126`: `deps:` (upstream pm package manager) is out of scope; declared deps are not installed.
+- `crates/hermes-tools/src/skills/guard.rs:446`: f-strings are one token (CPython < 3.12 shape): their replacement fields count as text
+- `crates/hermes-tools/src/skills/guard.rs:688`: codecs other than UTF-8 are scanned through a latin-1 view (Python re-decodes
+- `crates/hermes-tools/src/skills/guard.rs:711`: other codecs are not decoded here; the latin-1 view plus the finding
+- `crates/hermes-tools/src/skills/index.rs:124`: no LRU / `.skills_prompt_snapshot.json` cache: the agent builds the prompt once per
+- `crates/hermes-tools/src/skills/ledger.rs:5`: the curator-backup tarball fill (`fill_snapshot_from_curator_backup`) is out with the
+- `crates/hermes-tools/src/skills/usage.rs:45`: upstream blocks forever on flock; a 10 min ceiling turns a wedged peer into an error.
+- `crates/hermes-tools/src/skills/util.rs:247`: kanban toolset is out of scope; only the dispatcher worker env marks it.
+- `crates/hermes-tools/src/terminal/env.rs:19`: 16 MiB capture ceiling (upstream streams a head/tail window + spill file of the
+- `crates/hermes-tools/src/terminal/env.rs:52`: upstream's bridge lets an explicit config key override a stale env value; with the
+- `crates/hermes-tools/src/terminal/guards.rs:164`: excuses a server mention only in segments whose executed word is a known data
+- `crates/hermes-tools/src/terminal/guards.rs:266`: approval identity = dangerous-pattern verdict only (upstream also compares the
+- `crates/hermes-tools/src/terminal/guards.rs:653`: command position = start of the command or after `;`, `&&`, `||`, `|`, `&`, `(`,
+- `crates/hermes-tools/src/web/providers.rs:411`: Exa REST (`POST /search`) instead of the exa_py SDK; same request fields.
+- `crates/hermes-tools/src/web/providers.rs:785`: XAI_API_KEY only (Grok OAuth is out of scope); annotation fallback dropped.
+- `webui/src/lib/gateway/client.ts:162`: refuse instead of rendering; add handlers if canonical sessions start asking the web UI.
+
+177 markers.

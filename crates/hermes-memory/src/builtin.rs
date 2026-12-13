@@ -8,9 +8,11 @@ use std::sync::LazyLock;
 
 use serde_json::{Map, Value, json};
 
+use crate::Target;
 use crate::fsutil::{self, FileLock};
 use crate::threat::{self, Scope};
-use crate::{Target, group_thousands};
+use hermes_core::fsutil::{Mode, atomic_write};
+use hermes_core::group_thousands;
 
 /// Block header titles; `agent/conversation_compression.py` matches them — keep in lockstep.
 pub const MEMORY_HEADER: &str = "MEMORY (your personal notes)";
@@ -287,12 +289,6 @@ pub struct MemoryStore {
     pub(crate) clock: fn() -> i64,
 }
 
-fn now_secs() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs() as i64)
-}
-
 impl MemoryStore {
     /// Store over `<memories_dir>/{MEMORY,USER}.md` (nothing is read until `load_from_disk`).
     pub fn new(
@@ -311,7 +307,7 @@ impl MemoryStore {
             snapshot: [String::new(), String::new()],
             consolidation_failures: 0,
             failure_class: "other",
-            clock: now_secs,
+            clock: || hermes_core::now() as i64,
         }
     }
 
@@ -605,9 +601,11 @@ impl MemoryStore {
                         extra.insert("drift_backup".into(), bak.into());
                     }
                 }
-                if let Err(e) =
-                    fsutil::atomic_write(&path, new.join(ENTRY_DELIMITER).as_bytes(), ".mem_")
-                {
+                if let Err(e) = atomic_write(
+                    &path,
+                    new.join(ENTRY_DELIMITER).as_bytes(),
+                    Mode::OverwriteAs(0o600),
+                ) {
                     return self.error(
                         format!("Failed to write memory file {}: {e}", path.display()),
                         "other",
@@ -974,8 +972,8 @@ impl MemoryStore {
             let mut produced = Map::new();
             for (i, op) in owned.iter().enumerate() {
                 let act = match op.get("action") {
-                    v if !crate::pyjson::truthy(v) => String::new(),
-                    Some(v) => crate::pyjson::py_str(v),
+                    v if !v.is_some_and(hermes_core::config::truthy) => String::new(),
+                    Some(v) => hermes_core::pyjson::py_str(v),
                     None => String::new(),
                 };
                 let text = |v: Option<&Value>| match v {

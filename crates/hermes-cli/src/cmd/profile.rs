@@ -265,7 +265,7 @@ fn delete(r: &Resolver, name: &str, yes: bool) -> i32 {
 }
 
 /// Entry.
-pub fn run(_home: &Path, a: ProfileArgs) -> i32 {
+pub(crate) fn run(_home: &Path, a: ProfileArgs) -> i32 {
     let r = Resolver::process();
     match a.command.unwrap_or(ProfileCmd::List) {
         ProfileCmd::List => list(&r),

@@ -40,12 +40,12 @@ fn redact_key(v: Option<String>) -> String {
 }
 
 /// `show_config` (plain text).
-pub fn show_text(home: &Path) -> String {
+pub(crate) fn show_text(home: &Path) -> String {
     let config = hermes_core::Config::load(home).unwrap_or_default();
     let s = |k: &str, d: &str| {
         config
             .get(k)
-            .map(cfg::py_display)
+            .map(hermes_core::pyjson::py_str)
             .unwrap_or_else(|| d.to_string())
     };
     let on_off = |k: &str, d: bool| {
@@ -82,7 +82,7 @@ pub fn show_text(home: &Path) -> String {
     section(&mut o, "Model");
     o.push(format!(
         "  Model:        {}",
-        cfg::py_display(&cfg::redact_config_value(
+        hermes_core::pyjson::py_str(&cfg::redact_config_value(
             &config
                 .get("model")
                 .cloned()
@@ -148,7 +148,7 @@ pub fn show_text(home: &Path) -> String {
         {
             o.push(format!(
                 "  Token cap:    {} tokens (takes lower of ratio vs absolute)",
-                crate::thousands(tt)
+                hermes_core::group_thousands(tt)
             ));
         }
         o.push(format!(
@@ -240,7 +240,7 @@ fn check(home: &Path) -> i32 {
 }
 
 /// Entry.
-pub fn run(home: &Path, a: ConfigArgs) -> i32 {
+pub(crate) fn run(home: &Path, a: ConfigArgs) -> i32 {
     match a.command.unwrap_or(ConfigCmd::Show) {
         ConfigCmd::Show => {
             println!("{}", show_text(home));

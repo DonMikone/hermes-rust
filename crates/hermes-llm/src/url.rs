@@ -71,10 +71,6 @@ impl Parsed<'_> {
             Some(p) => p.parse::<u16>().map(Some).map_err(|_| ()),
         }
     }
-
-    pub fn has_userinfo(&self) -> bool {
-        self.netloc.contains('@')
-    }
 }
 
 /// `base_url_hostname`.
