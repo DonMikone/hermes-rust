@@ -41,6 +41,11 @@ pub struct ChatRequest {
     pub cache_scope_id: Option<String>,
     /// Request timeout in seconds (`HERMES_API_TIMEOUT`, default 1800).
     pub timeout: Option<f64>,
+    /// `providers.<id>[.models.<model>]` request timeout ([`provider_request_timeout`]); overrides
+    /// `timeout` and the per-chunk read timeout.
+    pub provider_request_timeout: Option<f64>,
+    /// `providers.<id>[.models.<model>].stale_timeout_seconds` ([`provider_stale_timeout`]).
+    pub provider_stale_timeout: Option<f64>,
     /// `request_overrides`: top-level keys; `extra_body` merges into the body.
     pub request_overrides: Map<String, Value>,
     /// `provider_routing` → OpenRouter `provider` preferences.
@@ -144,5 +149,95 @@ impl Transport {
         req: &ChatRequest,
     ) -> Result<BoxStream<'static, Result<StreamEvent, LlmError>>, LlmError> {
         crate::client::stream(*self, req).await
+    }
+}
+
+/// `_coerce_timeout`: positive float, else `None`.
+fn coerce_timeout(v: Option<&Value>) -> Option<f64> {
+    let t = match v? {
+        Value::Number(n) => n.as_f64(),
+        Value::String(s) => s.trim().parse::<f64>().ok(),
+        Value::Bool(b) => Some(f64::from(u8::from(*b))),
+        _ => None,
+    }?;
+    (t > 0.0).then_some(t)
+}
+
+/// `_configured_timeout`: `providers.<id>.models.<model>.<model_key>` wins over
+/// `providers.<id>.<provider_key>`.
+fn configured_timeout(
+    config: &hermes_core::Config,
+    provider: &str,
+    model: &str,
+    model_key: &str,
+    provider_key: &str,
+) -> Option<f64> {
+    if provider.is_empty() {
+        return None;
+    }
+    let p = config
+        .get("providers")?
+        .as_object()?
+        .get(provider)?
+        .as_object()?;
+    if !model.is_empty()
+        && let Some(t) = p
+            .get("models")
+            .and_then(Value::as_object)
+            .and_then(|m| m.get(model))
+            .and_then(Value::as_object)
+            .and_then(|m| coerce_timeout(m.get(model_key)))
+    {
+        return Some(t);
+    }
+    coerce_timeout(p.get(provider_key))
+}
+
+/// `get_provider_request_timeout`.
+pub fn provider_request_timeout(
+    config: &hermes_core::Config,
+    provider: &str,
+    model: &str,
+) -> Option<f64> {
+    configured_timeout(
+        config,
+        provider,
+        model,
+        "timeout_seconds",
+        "request_timeout_seconds",
+    )
+}
+
+/// `get_provider_stale_timeout`.
+pub fn provider_stale_timeout(
+    config: &hermes_core::Config,
+    provider: &str,
+    model: &str,
+) -> Option<f64> {
+    configured_timeout(
+        config,
+        provider,
+        model,
+        "stale_timeout_seconds",
+        "stale_timeout_seconds",
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn provider_timeouts_prefer_model_entry_and_ignore_non_positive() {
+        let config = hermes_core::Config {
+            tree: hermes_core::yaml11::parse(
+            "providers:\n  p:\n    request_timeout_seconds: 600\n    stale_timeout_seconds: -1\n    models:\n      m:\n        timeout_seconds: '90'\n",
+            )
+            .unwrap(),
+        };
+        assert_eq!(provider_request_timeout(&config, "p", "m"), Some(90.0));
+        assert_eq!(provider_request_timeout(&config, "p", "other"), Some(600.0));
+        assert_eq!(provider_stale_timeout(&config, "p", "m"), None);
+        assert_eq!(provider_request_timeout(&config, "", "m"), None);
     }
 }

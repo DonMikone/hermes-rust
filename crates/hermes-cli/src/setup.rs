@@ -93,6 +93,20 @@ pub fn plan(a: &Answers, current_backend: &str) -> Plan {
         ) {
             p.env.push((env, k.clone()));
         }
+        if provider != "custom" {
+            // `clear_model_endpoint_credentials(clear_base_url=True)`: a built-in provider
+            // resolves its own endpoint and key; a stale custom one would capture its traffic.
+            for k in [
+                "base_url",
+                "api_key",
+                "api",
+                "key_env",
+                "api_key_env",
+                "api_mode",
+            ] {
+                p.config.push((format!("model.{k}"), Value::Null));
+            }
+        }
     }
     if let Some(m) = a.model.as_ref().filter(|m| !m.is_empty()) {
         p.config.push(("model.default".into(), json!(m)));
@@ -162,7 +176,8 @@ pub fn apply(home: &Path, plan: &Plan) -> Result<(), String> {
         hermes_core::dotenv::save_env_value(home, k, v)?;
     }
     for (k, v) in &plan.config {
-        hermes_core::config::write_config_key(home, k, Some(v.clone()))
+        // `Null` = unset the key.
+        hermes_core::config::write_config_key(home, k, (!v.is_null()).then(|| v.clone()))
             .map_err(|e| e.to_string())?;
     }
     if let Some(b) = &plan.memory_backend
@@ -180,6 +195,42 @@ pub fn apply(home: &Path, plan: &Plan) -> Result<(), String> {
 }
 
 // ── interactive layer ─────────────────────────────────────────────────────────────────
+
+/// A secret prompt without echo (upstream reads keys and tokens masked). Ctrl-C aborts setup.
+fn ask_secret(q: &str) -> String {
+    use crossterm::event::{Event, KeyCode, KeyEventKind, KeyModifiers, read};
+    print!("{q}: ");
+    let _ = std::io::stdout().flush();
+    if crossterm::terminal::enable_raw_mode().is_err() {
+        return ask("", "");
+    }
+    let mut s = String::new();
+    let mut aborted = false;
+    while let Ok(ev) = read() {
+        let Event::Key(k) = ev else { continue };
+        if k.kind == KeyEventKind::Release {
+            continue;
+        }
+        match k.code {
+            KeyCode::Enter => break,
+            KeyCode::Char('c') if k.modifiers.contains(KeyModifiers::CONTROL) => {
+                aborted = true;
+                break;
+            }
+            KeyCode::Backspace => {
+                s.pop();
+            }
+            KeyCode::Char(c) => s.push(c),
+            _ => {}
+        }
+    }
+    let _ = crossterm::terminal::disable_raw_mode();
+    println!();
+    if aborted {
+        std::process::exit(130);
+    }
+    s.trim().to_string()
+}
 
 fn ask(q: &str, default: &str) -> String {
     if default.is_empty() {
@@ -254,17 +305,14 @@ fn q_model(home: &Path, a: &mut Answers, config: &hermes_core::Config) {
     }
     if let Some(env) = key_env_for(name) {
         let have = hermes_core::config::get_env_value(home, &env).is_some();
-        let k = ask(
-            &format!(
-                "API key ({env}){}",
-                if have {
-                    ", Enter keeps the current one"
-                } else {
-                    ""
-                }
-            ),
-            "",
-        );
+        let k = ask_secret(&format!(
+            "API key ({env}){}",
+            if have {
+                ", Enter keeps the current one"
+            } else {
+                ""
+            }
+        ));
         a.api_key = (!k.is_empty()).then_some(k);
     }
     let suggested = hermes_llm::profiles::get(name)
@@ -385,7 +433,7 @@ fn q_platforms(a: &mut Answers) {
     println!("\n◆ Messaging (optional)");
     for (name, slot) in [("Telegram", &mut a.telegram), ("Discord", &mut a.discord)] {
         if yes_no(&format!("Connect {name}?"), false) {
-            let token = ask(&format!("{name} bot token"), "");
+            let token = ask_secret(&format!("{name} bot token"));
             let users = ask("Allowed user IDs (comma-separated, empty = pairing)", "");
             *slot = Some(PlatformAnswer {
                 token,
@@ -414,9 +462,11 @@ pub fn run_wizard(home: &Path, o: &WizardOptions) -> i32 {
         println!("Configuration reset to defaults.");
     }
     if o.non_interactive || !std::io::stdin().is_terminal() {
-        // Non-interactive: defaults only (Medium sizes, builtin memory), nothing asked.
+        // Non-interactive: defaults only (Medium sizes, builtin memory), nothing asked; an
+        // existing config keeps the user's limits.
+        let fresh = !hermes_core::config::config_path(home).exists();
         let a = Answers {
-            sizes: Some((SIZE_PRESETS[1].1, SIZE_PRESETS[1].2)),
+            sizes: fresh.then_some((SIZE_PRESETS[1].1, SIZE_PRESETS[1].2)),
             ..Default::default()
         };
         return finish(home, &a);
@@ -532,6 +582,12 @@ mod tests {
             keys(&p),
             vec![
                 ("model.provider", &json!("openrouter")),
+                ("model.base_url", &Value::Null),
+                ("model.api_key", &Value::Null),
+                ("model.api", &Value::Null),
+                ("model.key_env", &Value::Null),
+                ("model.api_key_env", &Value::Null),
+                ("model.api_mode", &Value::Null),
                 ("model.default", &json!("anthropic/claude-sonnet-4.6")),
                 ("memory.memory_char_limit", &json!(4400)),
                 ("memory.user_char_limit", &json!(2750)),
@@ -578,6 +634,28 @@ mod tests {
             p.env,
             vec![("HERMES_MODEL_API_KEY".to_string(), "k".to_string())]
         );
+    }
+
+    /// RevCliPkg #2: switching custom → a built-in provider unsets the stale endpoint
+    /// (`clear_model_endpoint_credentials`), applied against a real config.yaml.
+    #[test]
+    fn switching_to_builtin_provider_clears_custom_endpoint() {
+        let home = tempfile::tempdir().unwrap();
+        std::fs::write(
+            home.path().join("config.yaml"),
+            "model:\n  provider: custom\n  base_url: http://old/v1\n  api_key: ${HERMES_MODEL_API_KEY}\n  key_env: X\n  api_mode: chat_completions\n  default: m\n",
+        )
+        .unwrap();
+        let a = Answers {
+            provider: Some("openrouter".into()),
+            ..Default::default()
+        };
+        apply(home.path(), &plan(&a, "builtin")).unwrap();
+        let text = std::fs::read_to_string(home.path().join("config.yaml")).unwrap();
+        assert!(text.contains("provider: openrouter") && text.contains("default: m"));
+        for gone in ["base_url", "api_key", "key_env", "api_mode"] {
+            assert!(!text.contains(gone), "{gone} left in {text}");
+        }
     }
 
     #[test]

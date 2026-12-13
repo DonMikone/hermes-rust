@@ -158,6 +158,20 @@ const CLIENT_INFO_FIELDS: &[&str] = &[
     "issuer",
 ];
 
+/// `OAuthMetadata` fields typed `AnyHttpUrl`.
+const URL_FIELDS: &[&str] = &[
+    "issuer",
+    "authorization_endpoint",
+    "token_endpoint",
+    "registration_endpoint",
+    "service_documentation",
+    "op_policy_uri",
+    "op_tos_uri",
+    "revocation_endpoint",
+    "introspection_endpoint",
+    "device_authorization_endpoint",
+];
+
 const METADATA_FIELDS: &[&str] = &[
     "issuer",
     "authorization_endpoint",
@@ -221,6 +235,18 @@ pub fn normalize_metadata(data: &Map<String, Value>) -> Option<Map<String, Value
     if required
         .iter()
         .any(|k| !data.get(*k).is_some_and(Value::is_string))
+    {
+        return None;
+    }
+    // pydantic `AnyHttpUrl`: a `javascript:`/`file:` endpoint fails validation like upstream.
+    let http_url = |v: &Value| {
+        v.as_str()
+            .and_then(|u| reqwest::Url::parse(u).ok())
+            .is_some_and(|u| matches!(u.scheme(), "http" | "https") && u.has_host())
+    };
+    if URL_FIELDS
+        .iter()
+        .any(|k| data.get(*k).is_some_and(|v| !v.is_null() && !http_url(v)))
     {
         return None;
     }
@@ -2643,6 +2669,29 @@ fn open_browser(url: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn metadata_rejects_non_http_endpoints() {
+        let meta = |auth: &str| {
+            serde_json::json!({
+                "issuer": "https://as.example",
+                "authorization_endpoint": auth,
+                "token_endpoint": "https://as.example/token",
+            })
+            .as_object()
+            .unwrap()
+            .clone()
+        };
+        assert!(normalize_metadata(&meta("https://as.example/authorize")).is_some());
+        for bad in [
+            "javascript:alert(1)//",
+            "file:///etc/passwd",
+            "data:text/html,x",
+            "nope",
+        ] {
+            assert!(normalize_metadata(&meta(bad)).is_none(), "{bad}");
+        }
+    }
 
     #[test]
     fn filenames_issuers_and_resources() {

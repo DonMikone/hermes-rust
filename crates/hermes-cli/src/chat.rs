@@ -17,6 +17,8 @@ pub struct Chat {
     pub home: PathBuf,
     /// Last snapshot from `session.create` / `session.resume`.
     pub snapshot: Value,
+    /// `--api-key`: re-supplied on resume (an owner restart revoked the launch key).
+    pub api_key: Option<String>,
 }
 
 /// Connect to (or start) the owner of `home`.
@@ -46,6 +48,9 @@ pub fn create_params(launch: &Launch, cwd: Option<&Path>) -> Value {
     if launch.yolo {
         p.insert("yolo".into(), json!(true));
     }
+    for (k, v) in &launch.policy {
+        p.insert(k.clone(), v.clone());
+    }
     Value::Object(p)
 }
 
@@ -57,13 +62,19 @@ impl Chat {
             session_id: String::new(),
             home: home.to_path_buf(),
             snapshot: Value::Null,
+            api_key: launch
+                .policy
+                .get("api_key")
+                .and_then(Value::as_str)
+                .map(str::to_string),
         };
         match launch.resume.as_deref() {
             Some("latest") => {
-                let s = chat
-                    .client
-                    .rpc("session.resume", json!({"latest": "cli", "source": "cli"}))
-                    .await?;
+                let mut p = json!({"latest": "cli", "source": "cli"});
+                if let Some(k) = &chat.api_key {
+                    p["api_key"] = json!(k);
+                }
+                let s = chat.client.rpc("session.resume", p).await?;
                 chat.adopt(s);
             }
             Some(id) => chat.resume(id).await?,
@@ -99,10 +110,11 @@ impl Chat {
     /// Switch to a stored session (`/resume`).
     pub async fn resume(&mut self, id: &str) -> Result<(), ClientError> {
         let id = resolve_resume_target(&self.home, id).unwrap_or_else(|| id.to_string());
-        let s = self
-            .client
-            .rpc("session.resume", json!({"session_id": id, "source": "cli"}))
-            .await?;
+        let mut p = json!({"session_id": id, "source": "cli"});
+        if let Some(k) = &self.api_key {
+            p["api_key"] = json!(k);
+        }
+        let s = self.client.rpc("session.resume", p).await?;
         self.adopt(s);
         Ok(())
     }
@@ -496,12 +508,21 @@ mod tests {
             provider: Some("custom".into()),
             toolsets: vec!["web".into()],
             yolo: true,
+            policy: json!({"reasoning": "high", "max_turns": 0, "base_url": "http://h/v1",
+                "api_key": "k", "safe_mode": true, "ignore_rules": true, "ignore_user_config": true,
+                "checkpoints": true, "accept_hooks": true, "pass_session_id": true})
+            .as_object()
+            .cloned()
+            .unwrap(),
             ..Default::default()
         };
         let p = create_params(&l, Some(Path::new("/w")));
         assert_eq!(
             p,
-            json!({"source": "cli", "cwd": "/w", "model": "m", "provider": "custom", "toolsets": ["web"], "yolo": true})
+            json!({"source": "cli", "cwd": "/w", "model": "m", "provider": "custom", "toolsets": ["web"], "yolo": true,
+                "reasoning": "high", "max_turns": 0, "base_url": "http://h/v1", "api_key": "k",
+                "safe_mode": true, "ignore_rules": true, "ignore_user_config": true,
+                "checkpoints": true, "accept_hooks": true, "pass_session_id": true})
         );
     }
 }

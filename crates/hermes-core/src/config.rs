@@ -2243,11 +2243,11 @@ fn is_bare_mask(c: &str) -> bool {
 pub fn is_redacted_credential_value(value: &str) -> bool {
     let mut c = value.trim().trim_matches(['"', '\'']);
     for scheme in ["bearer", "basic", "token", "digest"] {
-        if c.len() > scheme.len()
-            && c[..scheme.len()].eq_ignore_ascii_case(scheme)
-            && c[scheme.len()..].starts_with(char::is_whitespace)
+        if let (Some(head), Some(rest)) = (c.get(..scheme.len()), c.get(scheme.len()..))
+            && head.eq_ignore_ascii_case(scheme)
+            && rest.starts_with(char::is_whitespace)
         {
-            c = c[scheme.len()..].trim_start();
+            c = rest.trim_start();
             break;
         }
     }
@@ -3441,6 +3441,13 @@ pub fn unset_value(home: &Path, key: &str) -> CmdOutput {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn redacted_credential_check_handles_multibyte_values() {
+        assert!(!is_redacted_credential_value("passé"));
+        assert!(!is_redacted_credential_value("toké x"));
+        assert!(is_redacted_credential_value("Bearer ***"));
+    }
 
     #[test]
     fn dotted_get_walks_nested_maps() {

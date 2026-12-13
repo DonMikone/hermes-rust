@@ -236,28 +236,48 @@ fn parse_xml(data: &[u8], part: &str) -> Result<Node, String> {
         .unwrap_or_default())
 }
 
-struct Zip(zip::ZipArchive<Cursor<Vec<u8>>>);
+/// Decompressed-size caps: a zip bomb must fail the read, not abort the
+/// process on allocation failure. ponytail: fixed caps, raise if real documents hit them.
+const MAX_ZIP_PART_BYTES: u64 = 50 * 1024 * 1024;
+const MAX_ZIP_TOTAL_BYTES: u64 = 200 * 1024 * 1024;
+
+struct Zip(zip::ZipArchive<Cursor<Vec<u8>>>, u64);
 
 impl Zip {
     fn open(data: &[u8], kind: &str) -> Result<Zip, String> {
         zip::ZipArchive::new(Cursor::new(data.to_vec()))
-            .map(Zip)
+            .map(|z| Zip(z, 0))
             .map_err(|e| format!("Not a valid {kind}: {e}"))
     }
-    fn read(&mut self, name: &str) -> Option<Vec<u8>> {
-        let mut f = self.0.by_name(name).ok()?;
+    /// `Ok(None)` when the part is missing or unreadable; `Err` when it is too large.
+    fn read(&mut self, name: &str) -> Result<Option<Vec<u8>>, String> {
+        let Ok(f) = self.0.by_name(name) else {
+            return Ok(None);
+        };
+        let cap = MAX_ZIP_PART_BYTES.min(MAX_ZIP_TOTAL_BYTES - self.1);
+        let too_large = || format!("Document part {name} is too large to extract");
+        if f.size() > cap {
+            return Err(too_large());
+        }
         let mut v = Vec::new();
-        f.read_to_end(&mut v).ok()?;
-        Some(v)
+        if f.take(cap + 1).read_to_end(&mut v).is_err() {
+            return Ok(None);
+        }
+        if v.len() as u64 > cap {
+            return Err(too_large());
+        }
+        self.1 += v.len() as u64;
+        Ok(Some(v))
     }
     fn xml(&mut self, name: &str) -> Result<Node, String> {
-        let d = self.read(name).ok_or_else(|| format!("Missing {name}"))?;
+        let d = self.read(name)?.ok_or_else(|| format!("Missing {name}"))?;
         parse_xml(&d, name)
     }
-    fn xml_opt(&mut self, name: &str) -> Node {
-        self.read(name)
+    fn xml_opt(&mut self, name: &str) -> Result<Node, String> {
+        Ok(self
+            .read(name)?
             .and_then(|d| parse_xml(&d, name).ok())
-            .unwrap_or_default()
+            .unwrap_or_default())
     }
     fn names(&self) -> Vec<String> {
         self.0
@@ -525,12 +545,12 @@ fn xlsx(data: &[u8]) -> Result<String, String> {
     let mut z = Zip::open(data, "XLSX")?;
     let names = z.names();
     let shared: Vec<String> = z
-        .xml_opt("xl/sharedStrings.xml")
+        .xml_opt("xl/sharedStrings.xml")?
         .all("si")
         .into_iter()
         .map(xlsx_string_text)
         .collect();
-    let rels_root = z.xml_opt("xl/_rels/workbook.xml.rels");
+    let rels_root = z.xml_opt("xl/_rels/workbook.xml.rels")?;
     let rels: Vec<(String, String)> = rels_root
         .all("Relationship")
         .into_iter()
@@ -566,7 +586,9 @@ fn xlsx(data: &[u8]) -> Result<String, String> {
         if matches!(sheet.attr("state"), Some("hidden" | "veryHidden")) || !names.contains(&part) {
             continue;
         }
-        let Some(bytes) = z.read(&part) else { continue };
+        let Some(bytes) = z.read(&part)? else {
+            continue;
+        };
         let Ok(root) = parse_xml(&bytes, &part) else {
             continue;
         };
@@ -779,7 +801,9 @@ fn epub(data: &[u8]) -> Result<String, String> {
         } else {
             format!("{base}/{href}")
         };
-        let Some(bytes) = z.read(&part) else { continue };
+        let Some(bytes) = z.read(&part)? else {
+            continue;
+        };
         let Ok(doc) = parse_xml(&bytes, &part) else {
             continue;
         };
@@ -1070,6 +1094,28 @@ mod tests {
             w.finish().unwrap();
         }
         buf.into_inner()
+    }
+
+    #[test]
+    fn zip_bomb_part_is_rejected() {
+        let mut buf = Cursor::new(Vec::new());
+        {
+            let mut w = zip::ZipWriter::new(&mut buf);
+            w.start_file(
+                "word/document.xml",
+                zip::write::SimpleFileOptions::default(),
+            )
+            .unwrap();
+            let chunk = vec![b' '; 1 << 20];
+            for _ in 0..=MAX_ZIP_PART_BYTES >> 20 {
+                w.write_all(&chunk).unwrap();
+            }
+            w.finish().unwrap();
+        }
+        let data = buf.into_inner();
+        assert!(data.len() < 1 << 20);
+        let e = extract(&data, "x.docx").unwrap_err();
+        assert!(e.contains("too large"), "{e}");
     }
 
     #[test]

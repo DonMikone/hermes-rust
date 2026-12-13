@@ -82,7 +82,7 @@ async fn run_once(
         .display()
         .to_string();
     let stdin = hooks::serialize_payload(&spec.event, kwargs, &profile, &cwd);
-    let r = hooks::spawn(spec, &stdin, home).await;
+    let r = hooks::spawn(spec, &stdin, home, false).await;
     let parsed = hooks::evaluate_result(spec, &r);
     (r, parsed)
 }

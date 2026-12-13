@@ -51,6 +51,7 @@ pub fn run_foreground(
     let opts = hermes_core::logging::Options {
         level: level.clone(),
         verbose: level.is_some(),
+        redact: crate::log_redactor(&config),
         ..Default::default()
     };
     let _ = hermes_core::logging::init(home, &config, hermes_core::logging::Mode::Gateway, &opts);
@@ -242,7 +243,18 @@ pub fn run(home: &Path, a: GatewayArgs) -> i32 {
             ..
         } => {
             if decline {
-                println!("Recorded: no gateway service for this profile.");
+                // `record_service_choice("decline")`.
+                if let Err(e) = hermes_core::config::write_config_key(
+                    home,
+                    "gateway.service_install_choice",
+                    Some(serde_json::json!("decline")),
+                ) {
+                    eprintln!("Error: {e}");
+                    return 1;
+                }
+                println!(
+                    "✓ Gateway service declined. Install it any time: hermes-rs gateway install"
+                );
                 return 0;
             }
             let config = hermes_core::Config::load(home).unwrap_or_default();

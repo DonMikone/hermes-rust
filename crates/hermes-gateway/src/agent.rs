@@ -65,6 +65,8 @@ pub struct AgentSpec {
     /// The session's event stream for what the agent emits outside a turn (a late
     /// `session.title`, `review.summary`), in the wire form of [`TurnRequest::events`].
     pub events: Option<UnboundedSender<Value>>,
+    /// The owner's shared shell hooks for this profile (`None`: the agent builds its own).
+    pub hooks: Option<hermes_agent::hooks::Hooks>,
 }
 
 /// One turn's input.

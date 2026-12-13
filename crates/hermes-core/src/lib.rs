@@ -4,6 +4,7 @@
 pub mod config;
 pub mod constants;
 pub mod dotenv;
+pub mod env_policy;
 pub mod env_registry;
 pub mod fsutil;
 pub mod home;

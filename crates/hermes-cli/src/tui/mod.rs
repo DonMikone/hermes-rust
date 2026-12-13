@@ -102,7 +102,12 @@ fn load_theme(home: &Path, config: &Config) -> Theme {
 /// Connect (starting an owner when absent) and open or resume a `tui` session.
 async fn open(home: &Path, launch: &Launch) -> Result<Chat, ClientError> {
     let client = chat::connect(home).await?;
-    let (method, params) = match launch.resume.as_deref() {
+    let api_key = launch
+        .policy
+        .get("api_key")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    let (method, mut params) = match launch.resume.as_deref() {
         Some("latest") => ("session.resume", json!({"latest": "tui", "source": "tui"})),
         Some(id) => {
             let id = chat::resolve_resume_target(home, id).unwrap_or_else(|| id.to_string());
@@ -110,6 +115,9 @@ async fn open(home: &Path, launch: &Launch) -> Result<Chat, ClientError> {
         }
         None => ("session.create", create_params(launch, None)),
     };
+    if let Some(k) = &api_key {
+        params["api_key"] = json!(k);
+    }
     let snapshot = client.rpc(method, params).await?;
     Ok(Chat {
         session_id: snapshot["session_id"]
@@ -119,6 +127,7 @@ async fn open(home: &Path, launch: &Launch) -> Result<Chat, ClientError> {
         client,
         home: home.to_path_buf(),
         snapshot,
+        api_key,
     })
 }
 
@@ -432,7 +441,10 @@ impl Tui {
 
     async fn resume(&mut self, id: &str) {
         let target = chat::resolve_resume_target(&self.home, id).unwrap_or_else(|| id.to_string());
-        let params = json!({"session_id": target, "source": "tui"});
+        let mut params = json!({"session_id": target, "source": "tui"});
+        if let Some(k) = &self.chat.api_key {
+            params["api_key"] = json!(k);
+        }
         if let Some(snap) = self.rpc("session.resume", params).await {
             self.detach().await;
             self.attach(snap, false);
@@ -475,7 +487,10 @@ impl Tui {
         };
         if r["snapshot_required"] == json!(true) {
             let id = self.app.stored_id.clone();
-            let params = json!({"session_id": id, "source": "tui"});
+            let mut params = json!({"session_id": id, "source": "tui"});
+            if let Some(k) = &self.chat.api_key {
+                params["api_key"] = json!(k);
+            }
             if let Some(snap) = self.rpc("session.resume", params).await {
                 self.attach(snap, false);
             }

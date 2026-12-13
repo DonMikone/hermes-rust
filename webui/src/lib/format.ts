@@ -92,3 +92,13 @@ export function classifyLogLine(line: string): LogLevel {
   if (/\b(WARNING|WARN)\b/.test(upper)) return "warning";
   return /\bDEBUG\b/.test(upper) ? "debug" : "info";
 }
+
+/** `u` when it is an absolute http(s) URL, else null (never open `javascript:` and friends). */
+export function webUrl(u: string): string | null {
+  try {
+    const p = new URL(u).protocol;
+    return p === "https:" || p === "http:" ? u : null;
+  } catch {
+    return null;
+  }
+}

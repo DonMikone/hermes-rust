@@ -75,7 +75,12 @@ fn kill_tree(pid: u32) {
 }
 
 /// Run `spec.command` with `stdin_json`; `home` is exported as `HERMES_HOME` (the routed profile).
-pub async fn spawn(spec: &ShellHookSpec, stdin_json: &str, home: &Path) -> SpawnResult {
+pub async fn spawn(
+    spec: &ShellHookSpec,
+    stdin_json: &str,
+    home: &Path,
+    scrub_secrets: bool,
+) -> SpawnResult {
     let mut result = SpawnResult::default();
     let failed = |mut r: SpawnResult, e: String| {
         r.error = Some(e);
@@ -106,8 +111,19 @@ pub async fn spawn(spec: &ShellHookSpec, stdin_json: &str, home: &Path) -> Spawn
     cmd.process_group(0);
     #[cfg(windows)]
     cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    // ponytail: inherits the process env plus HERMES_HOME; upstream's multiplex secret scrub
-    // (build_subprocess_env(scrub_secrets=True)) lands with gateway multiplexing.
+    // `build_subprocess_env(scrub_secrets=is_multiplex_active())`: under multiplex the process env
+    // is the launch profile.s, so its provider credentials and Hermes secrets stay out.
+    if scrub_secrets {
+        for (k, _) in std::env::vars_os() {
+            let up = k.to_string_lossy().to_uppercase();
+            if up != "HERMES_HOME"
+                && (hermes_tools::env_passthrough::is_hermes_internal_secret(&up)
+                    || hermes_tools::env_passthrough::is_provider_env_blocklisted(&up))
+            {
+                cmd.env_remove(&k);
+            }
+        }
+    }
     let mut child = match cmd.spawn() {
         Ok(c) => c,
         Err(e) => {

@@ -127,7 +127,30 @@ fn is_host_path(p: &str) -> bool {
         || !p.starts_with('/')
 }
 
+/// `_docker_volume_uses_host_path` (terminal_tool.py:148).
+fn docker_volume_uses_host_path(spec: &str) -> bool {
+    let v = spec.trim();
+    let b = v.as_bytes();
+    ["/", "~", "./", "../"].iter().any(|p| v.starts_with(p))
+        || (b.len() >= 3 && b[1] == b':' && matches!(b[2], b'/' | b'\\'))
+}
+
 impl TermConfig {
+    /// Host paths reachable from the sandbox (`_docker_has_host_access` + local).
+    pub fn has_host_access(&self) -> bool {
+        match self.env_type.as_str() {
+            "local" => true,
+            "docker" => {
+                self.docker_mount_cwd_to_workspace
+                    || self
+                        .docker_volumes
+                        .iter()
+                        .any(|v| docker_volume_uses_host_path(v))
+            }
+            _ => false,
+        }
+    }
+
     pub fn resolve(ctx: &ToolCtx) -> Result<Self, String> {
         let env_type = tenv(ctx, "TERMINAL_ENV", "local");
         let mount = tenv_bool(ctx, "TERMINAL_DOCKER_MOUNT_CWD_TO_WORKSPACE", "false");
@@ -763,6 +786,18 @@ pub fn local_child_env(ctx: &ToolCtx) -> Vec<(String, String)> {
         "HERMES_HOME".into(),
         ctx.home.to_string_lossy().into_owned(),
     ));
+    // `apply_subprocess_home_env` (hermes_constants.py:1024).
+    let real = hermes_core::home::get_real_home(&ctx.home);
+    env.retain(|(k, _)| k != "HERMES_REAL_HOME");
+    env.push((
+        "HERMES_REAL_HOME".into(),
+        real.to_string_lossy().into_owned(),
+    ));
+    let mode = tenv(ctx, "TERMINAL_HOME_MODE", "auto");
+    if let Some(h) = hermes_core::home::get_subprocess_home(&ctx.home, &mode) {
+        env.retain(|(k, _)| k != "HOME");
+        env.push(("HOME".into(), h.to_string_lossy().into_owned()));
+    }
     let scratch = hermes_core::home::scratch_dir(&ctx.home);
     let marker = env
         .iter()
@@ -1083,6 +1118,47 @@ fn kill_group(pid: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn child_env_uses_profile_home() {
+        let t = tempfile::tempdir().unwrap();
+        std::fs::create_dir(t.path().join("home")).unwrap();
+        std::fs::write(
+            t.path().join("config.yaml"),
+            "terminal:\n  home_mode: profile\n",
+        )
+        .unwrap();
+        let c = ToolCtx::new(
+            Arc::new(hermes_core::Config::load(t.path()).unwrap()),
+            t.path().to_path_buf(),
+            t.path().to_path_buf(),
+        );
+        let env = local_child_env(&c);
+        let get = |k: &str| {
+            env.iter()
+                .rev()
+                .find(|(n, _)| n == k)
+                .map(|(_, v)| v.clone())
+        };
+        assert_eq!(
+            get("HOME"),
+            Some(t.path().join("home").to_string_lossy().into_owned())
+        );
+        assert_ne!(get("HERMES_REAL_HOME"), get("HOME"));
+        assert_eq!(crate::files::subprocess_home(&c), t.path().join("home"));
+    }
+
+    #[test]
+    fn docker_host_access_matches_upstream() {
+        for v in [
+            "/a:/b", "~/x:/y", "./d:/w", "../d:/w", "C:\\x:/y", "D:/x:/y",
+        ] {
+            assert!(docker_volume_uses_host_path(v), "{v}");
+        }
+        for v in ["named:/data", "", "C:x"] {
+            assert!(!docker_volume_uses_host_path(v), "{v}");
+        }
+    }
 
     fn ctx(home: &Path) -> ToolCtx {
         ToolCtx::new(

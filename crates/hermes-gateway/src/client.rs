@@ -116,6 +116,61 @@ pub fn discover(home: &Path) -> Discovery {
     }
 }
 
+/// `DAEMON_STRIPPED_ENV` + `SUPERVISOR_MARKER_ENV` (gateway_runtime_start.py:33-63): one
+/// launch's policy, pins and supervisor identity never become the shared owner's.
+pub const DAEMON_STRIPPED_ENV: &[&str] = &[
+    "HERMES_PROFILE",
+    "HERMES_YOLO_MODE",
+    "HERMES_IGNORE_RULES",
+    "HERMES_SAFE_MODE",
+    "HERMES_IGNORE_USER_CONFIG",
+    "HERMES_ACCEPT_HOOKS",
+    "HERMES_SESSION_SOURCE",
+    "TERMINAL_CWD",
+    "HERMES_KANBAN_TASK",
+    "HERMES_KANBAN_WORKSPACE",
+    "HERMES_KANBAN_BRANCH",
+    "HERMES_KANBAN_RUN_ID",
+    "HERMES_KANBAN_CLAIM_LOCK",
+    "HERMES_KANBAN_CLAIM_TTL_SECONDS",
+    "HERMES_KANBAN_GOAL_MODE",
+    "HERMES_KANBAN_GOAL_MAX_TURNS",
+    "HERMES_KANBAN_DB",
+    "HERMES_KANBAN_WORKSPACES_ROOT",
+    "HERMES_KANBAN_BOARD",
+    "HERMES_TENANT",
+    "HERMES_SESSION_SOURCE_EXPLICIT",
+    "HERMES_TURN_AUTHOR",
+    "HERMES_INTERACTIVE",
+    "HERMES_GATEWAY_SESSION",
+    "HERMES_SINGLE_QUERY_SESSION",
+    "HERMES_EPHEMERAL_SYSTEM_PROMPT",
+    "HERMES_PREFILL_MESSAGES_FILE",
+    "HERMES_INFERENCE_PROVIDER",
+    "HERMES_ENABLE_PROJECT_PLUGINS",
+    "HERMES_TUI_CLIENT_ENV",
+    "HERMES_SERVE_HEADLESS",
+    "INVOCATION_ID",
+    "JOURNAL_STREAM",
+    "XPC_SERVICE_NAME",
+    "LAUNCHD_SOCKET",
+    "HERMES_LAUNCHD_LABEL",
+    "HERMES_GATEWAY_EXTERNAL_SUPERVISOR",
+    "HERMES_SUPERVISED_CHILD",
+    "NOTIFY_SOCKET",
+    "WATCHDOG_USEC",
+    "WATCHDOG_PID",
+];
+
+/// The detached owner's environment: launch-only policy stripped, home pinned.
+fn daemon_env(cmd: &mut std::process::Command, home: &Path) {
+    for key in DAEMON_STRIPPED_ENV {
+        cmd.env_remove(key);
+    }
+    cmd.env("HERMES_HOME", home)
+        .env("HERMES_GATEWAY_DETACHED", "1");
+}
+
 /// Start a detached `hermes-rs gateway run` for `home` (stdio to `logs/gateway-stdio.log`).
 pub fn spawn_unmanaged_gateway(
     home: &Path,
@@ -143,9 +198,8 @@ pub fn spawn_unmanaged_gateway(
             cmd.arg("--sessions-only");
         }
     }
-    cmd.env("HERMES_HOME", home)
-        .env("HERMES_GATEWAY_DETACHED", "1")
-        .stdin(std::process::Stdio::null())
+    daemon_env(&mut cmd, home);
+    cmd.stdin(std::process::Stdio::null())
         .stdout(log.try_clone()?)
         .stderr(log);
     #[cfg(unix)]
@@ -443,5 +497,32 @@ impl GatewayClient {
     /// Next event frame's params (`{type, session_id, payload, seq, replay_epoch, …}`).
     pub async fn next_event(&mut self) -> Option<Value> {
         self.events.recv().await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detached_owner_does_not_inherit_launch_policy() {
+        let mut cmd = std::process::Command::new("x");
+        daemon_env(&mut cmd, Path::new("/h"));
+        let envs: std::collections::HashMap<_, _> = cmd.get_envs().collect();
+        for k in [
+            "HERMES_YOLO_MODE",
+            "HERMES_IGNORE_USER_CONFIG",
+            "HERMES_ACCEPT_HOOKS",
+        ] {
+            assert_eq!(
+                envs.get(std::ffi::OsStr::new(k)),
+                Some(&None),
+                "{k} removed"
+            );
+        }
+        assert_eq!(
+            envs[std::ffi::OsStr::new("HERMES_HOME")],
+            Some(std::ffi::OsStr::new("/h"))
+        );
     }
 }

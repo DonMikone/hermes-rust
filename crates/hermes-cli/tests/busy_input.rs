@@ -108,6 +108,7 @@ async fn queued_line_runs_after_the_current_turn() {
         session_id: snap["session_id"].as_str().unwrap().to_string(),
         home: home.clone(),
         snapshot: snap,
+        api_key: None,
     };
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
     let busy = BusyInput {

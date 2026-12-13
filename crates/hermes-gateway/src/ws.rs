@@ -110,8 +110,10 @@ async fn admit(
         return StatusCode::FORBIDDEN.into_response();
     };
     state.authority = authority;
-    ws.protocols([GATEWAY_PROTOCOL])
-        .on_upgrade(move |socket| serve_socket(socket, state, grant.subject, grant.capabilities))
+    let host = grant.scope == "host";
+    ws.protocols([GATEWAY_PROTOCOL]).on_upgrade(move |socket| {
+        serve_socket(socket, state, grant.subject, grant.capabilities, host)
+    })
 }
 
 /// Serve one admitted socket until it closes.
@@ -120,6 +122,7 @@ pub async fn serve_socket(
     state: RuntimeState,
     principal: String,
     capabilities: Vec<String>,
+    host_scope: bool,
 ) {
     let authority = state.authority.clone();
     let ready = json!({"jsonrpc": "2.0", "method": "event", "params": {"type": "gateway.ready", "payload": {
@@ -132,7 +135,7 @@ pub async fn serve_socket(
     {
         return;
     }
-    let (viewer, mut events) = Viewer::new(&principal, capabilities);
+    let (viewer, mut events) = Viewer::scoped(&principal, capabilities, host_scope);
     let (reply_tx, mut replies) = mpsc::unbounded_channel::<Value>();
     loop {
         tokio::select! {
@@ -163,13 +166,14 @@ pub async fn serve_socket(
                         let _ = reply_tx.send(json!({"jsonrpc": "2.0", "result": {"ok": true}, "id": id}));
                         continue;
                     }
-                    // `ProfileParams.profile`: route the call to another served profile.
+                    // `ProfileParams.profile`: route the call to another served profile. Only a
+                    // host-scoped ticket may (session_authorities.py:110-113).
                     let routed = req
                         .get("params")
                         .and_then(|p| p.get("profile"))
                         .and_then(Value::as_str)
                         .filter(|p| !p.is_empty() && *p != authority.profile_id)
-                        .map(|p| authority.for_profile(p));
+                        .map(|p| authority.for_profile(p).filter(|_| host_scope));
                     let authority = match routed {
                         None => authority.clone(),
                         Some(Some(a)) => a,

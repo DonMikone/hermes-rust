@@ -261,3 +261,90 @@ fn chat_one_shot_through_the_owner() {
         assert_eq!(sqlite_scalar(&db, "select count(*) from sessions"), "2");
     }
 }
+
+/// RevCliPkg #8: `-V` after a value flag prints the version instead of starting a chat.
+#[test]
+fn version_after_value_flag() {
+    let h = Home::new("ver2");
+    let o = h.run(&["--model", "x", "-V"]);
+    assert!(o.status.success());
+    assert!(stdout(&o).starts_with("hermes-rs "));
+    assert!(!h.path("config.yaml").exists());
+}
+
+/// RevCliPkg #11: `gateway install --decline` records the opt-out.
+#[test]
+fn gateway_install_decline_is_recorded() {
+    let h = Home::new("decline");
+    let o = h.run(&["gateway", "install", "--decline"]);
+    assert!(o.status.success(), "{o:?}");
+    let cfg = std::fs::read_to_string(h.path("config.yaml")).unwrap();
+    assert!(cfg.contains("service_install_choice: decline"), "{cfg}");
+}
+
+/// RevCliPkg #9 (`_guard_noninteractive_user_config`): a broken config fails a one-shot with exit 2.
+#[test]
+fn oneshot_refuses_broken_config() {
+    let h = Home::new("brokencfg");
+    std::fs::write(h.path("config.yaml"), "model: [unclosed\n").unwrap();
+    let o = h.run(&["chat", "-q", "hi"]);
+    assert_eq!(o.status.code(), Some(2), "{o:?}");
+    assert!(String::from_utf8_lossy(&o.stderr).contains("formatting error"));
+    assert!(!h.path("gateway.pid").exists());
+}
+
+/// RevCliPkg #3 (`test_unsupported_launch_options_fail_before_connection`): refused before any
+/// owner starts.
+#[test]
+fn unsupported_launch_option_exits_2_without_owner() {
+    let h = Home::new("unsupported");
+    std::fs::write(h.path("config.yaml"), "{}\n").unwrap();
+    let o = h.run(&["chat", "-q", "hi", "--run-budget", "30"]);
+    assert_eq!(o.status.code(), Some(2), "{o:?}");
+    assert!(String::from_utf8_lossy(&o.stderr).contains("--run-budget: use"));
+    let o = h.run(&["chat", "-q", "hi", "--safe-mode"]);
+    assert_eq!(o.status.code(), Some(1), "{o:?}");
+    assert!(String::from_utf8_lossy(&o.stderr).contains("pass --model explicitly"));
+    assert!(!h.path("gateway.pid").exists());
+}
+
+/// RevCliPkg #12: cloning from a missing profile is an error, not a silent empty clone.
+#[test]
+fn profile_clone_from_missing_fails() {
+    let h = Home::new("clonemiss");
+    let o = Command::new(BIN)
+        .args(["profile", "create", "work", "--clone-from", "nosuch"])
+        .env("HOME", &h.0)
+        .env_remove("HERMES_HOME")
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    assert_eq!(o.status.code(), Some(1), "{o:?}");
+    assert!(stdout(&o).contains("Source profile 'nosuch' does not exist"));
+}
+
+/// RevCliPkg #6: `memory reset` on an article backend erases the articles, not just the mirror.
+#[test]
+fn memory_reset_clears_article_backends() {
+    for backend in ["okf", "sqlite"] {
+        let h = Home::new("reset");
+        std::fs::create_dir_all(h.path("memories")).unwrap();
+        std::fs::write(h.path("memories/MEMORY.md"), "alpha fact\n§\nbeta fact").unwrap();
+        std::fs::write(h.path("memories/USER.md"), "likes tea").unwrap();
+        assert!(
+            h.run(&["memory", "backend", backend, "--import"])
+                .status
+                .success()
+        );
+        let o = h.run(&["memory", "reset", "--yes", "--target", "memory"]);
+        assert!(o.status.success(), "{o:?}");
+        assert!(stdout(&o).contains("Removed 2 articles"), "{}", stdout(&o));
+        let mirror = std::fs::read_to_string(h.path("memories/MEMORY.md")).unwrap_or_default();
+        assert!(!mirror.contains("alpha"), "{backend}: {mirror}");
+        // A second reset finds nothing left; user facts survive a memory-only reset.
+        let o = h.run(&["memory", "reset", "--yes", "--target", "memory"]);
+        assert!(stdout(&o).contains("Nothing to reset"), "{}", stdout(&o));
+        let o = h.run(&["memory", "reset", "--yes", "--target", "user"]);
+        assert!(stdout(&o).contains("Removed 1 articles"), "{}", stdout(&o));
+    }
+}

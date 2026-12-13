@@ -126,6 +126,49 @@ fn message_text(m: &hermes_state::Record) -> String {
     }
 }
 
+/// `fire_pre_command_hook` kwargs: canonical name, the alias typed, raw args.
+fn pre_command_kwargs(
+    command: &str,
+    alias_used: &str,
+    args_raw: &str,
+    session_key: &str,
+) -> serde_json::Map<String, Value> {
+    let mut m = serde_json::Map::new();
+    m.insert("surface".into(), "cli".into());
+    m.insert("command".into(), command.into());
+    m.insert("alias_used".into(), alias_used.into());
+    m.insert("args_raw".into(), args_raw.into());
+    m.insert(
+        "session_key".into(),
+        if session_key.is_empty() {
+            Value::Null
+        } else {
+            Value::from(session_key)
+        },
+    );
+    m.insert("platform".into(), "cli".into());
+    m
+}
+
+/// Observer-only `pre_command` before a recognized command's handler (return values ignored,
+/// hook failures never reach the user). Hooks register once per process from the profile.
+async fn fire_pre_command(ctx: &SlashCtx<'_>, command: &str, alias_used: &str, args: &str) {
+    static HOOKS: std::sync::OnceLock<hermes_agent::hooks::Hooks> = std::sync::OnceLock::new();
+    let hooks = HOOKS.get_or_init(|| {
+        hermes_agent::hooks::Hooks::from_config(
+            ctx.config,
+            ctx.home,
+            hermes_agent::hooks::HooksOptions {
+                accept_hooks: false,
+                interactive: false,
+                safe_worker: hermes_tools::approval::context::env_enabled("HERMES_SAFE_MODE"),
+            },
+        )
+    });
+    let kwargs = pre_command_kwargs(command, alias_used, args, &ctx.chat.session_id);
+    let _ = hooks.fire("pre_command", kwargs).await;
+}
+
 /// Run one slash command line.
 pub async fn execute(ctx: &mut SlashCtx<'_>, line: &str) -> Outcome {
     execute_inner(ctx, line, 0).await
@@ -171,6 +214,7 @@ fn execute_inner<'a, 'b>(
                 def.name
             ));
         }
+        fire_pre_command(ctx, def.name, &base, &args).await;
         run(ctx, def.name, &args).await
     })
 }
@@ -1201,6 +1245,20 @@ async fn model(ctx: &mut SlashCtx<'_>, args: &str) -> Outcome {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `test_pre_command_hook.py`: canonical name for an alias, raw args passed through.
+    #[test]
+    fn pre_command_payload_names_canonical_command_and_alias() {
+        let def = resolve("q").expect("alias");
+        let k = pre_command_kwargs(def.name, "q", "  raw  args", "s1");
+        assert_eq!(
+            Value::Object(k),
+            serde_json::json!({"surface": "cli", "command": def.name, "alias_used": "q",
+                "args_raw": "  raw  args", "session_key": "s1", "platform": "cli"})
+        );
+        assert_ne!(def.name, "q");
+        assert!(pre_command_kwargs("help", "help", "", "")["session_key"].is_null());
+    }
 
     #[test]
     fn send_directive_becomes_the_next_prompt() {

@@ -194,7 +194,7 @@ impl Agent {
                 watermark: None,
                 system_prompt: self.system_prompt.clone(),
                 model: Some(self.provider.model().to_string()),
-                model_config: None,
+                model_config: self.session_model_config(&self.session_id),
                 cwd: Some(self.opts.cwd.display().to_string()),
                 verbatim_tail: Vec::new(),
             };

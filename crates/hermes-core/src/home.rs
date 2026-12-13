@@ -1210,7 +1210,7 @@ fn running_as_root() -> bool {
 }
 
 /// ponytail: `/etc/passwd` lookup instead of NSS `getpwnam`; LDAP/sssd users fall back to `/home/<user>`.
-fn passwd_home(user: &str) -> Option<PathBuf> {
+pub fn passwd_home(user: &str) -> Option<PathBuf> {
     let passwd = fs::read_to_string("/etc/passwd").unwrap_or_default();
     passwd
         .lines()
@@ -1219,4 +1219,123 @@ fn passwd_home(user: &str) -> Option<PathBuf> {
             (f.len() >= 6 && f[0] == user).then(|| PathBuf::from(f[5]))
         })
         .or_else(|| Some(PathBuf::from("/home").join(user)))
+}
+
+// ── Subprocess HOME (`hermes_constants.py:913-1033`) ─────────────────────
+
+fn norm_home(p: &str) -> PathBuf {
+    let p = p.trim();
+    if p.is_empty() {
+        return PathBuf::new();
+    }
+    let abs = std::path::absolute(p).unwrap_or_else(|_| PathBuf::from(p));
+    apply_pardir(&abs)
+}
+
+/// The passwd entry's home for the current uid (`pwd.getpwuid(os.getuid()).pw_dir`).
+pub fn uid_home() -> Option<String> {
+    #[cfg(unix)]
+    {
+        // SAFETY: getpwuid returns a pointer into static storage or null; we copy immediately.
+        unsafe {
+            let pw = libc::getpwuid(libc::getuid());
+            if pw.is_null() || (*pw).pw_dir.is_null() {
+                return None;
+            }
+            let s = std::ffi::CStr::from_ptr((*pw).pw_dir)
+                .to_string_lossy()
+                .trim()
+                .to_owned();
+            (!s.is_empty()).then_some(s)
+        }
+    }
+    #[cfg(not(unix))]
+    None
+}
+
+fn env_trim(k: &str) -> String {
+    std::env::var(k).unwrap_or_default().trim().to_owned()
+}
+
+/// `{hermes_home}/home` when that directory exists (`_profile_home_path`).
+pub fn profile_home_path(hermes_home: &Path) -> Option<PathBuf> {
+    let p = hermes_home.join("home");
+    p.is_dir().then_some(p)
+}
+
+/// The OS user's real home, skipping the profile home (`get_real_home`).
+pub fn get_real_home(hermes_home: &Path) -> PathBuf {
+    let profile = profile_home_path(hermes_home).map(|p| norm_home(&p.to_string_lossy()));
+    let mut cands = vec![env_trim("HERMES_REAL_HOME"), env_trim("HOME")];
+    cands.extend(uid_home());
+    cands.push(env_trim("USERPROFILE"));
+    let (drive, path) = (env_trim("HOMEDRIVE"), env_trim("HOMEPATH"));
+    if !drive.is_empty() && !path.is_empty() {
+        cands.push(if path.starts_with(['\\', '/']) {
+            format!("{drive}{path}")
+        } else {
+            Path::new(&drive).join(&path).to_string_lossy().into_owned()
+        });
+    }
+    let mut seen = HashSet::new();
+    for c in cands.into_iter().filter(|c| !c.is_empty()) {
+        let key = norm_home(&c);
+        if !seen.insert(key.clone()) {
+            continue;
+        }
+        if profile.as_ref() != Some(&key) {
+            return PathBuf::from(c);
+        }
+    }
+    std::env::temp_dir()
+}
+
+/// Subprocess `HOME` override, or `None` (`get_subprocess_home`). `mode` is
+/// `TERMINAL_HOME_MODE` / `terminal.home_mode` (`auto` | `real` | `profile` + aliases).
+pub fn get_subprocess_home(hermes_home: &Path, mode: &str) -> Option<PathBuf> {
+    let mode = mode.trim().to_lowercase();
+    let mode = match mode.as_str() {
+        "" => "auto",
+        "isolated" | "profile_home" | "profile-home" => "profile",
+        "host" | "user" | "real_home" | "real-home" => "real",
+        m => m,
+    };
+    let profile = profile_home_path(hermes_home);
+    if mode == "profile" {
+        return profile;
+    }
+    let real = get_real_home(hermes_home);
+    let current = env_trim("HOME");
+    let repaired = (norm_home(&real.to_string_lossy()) != norm_home(&current)).then_some(real);
+    if mode == "real" {
+        return repaired;
+    }
+    if profile.is_some() && fsutil::in_container() {
+        return profile;
+    }
+    let is_profile = profile
+        .as_ref()
+        .is_some_and(|p| norm_home(&p.to_string_lossy()) == norm_home(&current));
+    if current.is_empty() || is_profile {
+        return repaired;
+    }
+    None
+}
+
+#[cfg(test)]
+mod subprocess_home_tests {
+    use super::*;
+
+    #[test]
+    fn profile_mode_needs_existing_dir() {
+        let t = tempfile::tempdir().unwrap();
+        assert_eq!(get_subprocess_home(t.path(), "isolated"), None);
+        fs::create_dir(t.path().join("home")).unwrap();
+        assert_eq!(
+            get_subprocess_home(t.path(), "profile"),
+            Some(t.path().join("home"))
+        );
+        // The profile home is never reported as the real home.
+        assert_ne!(get_real_home(t.path()), t.path().join("home"));
+    }
 }

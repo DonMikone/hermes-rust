@@ -192,6 +192,7 @@ pub fn factory() -> AgentFactory {
             o.approval_prompt = spec.approval;
             o.clarify = spec.clarify.map(clarify_fn);
             o.ephemeral_system_prompt = spec.ephemeral_system_prompt;
+            o.hooks = spec.hooks;
             let agent = Agent::new(o).await.map_err(|e| e.to_string())?;
             let (sink, rx) = tokio::sync::mpsc::unbounded_channel();
             let (routes, routes_rx) = tokio::sync::mpsc::unbounded_channel();

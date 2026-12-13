@@ -275,7 +275,7 @@ fn parse_time(t: &str) -> Option<(u32, u32, u32, u32)> {
     let fields: Vec<&str> = if main.contains(':') {
         main.split(':').collect()
     } else {
-        if main.len() % 2 != 0 || main.is_empty() || main.len() > 6 {
+        if !main.is_ascii() || main.len() % 2 != 0 || main.is_empty() || main.len() > 6 {
             return None;
         }
         (0..main.len())
@@ -341,6 +341,12 @@ pub fn seconds_after(dt: &Dt, seconds: f64, zone: Zone) -> Dt {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fromisoformat_rejects_non_ascii_time() {
+        assert!(fromisoformat("2026-01-01T1日").is_err());
+        assert!(fromisoformat("2026-01-01T🙂").is_err());
+    }
 
     #[test]
     fn isoformat_matches_python() {

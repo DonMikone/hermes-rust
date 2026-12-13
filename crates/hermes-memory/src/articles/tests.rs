@@ -590,3 +590,19 @@ fn switch_without_import_starts_empty_and_refuses_same_backend() {
             .contains("already sqlite")
     );
 }
+
+#[test]
+fn switch_round_trip_through_builtin_does_not_duplicate_titled_notes() {
+    let home = tempfile::tempdir().unwrap();
+    let mut m = open(&home, Backend::Okf, cfg(Backend::Okf));
+    add(&mut m, "memory", "Deploy", "Fly.io");
+    drop(m);
+    switch_backend(home.path(), &cfg(Backend::Okf), Backend::Builtin, true).unwrap();
+    let r = switch_backend(home.path(), &MemoryConfig::default(), Backend::Okf, true).unwrap();
+    assert_eq!(r.imported, 0);
+    let mem = Memory::open(home.path(), &cfg(Backend::Okf)).unwrap();
+    let Memory::Articles(a) = &mem else {
+        unreachable!()
+    };
+    assert_eq!(a.articles().unwrap().len(), 1);
+}

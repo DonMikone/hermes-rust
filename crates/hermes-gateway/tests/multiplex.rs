@@ -151,10 +151,12 @@ async fn multiplexed_owner_serves_named_profiles_under_p_prefix() {
             break;
         }
     }
-    // A method may name another served profile; an unserved one is refused.
-    match c.rpc("session.list", json!({"profile": "nope"})).await {
-        Err(ClientError::Rpc { reason, .. }) => assert_eq!(reason, "profile_mismatch"),
-        other => panic!("{other:?}"),
+    // A profile-bound ticket may not name another profile, served or not.
+    for other in ["nope", "default"] {
+        match c.rpc("session.list", json!({"profile": other})).await {
+            Err(ClientError::Rpc { reason, .. }) => assert_eq!(reason, "profile_mismatch"),
+            other => panic!("{other:?}"),
+        }
     }
 
     drop(c);

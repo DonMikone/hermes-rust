@@ -2,7 +2,7 @@
 //! `messaging.py`, `mcp.py`, `actions.py`, `status.py` system stats).
 
 use super::auth::detail;
-use super::{DashState, Q, load_config, missing, obj, scoped, set_config};
+use super::{DashState, Q, destructive, load_config, missing, obj, scoped, set_config};
 use crate::util::ok_or_return;
 use crate::util::{self, json_response};
 use axum::Router;
@@ -361,7 +361,7 @@ async fn webhook_delete(
     Path(name): Path<String>,
     Query(q): Q,
 ) -> Response {
-    let home = ok_or_return!(scoped(&st, &q, None));
+    let home = ok_or_return!(destructive(&st, &q, None, "webhook delete"));
     let key = name.trim().to_lowercase();
     match mutate_subs(&home, |subs| {
         subs.remove(&key)
@@ -1102,7 +1102,7 @@ async fn memory(State(st): State<DashState>, Query(q): Q) -> Response {
 
 async fn memory_reset(State(st): State<DashState>, Query(q): Q, body: Bytes) -> Response {
     let b = ok_or_return!(obj(&body));
-    let home = ok_or_return!(scoped(&st, &q, Some(&b)));
+    let home = ok_or_return!(destructive(&st, &q, Some(&b), "memory reset"));
     let target = b
         .get("target")
         .and_then(Value::as_str)
@@ -1177,7 +1177,7 @@ fn save_hooks(home: &std::path::Path, hooks: Map<String, Value>) -> Result<(), R
 
 async fn hook_add(State(st): State<DashState>, Query(q): Q, body: Bytes) -> Response {
     let b = ok_or_return!(obj(&body));
-    let home = ok_or_return!(scoped(&st, &q, Some(&b)));
+    let home = ok_or_return!(destructive(&st, &q, Some(&b), "hook create"));
     let (Some(event), Some(command)) = (
         b.get("event").and_then(Value::as_str),
         b.get("command").and_then(Value::as_str),
@@ -1224,7 +1224,7 @@ async fn hook_add(State(st): State<DashState>, Query(q): Q, body: Bytes) -> Resp
 
 async fn hook_delete(State(st): State<DashState>, Query(q): Q, body: Bytes) -> Response {
     let b = ok_or_return!(obj(&body));
-    let home = ok_or_return!(scoped(&st, &q, Some(&b)));
+    let home = ok_or_return!(destructive(&st, &q, Some(&b), "hook delete"));
     let (Some(event), Some(command)) = (
         b.get("event").and_then(Value::as_str),
         b.get("command").and_then(Value::as_str),

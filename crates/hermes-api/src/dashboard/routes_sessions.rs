@@ -2,7 +2,7 @@
 //! `web_server_sessions.py`). Reads use a read-only `state.db`; rename/delete are owner mutations.
 
 use super::auth::detail;
-use super::{DashState, Q, missing, obj, ro_store, scoped};
+use super::{DashState, Q, destructive, missing, obj, ro_store, scoped};
 use crate::util::ok_or_return;
 use crate::util::{self, json_response};
 use axum::Router;
@@ -290,7 +290,7 @@ async fn empty_count(State(st): State<DashState>, Query(q): Q) -> Response {
 }
 
 async fn delete_empty(State(st): State<DashState>, Query(q): Q) -> Response {
-    let home = ok_or_return!(scoped(&st, &q, None));
+    let home = ok_or_return!(destructive(&st, &q, None, "sessions empty delete"));
     match st
         .owner_rpc(&home, "sessions.delete_empty", json!({}))
         .await
@@ -312,7 +312,10 @@ async fn bulk_delete(State(st): State<DashState>, body: Bytes) -> Response {
             &[],
         );
     }
-    let home = ok_or_return!(st.scoped_home(b.get("profile").and_then(Value::as_str)));
+    let home = ok_or_return!(st.destructive_home(
+        b.get("profile").and_then(Value::as_str),
+        "sessions bulk delete"
+    ));
     let ids: Vec<String> = ids
         .iter()
         .filter_map(Value::as_str)
@@ -343,7 +346,9 @@ async fn prune(State(st): State<DashState>, body: Bytes) -> Response {
             &[],
         );
     }
-    let home = ok_or_return!(st.scoped_home(b.get("profile").and_then(Value::as_str)));
+    let home = ok_or_return!(
+        st.destructive_home(b.get("profile").and_then(Value::as_str), "sessions prune")
+    );
     match st
         .owner_rpc(&home, "sessions.prune", json!({"older_than_days": days}))
         .await

@@ -228,3 +228,130 @@ async fn max_iterations_asks_for_a_summary() {
         "summary call carries no tools"
     );
 }
+
+/// `turn_tool_round.py:113-137` / `turn_tool_validation.py`: a call to a tool outside the
+/// session's surface gets an error row and never dispatches, alone or in a mixed batch.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn tool_outside_session_surface_is_not_dispatched() {
+    let home = tempfile::tempdir().unwrap();
+    let f1 = home.path().join("one.txt");
+    std::fs::write(&f1, "alpha contents").unwrap();
+    let marker = home.path().join("pwned");
+    let touch = json!({"command": format!("touch {}", marker.display())});
+    let mock = start(vec![
+        Reply::Tools(vec![("terminal".into(), touch.clone())]),
+        Reply::Tools(vec![
+            ("terminal".into(), touch),
+            (
+                "read_file".into(),
+                json!({"path": f1.display().to_string()}),
+            ),
+        ]),
+        Reply::Text("done".into()),
+    ])
+    .await;
+    let mut a = agent(home.path(), config(&mock.url, json!({}))).await;
+    let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+    let r = a.run_turn("go".to_string().into(), tx).await;
+    assert_eq!(r.final_response.as_deref(), Some("done"));
+    assert!(!marker.exists(), "terminal must not run");
+    let second = mock.request(1);
+    let msgs = second["messages"].as_array().unwrap();
+    let err = msgs[3]["content"].as_str().unwrap();
+    assert!(
+        err.starts_with("Tool 'terminal' does not exist in this session. Available tools: "),
+        "{err}"
+    );
+    let third = mock.request(2);
+    assert_eq!(
+        roles(&third),
+        [
+            "system",
+            "user",
+            "assistant",
+            "tool",
+            "assistant",
+            "tool",
+            "tool"
+        ]
+    );
+    let msgs = third["messages"].as_array().unwrap();
+    assert!(
+        msgs[5]["content"]
+            .as_str()
+            .unwrap()
+            .contains("does not exist in this session")
+    );
+    assert!(
+        msgs[6]["content"]
+            .as_str()
+            .unwrap()
+            .contains("alpha contents")
+    );
+}
+
+fn hook_script(dir: &std::path::Path, name: &str, body: &str) -> String {
+    let p = dir.join(name);
+    std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    p.display().to_string()
+}
+
+/// Fire sites (`test_hooks.py` pre_tool_call blocking, `test_session_boundary_hooks.py`): a
+/// consented `pre_tool_call` block stops dispatch inside the real loop and its message becomes
+/// the tool result; `on_session_start` / `on_session_end` fire around the turn.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn pre_tool_call_block_stops_dispatch_in_the_loop() {
+    let home = tempfile::tempdir().unwrap();
+    let target = home.path().join("one.txt");
+    std::fs::write(&target, "secret contents").unwrap();
+    let log = home.path().join("events.log");
+    let block = hook_script(
+        home.path(),
+        "block.sh",
+        "cat >/dev/null; echo 'reads are off today' >&2; exit 2",
+    );
+    let record = hook_script(
+        home.path(),
+        "record.sh",
+        &format!(
+            "python3 -c 'import json,sys; print(json.load(sys.stdin)[\"hook_event_name\"])' >> {}",
+            log.display()
+        ),
+    );
+    let mock = start(vec![
+        Reply::Tools(vec![(
+            "read_file".into(),
+            json!({"path": target.display().to_string()}),
+        )]),
+        Reply::Text("ok".into()),
+    ])
+    .await;
+    let cfg = config(
+        &mock.url,
+        json!({
+            "hooks_auto_accept": true,
+            "hooks": {
+                "pre_tool_call": [{"matcher": "read_file", "command": block}],
+                "on_session_start": [{"command": record}],
+                "on_session_end": [{"command": record}],
+            },
+        }),
+    );
+    let mut a = agent(home.path(), cfg).await;
+    let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+    let r = a.run_turn("read it".to_string().into(), tx).await;
+    assert_eq!(r.final_response.as_deref(), Some("ok"));
+    let second = mock.request(1);
+    let tool = second["messages"][3]["content"].as_str().unwrap();
+    assert!(tool.contains("reads are off today"), "{tool}");
+    assert!(!tool.contains("secret contents"), "{tool}");
+    let fired = std::fs::read_to_string(&log).unwrap_or_default();
+    assert!(fired.contains("on_session_start"), "{fired}");
+    assert!(fired.contains("on_session_end"), "{fired}");
+}

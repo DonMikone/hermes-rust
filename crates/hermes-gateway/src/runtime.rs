@@ -198,9 +198,15 @@ pub async fn start_owner(opts: OwnerOptions) -> Result<OwnerRuntime, StartError>
                     continue;
                 }
             };
-            let cfg = Arc::new(
-                hermes_core::Config::load(&sec_home).unwrap_or_else(|_| (*opts.config).clone()),
-            );
+            // Never serve a profile with another profile's config (isolation); its lock
+            // guard drops with `continue`.
+            let cfg = match hermes_core::Config::load(&sec_home) {
+                Ok(c) => Arc::new(c),
+                Err(e) => {
+                    tracing::warn!("profile {name}: config.yaml unusable ({e}); not serving it");
+                    continue;
+                }
+            };
             let Ok(sec_store) = open_store(&sec_home, &cfg, &name) else {
                 tracing::warn!("profile {name}: state.db unavailable; not serving it");
                 continue;

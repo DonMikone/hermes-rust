@@ -405,10 +405,32 @@ pub const SHELL_RC_FILES: &[&str] = &[
     ".zprofile",
 ];
 
-fn user_home() -> PathBuf {
-    std::env::var_os("HOME")
+/// `_guard_homes` (file_safety.py:140): process home ∪ real home ∪ subprocess
+/// home ∪ profile home ∪ a `~name` target's home, each realpath'd.
+fn guard_homes(raw: &str, hermes_home: &Path) -> Vec<PathBuf> {
+    use hermes_core::home as h;
+    let mut homes: Vec<PathBuf> = std::env::var_os("HOME")
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/"))
+        .into_iter()
+        .collect();
+    homes.push(h::get_real_home(hermes_home));
+    let mode = std::env::var("TERMINAL_HOME_MODE").unwrap_or_else(|_| "auto".into());
+    homes.extend(h::get_subprocess_home(hermes_home, &mode));
+    homes.extend(h::profile_home_path(hermes_home));
+    if let Some(rest) = raw.strip_prefix('~')
+        && !rest.is_empty()
+        && !rest.starts_with(['/', '\\'])
+    {
+        let name = rest.split(['/', '\\']).next().unwrap_or_default();
+        homes.extend(h::passwd_home(name));
+    }
+    let mut out: Vec<PathBuf> = Vec::new();
+    for p in homes.iter().map(|p| resolve_lenient(p)) {
+        if !out.contains(&p) {
+            out.push(p);
+        }
+    }
+    out
 }
 
 fn is_pseudo_fs_write_path(p: &str) -> bool {
@@ -434,14 +456,21 @@ fn classify_write_denial(path: &Path, home: &Path) -> Option<&'static str> {
     if is_pseudo_fs_write_path(&resolved.to_string_lossy()) {
         return Some("device");
     }
-    let uh = user_home();
-    let ssh_config = resolve_lenient(&uh.join(".ssh/config"));
-    if resolved != ssh_config {
-        let mut exact: Vec<PathBuf> = [".ssh/authorized_keys", ".ssh/id_rsa", ".ssh/id_ed25519"]
-            .iter()
-            .chain(HOME_CREDENTIAL_FILES)
-            .map(|f| resolve_lenient(&uh.join(f)))
-            .collect();
+    let homes = guard_homes(&raw, home);
+    let ssh_configs: Vec<PathBuf> = homes
+        .iter()
+        .map(|uh| resolve_lenient(&uh.join(".ssh/config")))
+        .collect();
+    if !ssh_configs.contains(&resolved) {
+        let mut exact: Vec<PathBuf> = Vec::new();
+        for uh in &homes {
+            exact.extend(
+                [".ssh/authorized_keys", ".ssh/id_rsa", ".ssh/id_ed25519"]
+                    .iter()
+                    .chain(HOME_CREDENTIAL_FILES)
+                    .map(|f| resolve_lenient(&uh.join(f))),
+            );
+        }
         for d in credential_store_dirs(home) {
             for f in HOME_ENV_FILES
                 .iter()
@@ -457,9 +486,13 @@ fn classify_write_denial(path: &Path, home: &Path) -> Option<&'static str> {
                 .iter()
                 .map(|p| resolve_lenient(Path::new(p))),
         );
-        let prefixes: Vec<PathBuf> = HOME_CREDENTIAL_DIRS
+        let prefixes: Vec<PathBuf> = homes
             .iter()
-            .map(|d| resolve_lenient(&uh.join(d)))
+            .flat_map(|uh| {
+                HOME_CREDENTIAL_DIRS
+                    .iter()
+                    .map(|d| resolve_lenient(&uh.join(d)))
+            })
             .chain(
                 ["/etc/sudoers.d", "/etc/systemd"]
                     .iter()
@@ -481,11 +514,13 @@ fn classify_write_denial(path: &Path, home: &Path) -> Option<&'static str> {
             }
         }
     }
-    let roots: Vec<PathBuf> = std::env::var("HERMES_WRITE_SAFE_ROOT")
-        .unwrap_or_default()
-        .split(':')
-        .filter(|s| !s.is_empty())
-        .map(|s| resolve_lenient(Path::new(&hermes_core::home::Resolver::process().expand(s))))
+    let roots: Vec<PathBuf> = safe_root_entries()
+        .into_iter()
+        .map(|s| {
+            resolve_lenient(Path::new(
+                &hermes_core::home::Resolver::process().expand(&s.to_string_lossy()),
+            ))
+        })
         .collect();
     if !roots.is_empty() && !roots.iter().any(|r| under(&resolved, r)) {
         return Some("safe_root");
@@ -493,21 +528,28 @@ fn classify_write_denial(path: &Path, home: &Path) -> Option<&'static str> {
     None
 }
 
+/// `HERMES_WRITE_SAFE_ROOT` split on `os.pathsep` (file_safety.py:355).
+fn safe_root_entries() -> Vec<PathBuf> {
+    let v = std::env::var_os("HERMES_WRITE_SAFE_ROOT").unwrap_or_default();
+    std::env::split_paths(&v)
+        .filter(|p| !p.as_os_str().is_empty())
+        .collect()
+}
+
 /// `get_write_denied_error(path, verb)`.
 pub fn get_write_denied_error(path: &Path, home: &Path, verb: &str) -> Option<String> {
     let shown = path.to_string_lossy();
     match classify_write_denial(path, home)? {
         "safe_root" => {
-            let mut roots: Vec<String> = std::env::var("HERMES_WRITE_SAFE_ROOT")
-                .unwrap_or_default()
-                .split(':')
-                .filter(|s| !s.is_empty())
-                .map(|s| resolve_lenient(Path::new(s)).to_string_lossy().into_owned())
+            let mut roots: Vec<String> = safe_root_entries()
+                .into_iter()
+                .map(|s| resolve_lenient(&s).to_string_lossy().into_owned())
                 .collect();
             roots.sort();
+            let sep = if cfg!(windows) { ";" } else { ":" };
             Some(format!(
                 "{verb} denied: '{shown}' is outside HERMES_WRITE_SAFE_ROOT ({}). Unset the variable or add this path's directory prefix.",
-                roots.join(":")
+                roots.join(sep)
             ))
         }
         "nt_namespace" => get_nt_namespace_error(&shown, verb),
@@ -521,16 +563,20 @@ pub fn get_write_denied_error(path: &Path, home: &Path, verb: &str) -> Option<St
 }
 
 /// `write_approval_key`: `ssh_config_write` / `shell_rc_write` targets.
-pub fn write_approval_key(path: &Path) -> Option<&'static str> {
+pub fn write_approval_key(path: &Path, hermes_home: &Path) -> Option<&'static str> {
     let resolved = resolve_lenient(path);
-    let uh = user_home();
-    if resolved == resolve_lenient(&uh.join(".ssh/config")) {
-        return Some("ssh_config_write");
+    for uh in guard_homes(&path.to_string_lossy(), hermes_home) {
+        if resolved == resolve_lenient(&uh.join(".ssh/config")) {
+            return Some("ssh_config_write");
+        }
+        if SHELL_RC_FILES
+            .iter()
+            .any(|f| resolve_lenient(&uh.join(f)) == resolved)
+        {
+            return Some("shell_rc_write");
+        }
     }
-    SHELL_RC_FILES
-        .iter()
-        .any(|f| resolve_lenient(&uh.join(f)) == resolved)
-        .then_some("shell_rc_write")
+    None
 }
 
 #[cfg(test)]
@@ -546,6 +592,24 @@ mod tests {
         assert!(is_sqlite_sidecar("x.sqlite3-shm"));
         assert_eq!(splitext_lower("/a/.bashrc"), "");
         assert_eq!(splitext_lower("a/b.tar.GZ"), ".gz");
+    }
+
+    #[test]
+    fn guard_homes_cover_profile_home() {
+        let t = tempfile::tempdir().unwrap();
+        let ph = t.path().join("home");
+        std::fs::create_dir(&ph).unwrap();
+        let ak = ph.join(".ssh/authorized_keys");
+        assert!(get_write_denied_error(&ak, t.path(), "Write").is_some());
+        assert_eq!(
+            write_approval_key(&ph.join(".bashrc"), t.path()),
+            Some("shell_rc_write")
+        );
+        assert_eq!(
+            write_approval_key(&ph.join(".ssh/config"), t.path()),
+            Some("ssh_config_write")
+        );
+        assert!(get_write_denied_error(&ph.join(".ssh/config"), t.path(), "Write").is_none());
     }
 
     #[test]

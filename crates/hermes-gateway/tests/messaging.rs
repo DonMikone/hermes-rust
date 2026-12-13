@@ -339,3 +339,101 @@ async fn messaging_flow_matches_go_core_scenarios() {
     assert!(fake.disconnected.load(Ordering::SeqCst));
     assert!(!home.join("gateway.pid").exists());
 }
+
+/// `approval_actor._refusal`: with a narrowed `approvals.approvers`, the requester may still
+/// answer their own prompt; an unlisted third party may not.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn narrowed_approvers_still_admit_the_requester() {
+    use hermes_gateway::platform::{Interaction, InteractionReply};
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().canonicalize().unwrap();
+    std::fs::write(home.join(".env"), "TELEGRAM_ALLOWED_USERS=1,2,3\n").unwrap();
+    std::fs::write(home.join("config.yaml"), "approvals:\n  approvers: ['2']\n").unwrap();
+    let config = Arc::new(hermes_core::Config::load(&home).unwrap());
+    let gateway = GatewayConfig::load(&home, &config, &[]);
+    let fake = Arc::new(Fake::default());
+    let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
+    let opts = RunOptions {
+        home: home.clone(),
+        config,
+        gateway,
+        factory: factory(),
+        replace: false,
+        idle_exit: false,
+        sessions_only: false,
+        services: Vec::new(),
+    };
+    let adapters: Vec<Arc<dyn PlatformAdapter>> = vec![fake.clone()];
+    let run = tokio::spawn(run_gateway(opts, adapters, async move {
+        let _ = stop_rx.await;
+        Shutdown::Interrupt
+    }));
+    for _ in 0..200 {
+        if fake.sink.lock().unwrap().is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    fake.inject("1", "rm -rf x", "1");
+    fake.wait_for("1", "needs your OK").await;
+    let index: Value = serde_json::from_str(
+        &std::fs::read_to_string(home.join("sessions/sessions.json")).unwrap(),
+    )
+    .unwrap();
+    let key = index
+        .as_object()
+        .unwrap()
+        .keys()
+        .find(|k| !k.starts_with('_'))
+        .unwrap()
+        .clone();
+    let tap = |actor: &str| -> InteractionReply {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let i = Interaction::Approval {
+            request_id: None,
+            session_key: key.clone(),
+            choice: "once".into(),
+            actor_id: actor.into(),
+            user_name: actor.into(),
+        };
+        let sink = fake.sink.lock().unwrap().clone().unwrap();
+        sink.send(Inbound::Interaction(i, tx)).unwrap();
+        block_on_reply(rx)
+    };
+    let stranger = tap("3");
+    assert!(stranger.refusal.is_some(), "unlisted, not the requester");
+    let own = tap("1");
+    assert!(own.refusal.is_none());
+    assert_eq!(own.resolved, 1);
+    fake.wait_for("1", "approval=once").await;
+
+    // Webhook `cron_job` routes reach the running owner's scheduler (execute_job_for_event).
+    hermes_cron::CronStore::open(&home)
+        .create_job(hermes_cron::jobs::CreateJob {
+            prompt: Some("report".into()),
+            schedule: "every 1h".into(),
+            name: Some("hook-job".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    let fired = hermes_gateway::runner::execute_job_for_event(
+        &home,
+        "hook-job",
+        "triggered by webhook".into(),
+    )
+    .await;
+    assert_eq!(fired, Ok(()));
+    assert!(
+        hermes_gateway::runner::execute_job_for_event(&home, "missing", String::new())
+            .await
+            .is_err()
+    );
+    stop_tx.send(()).unwrap();
+    let _ = tokio::time::timeout(Duration::from_secs(10), run).await;
+}
+
+fn block_on_reply(
+    rx: tokio::sync::oneshot::Receiver<hermes_gateway::platform::InteractionReply>,
+) -> hermes_gateway::platform::InteractionReply {
+    tokio::task::block_in_place(|| tokio::runtime::Handle::current().block_on(rx)).unwrap()
+}

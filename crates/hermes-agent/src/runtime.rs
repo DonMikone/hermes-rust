@@ -303,5 +303,15 @@ pub fn base_request(
             .collect();
     }
     a.runtime.apply(&mut req);
+    req.provider_request_timeout = hermes_llm::transport::provider_request_timeout(
+        config,
+        &a.runtime.provider,
+        &a.runtime.model,
+    );
+    req.provider_stale_timeout = hermes_llm::transport::provider_stale_timeout(
+        config,
+        &a.runtime.provider,
+        &a.runtime.model,
+    );
     req
 }

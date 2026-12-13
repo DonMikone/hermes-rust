@@ -318,6 +318,9 @@ impl Agent {
                 },
             )
         });
+        if opts.mcp.is_none() {
+            opts.mcp = crate::mcp::shared(&config, &opts.home).await;
+        }
         if let Some(mcp) = &opts.mcp {
             crate::mcp::register_tools(&registry, mcp);
         }
@@ -508,6 +511,19 @@ impl Agent {
     }
 
     /// The per-call tool context (hooks wired).
+    /// `_session_init_model_config` carried through `with_session_yolo(…, session_key)`: a live
+    /// `/yolo` bypass of `session_key` rides into the session row being created.
+    pub(crate) fn session_model_config(&self, session_key: &str) -> Option<hermes_state::Record> {
+        let init = (self.opts.delegate_depth > 0)
+            .then_some(self.opts.parent_session_id.as_ref())
+            .flatten()
+            .map(|p| serde_json::json!({"_delegate_from": p}));
+        match hermes_tools::approval::yolo::with_session_yolo(init, session_key) {
+            Some(serde_json::Value::Object(m)) => Some(m),
+            _ => None,
+        }
+    }
+
     pub(crate) fn tool_ctx(&self, with_hooks: bool) -> ToolCtx {
         let mut ctx = ToolCtx::new(
             self.opts.config.clone(),
@@ -692,17 +708,12 @@ impl Agent {
         let Some(store) = self.store.clone() else {
             return;
         };
-        let mut model_config = hermes_state::Record::new();
-        if self.opts.delegate_depth > 0
-            && let Some(p) = &self.opts.parent_session_id
-        {
-            model_config.insert("_delegate_from".into(), p.clone().into());
-        }
+        let model_config = self.session_model_config(&self.session_id);
         let row = NewSession {
             id: self.session_id.clone(),
             source: self.opts.platform.clone(),
             model: Some(self.provider.model().to_string()),
-            model_config: (!model_config.is_empty()).then_some(model_config),
+            model_config,
             system_prompt: self.system_prompt.clone(),
             parent_session_id: self.opts.parent_session_id.clone(),
             cwd: Some(self.opts.cwd.display().to_string()),

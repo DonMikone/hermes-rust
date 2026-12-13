@@ -167,3 +167,14 @@ describe("toasts", () => {
     }
   });
 });
+
+describe("webUrl", () => {
+  it("only lets http(s) URLs through to window.open", async () => {
+    const { webUrl } = await import("../src/lib/format");
+    expect(webUrl("https://auth.example/authorize?x=1")).toBe("https://auth.example/authorize?x=1");
+    expect(webUrl("http://127.0.0.1:9/a")).toBe("http://127.0.0.1:9/a");
+    expect(webUrl("javascript:alert(1)//https://x")).toBeNull();
+    expect(webUrl("data:text/html,x")).toBeNull();
+    expect(webUrl("not a url")).toBeNull();
+  });
+});

@@ -724,7 +724,7 @@ async fn timeout_kills_descendants_and_hook_leads_own_group() {
     );
     let mut spec = ShellHookSpec::new("post_tool_call", &s);
     spec.timeout = 3; // generous: a freshly written script's first exec can be slow on macOS
-    let r = hermes_agent::hooks::spawn(&spec, "{}", dir.path()).await;
+    let r = hermes_agent::hooks::spawn(&spec, "{}", dir.path(), false).await;
     assert!(r.timed_out && r.returncode.is_none());
     let text = std::fs::read_to_string(&pidfile).unwrap();
     let mut it = text.split_whitespace();
@@ -751,8 +751,13 @@ async fn successful_hook_preserves_detached_helpers() {
             pidfile.display()
         ),
     );
-    let r = hermes_agent::hooks::spawn(&ShellHookSpec::new("post_tool_call", &s), "{}", dir.path())
-        .await;
+    let r = hermes_agent::hooks::spawn(
+        &ShellHookSpec::new("post_tool_call", &s),
+        "{}",
+        dir.path(),
+        false,
+    )
+    .await;
     assert_eq!(r.returncode, Some(0));
     let pid: i32 = std::fs::read_to_string(&pidfile)
         .unwrap()
@@ -768,8 +773,13 @@ async fn successful_hook_preserves_detached_helpers() {
 #[tokio::test]
 async fn spawn_errors() {
     let dir = tempfile::tempdir().unwrap();
-    let r =
-        hermes_agent::hooks::spawn(&ShellHookSpec::new("x", "'unterminated"), "", dir.path()).await;
+    let r = hermes_agent::hooks::spawn(
+        &ShellHookSpec::new("x", "'unterminated"),
+        "",
+        dir.path(),
+        false,
+    )
+    .await;
     assert_eq!(
         r.error.as_deref(),
         Some("command ''unterminated' cannot be parsed: No closing quotation")
@@ -780,9 +790,27 @@ async fn spawn_errors() {
         &ShellHookSpec::new("x", plain.to_str().unwrap()),
         "",
         dir.path(),
+        false,
     )
     .await;
     assert_eq!(r.error.as_deref(), Some("command not executable"));
+}
+
+#[tokio::test]
+async fn multiplex_scrubs_secrets_from_hook_env() {
+    // SAFETY: a name no other test reads.
+    unsafe { std::env::set_var("HERMES_BRIDGED_SCRUBTEST", "leak") };
+    let dir = tempfile::tempdir().unwrap();
+    let s = script(
+        dir.path(),
+        "env.sh",
+        "echo \"v=${HERMES_BRIDGED_SCRUBTEST}\"",
+    );
+    let spec = ShellHookSpec::new("post_tool_call", &s);
+    let open = hermes_agent::hooks::spawn(&spec, "{}", dir.path(), false).await;
+    let scrubbed = hermes_agent::hooks::spawn(&spec, "{}", dir.path(), true).await;
+    assert_eq!(open.stdout.trim(), "v=leak");
+    assert_eq!(scrubbed.stdout.trim(), "v=");
 }
 
 // --- spill (test_hook_output_spill.py) ---

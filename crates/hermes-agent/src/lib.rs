@@ -23,6 +23,7 @@ pub mod side_question;
 pub mod strings;
 pub mod subagent;
 pub mod title;
+pub mod tool_names;
 pub mod tools_exec;
 pub mod turn;
 

@@ -56,6 +56,27 @@ pub const GATEWAY_COMMANDS: &[(&str, &str, &str)] = &[
     ("help", "Show available commands", ""),
 ];
 
+/// `resolve_command` over the gateway's commands: an alias to its canonical name.
+fn canonical_command(name: &str) -> &str {
+    match name {
+        "reset" => "new",
+        "q" => "queue",
+        "s" => "steer",
+        other => other,
+    }
+}
+
+/// `session_end_messages`: a non-empty `str` or `{"message": str}` result, trimmed.
+fn session_end_messages(results: &[Value]) -> Vec<String> {
+    results
+        .iter()
+        .filter_map(|r| r.get("message").unwrap_or(r).as_str())
+        .map(str::trim)
+        .filter(|m| !m.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
 /// How a `gateway run` ends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shutdown {
@@ -111,6 +132,31 @@ pub async fn wait_for_signal() -> Shutdown {
     }
 }
 
+type CronScheduler = hermes_cron::Scheduler<crate::cron::CronBridge>;
+
+/// The running owner's cron scheduler per home (event-driven fires reach it).
+static SCHEDULERS: Mutex<Vec<(PathBuf, std::sync::Weak<CronScheduler>)>> = Mutex::new(Vec::new());
+
+/// `tools.cronjob_tools.execute_job_for_event`: fire existing job `job_ref` of the owner serving
+/// `home` now, with `extra_prompt` as per-run context (the stored prompt is never changed).
+pub async fn execute_job_for_event(
+    home: &std::path::Path,
+    job_ref: &str,
+    extra_prompt: String,
+) -> Result<(), String> {
+    let sched = SCHEDULERS
+        .guard()
+        .iter()
+        .find(|(h, _)| h == home)
+        .and_then(|(_, w)| w.upgrade())
+        .ok_or("no cron runner installed")?;
+    match sched.run_now(job_ref, Some(extra_prompt)).await {
+        Ok(r) if r.ran => Ok(()),
+        Ok(r) => Err(r.message),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
 /// Stop a running owner for `--replace`: takeover marker, SIGTERM, wait, SIGKILL.
 pub async fn replace_running_owner(home: &std::path::Path) {
     let Some(pid) = status::get_running_pid(home) else {
@@ -120,7 +166,7 @@ pub async fn replace_running_owner(home: &std::path::Path) {
         return;
     }
     status::write_takeover_marker(home, pid, home);
-    for (force, polls) in [(false, 100), (true, 50)] {
+    'stop: for (force, polls) in [(false, 100), (true, 50)] {
         let start_time = if force {
             status::process_start_time(pid)
         } else {
@@ -129,10 +175,18 @@ pub async fn replace_running_owner(home: &std::path::Path) {
         let _ = status::terminate_pid(pid, force, start_time);
         for _ in 0..polls {
             if !status::is_runtime_lock_active(home) {
-                return;
+                break 'stop;
             }
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
+        if force {
+            return; // still alive after SIGKILL: leave its locks (run_bootstrap.py:147-152)
+        }
+    }
+    // A stopped/killed owner never released its token locks (run_bootstrap.py:165-170).
+    let released = status::release_all_scoped_locks(Some(pid));
+    if released > 0 {
+        tracing::info!("Released {released} stale scoped lock(s) from old gateway.");
     }
 }
 
@@ -566,10 +620,12 @@ impl Messaging {
                 return;
             }
         }
-        if let Some(cmd) = ev.command()
-            && self.handle_command(&cmd, &ev, &key).await
-        {
-            return;
+        if let Some(alias) = ev.command() {
+            let cmd = canonical_command(&alias);
+            self.fire_pre_command(cmd, &alias, &ev, &key);
+            if self.handle_command(cmd, &ev, &key).await {
+                return;
+            }
         }
         self.transcribe(&mut ev).await;
         Self::media_notes(&mut ev);
@@ -585,6 +641,13 @@ impl Messaging {
             return;
         };
         self.set_route(&live, &key, &ev);
+        // run_turn_prepare.py:845: the routing entry's persisted toggle (incl. OFF) is
+        // authoritative; `None` leaves launch seeding to the turn.
+        let persisted = self
+            .index(&key)
+            .get(&key)
+            .and_then(|e| e.rest.get("yolo_toggle").and_then(Value::as_bool));
+        hermes_tools::approval::yolo::restore_gateway_yolo(&key, persisted, false);
         if self.authority.handle_running(&live) {
             match self.busy_mode.as_str() {
                 "steer" => {
@@ -645,6 +708,97 @@ impl Messaging {
     }
 
     /// Gateway-answered commands; `true` when consumed.
+    /// Shutdown (run_shutdown.py:1170-1185): `on_session_finalize` for every routed session,
+    /// its messages delivered while the adapters are still connected.
+    async fn finalize_for_shutdown(&self) {
+        let routes: Vec<(String, Route)> = self
+            .routes
+            .guard()
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        for (id, route) in routes {
+            let Some(live) = self.authority.find_session(&id) else {
+                continue;
+            };
+            let sid = self.authority.stored_id(&live);
+            let results = self
+                .authority
+                .owner_of(&id)
+                .run_hook(
+                    "on_session_finalize",
+                    json!({"session_id": sid, "platform": "gateway", "reason": "shutdown"}),
+                )
+                .await;
+            for m in session_end_messages(&results) {
+                self.say(&route.event, &m).await;
+            }
+        }
+    }
+
+    /// `/new` boundary (slash_commands_session.py:250-283): `on_session_finalize` for the old
+    /// session (its user-facing messages go to the chat), then `on_session_reset` for the new
+    /// one; each bounded and failure-tolerant.
+    async fn session_boundary_hooks(
+        &self,
+        ev: &MessageEvent,
+        old: Option<(Arc<Authority>, String)>,
+        new: Option<(Arc<Authority>, String)>,
+    ) {
+        let platform = ev.source.platform.clone();
+        let new_sid = new.as_ref().map(|(_, s)| s.clone());
+        let old_sid = old.as_ref().map(|(_, s)| s.clone());
+        if let Some((owner, sid)) = &old {
+            let results = owner
+                .run_hook(
+                    "on_session_finalize",
+                    json!({"session_id": sid, "platform": platform, "reason": "new_session",
+                        "old_session_id": sid, "new_session_id": new_sid}),
+                )
+                .await;
+            for m in session_end_messages(&results) {
+                self.say(ev, &m).await;
+            }
+        }
+        if let Some((owner, sid)) = &new {
+            owner
+                .run_hook(
+                    "on_session_reset",
+                    json!({"session_id": sid, "reason": "new_session", "platform": platform,
+                        "old_session_id": old_sid, "new_session_id": sid}),
+                )
+                .await;
+        }
+    }
+
+    /// `pre_command` (run_inbound_hooks.py:212-225): observer-only, for a recognized command
+    /// with its canonical name; never on the running-agent path (control-plane escape hatches).
+    fn fire_pre_command(&self, cmd: &str, alias: &str, ev: &MessageEvent, key: &str) {
+        if !GATEWAY_COMMANDS.iter().any(|(n, _, _)| *n == cmd) {
+            return;
+        }
+        let live = self
+            .index(key)
+            .get(key)
+            .and_then(|e| self.authority.find_session(&e.session_id));
+        if live
+            .as_ref()
+            .is_some_and(|l| self.authority.handle_running(l))
+        {
+            return;
+        }
+        let owner = live.map_or_else(
+            || self.authority.clone(),
+            |l| self.authority.owner_of(&l.id),
+        );
+        owner.fire_hook(
+            "pre_command",
+            json!({"surface": "gateway", "command": cmd, "alias_used": alias,
+                "args_raw": ev.command_args().trim(), "session_key": key,
+                "platform": ev.source.platform}),
+        );
+    }
+
     async fn handle_command(self: &Arc<Self>, cmd: &str, ev: &MessageEvent, key: &str) -> bool {
         let args = ev.command_args();
         let live = self
@@ -659,18 +813,25 @@ impl Messaging {
                 .iter()
                 .any(|t| t.eq_ignore_ascii_case(&trigger)) =>
             {
-                if let Some(l) = &live {
+                let old = live.as_ref().map(|l| {
                     let _ = self.authority.interrupt(
                         l,
                         None,
                         false,
                         Some(crate::authority::REASON_HARD_STOP),
                     );
+                    let old = (self.authority.owner_of(&l.id), self.authority.stored_id(l));
                     self.authority.close_session(&l.id);
-                }
-                if let Some(new) = self.session_for(key, ev, true) {
+                    old
+                });
+                let new = self.session_for(key, ev, true).map(|new| {
                     self.set_route(&new, key, ev);
-                }
+                    (
+                        self.authority.owner_of(&new.id),
+                        self.authority.stored_id(&new),
+                    )
+                });
+                self.session_boundary_hooks(ev, old, new).await;
                 let t = self.t("gateway.reset.header_default", &[]);
                 self.say(ev, &t).await;
                 true
@@ -849,12 +1010,6 @@ impl Messaging {
                 actor_id,
                 ..
             } => {
-                if let Some(refusal) = self.approver_refusal(&actor_id) {
-                    return InteractionReply {
-                        refusal: Some(refusal),
-                        ..Default::default()
-                    };
-                }
                 let Some(live) = self
                     .index(&session_key)
                     .get(&session_key)
@@ -862,6 +1017,12 @@ impl Messaging {
                 else {
                     return InteractionReply::default();
                 };
+                if let Some(refusal) = self.answer_refusal(&live, &actor_id) {
+                    return InteractionReply {
+                        refusal: Some(refusal),
+                        ..Default::default()
+                    };
+                }
                 let Some(id) = request_id.or_else(|| {
                     let prompts = self.authority.pending_prompts(&live);
                     let first = prompts.into_iter().find(|p| p["kind"] == "approval")?;
@@ -882,6 +1043,7 @@ impl Messaging {
                 clarify_id,
                 response,
                 index,
+                actor_id,
                 ..
             } => {
                 let sessions: Vec<Arc<LiveSession>> = {
@@ -900,6 +1062,12 @@ impl Messaging {
                     else {
                         continue;
                     };
+                    if let Some(refusal) = self.answer_refusal(&live, &actor_id) {
+                        return InteractionReply {
+                            refusal: Some(refusal),
+                            ..Default::default()
+                        };
+                    }
                     let answer = match (response, index) {
                         (Some(r), _) => r,
                         (None, Some(i)) => prompt["choices"]
@@ -935,7 +1103,10 @@ impl Messaging {
         }
     }
 
-    fn approver_refusal(&self, actor: &str) -> Option<String> {
+    /// `approval_actor._refusal` (approval_actor.py:63-97): `approvers: ["*"]` (the default)
+    /// admits any sender; otherwise the requester (the sender of the turn's message) or a
+    /// listed approver.
+    fn answer_refusal(&self, live: &LiveSession, actor: &str) -> Option<String> {
         let approvers: Vec<String> = match self.authority.config.get("approvals.approvers") {
             Some(Value::Array(a)) => a
                 .iter()
@@ -947,11 +1118,14 @@ impl Messaging {
                 .collect(),
             _ => vec!["*".into()],
         };
-        if approvers.iter().any(|a| a == "*" || a == actor) {
-            None
-        } else {
-            Some(self.t("gateway.exec_approval.not_requester_admins_only", &[]))
-        }
+        let requester = self
+            .route(&live.id)
+            .and_then(|r| r.event.source.user_id)
+            .unwrap_or_default();
+        let actor = actor.trim();
+        let allowed = approvers.iter().any(|a| a == "*")
+            || (!actor.is_empty() && (actor == requester || approvers.iter().any(|a| a == actor)));
+        (!allowed).then(|| self.t("gateway.exec_approval.not_requester_admins_only", &[]))
     }
 
     /// Start the per-session delivery watcher (once).
@@ -1371,6 +1545,11 @@ pub async fn run_gateway(
             cron_store.clone(),
             Arc::new(crate::cron::CronBridge::new(messaging.clone())),
         );
+        {
+            let mut all = SCHEDULERS.guard();
+            all.retain(|(h, w)| w.strong_count() > 0 && *h != messaging.home);
+            all.push((messaging.home.clone(), Arc::downgrade(&sched)));
+        }
         tokio::spawn(sched.run_until(async move {
             let _ = cron_stop_rx.await;
         }))
@@ -1410,6 +1589,7 @@ pub async fn run_gateway(
     if let Some(t) = cron_task {
         let _ = tokio::time::timeout(Duration::from_secs(5), t).await;
     }
+    messaging.finalize_for_shutdown().await;
     for a in &adapters {
         let _ = tokio::time::timeout(Duration::from_secs(5), a.disconnect()).await;
         set_platform(&rt, a.name(), "disconnected", None, None);

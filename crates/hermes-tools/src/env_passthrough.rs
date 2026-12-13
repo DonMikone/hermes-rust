@@ -2,48 +2,13 @@
 //! `required_environment_variables` or `terminal.env_passthrough` may forward into terminal
 //! children. Hermes-managed provider credentials are always refused (GHSA-rhgp-j443-p4rf).
 
+pub use hermes_core::env_policy::{
+    is_hermes_internal_secret, is_hermes_provider_credential, is_provider_env_blocklisted,
+};
+
 use std::collections::BTreeSet;
-use std::sync::LazyLock;
 
 use crate::state::ToolState;
-
-static BLOCKLIST: LazyLock<BTreeSet<String>> = LazyLock::new(|| {
-    crate::registry::upstream_const("provider_env_blocklist")
-        .as_array()
-        .map(|a| {
-            a.iter()
-                .filter_map(|v| v.as_str().map(str::to_owned))
-                .collect()
-        })
-        .unwrap_or_default()
-});
-
-/// `_is_hermes_internal_secret`.
-pub fn is_hermes_internal_secret(name: &str) -> bool {
-    let u = name.to_uppercase();
-    u.starts_with("HERMES_BRIDGED_")
-        || (u.starts_with("AUXILIARY_") && (u.ends_with("_API_KEY") || u.ends_with("_BASE_URL")))
-        || u == "HERMES_MODEL_API_KEY"
-        || u == "HERMES_DELEGATION_API_KEY"
-        || ((u.starts_with("HERMES_CUSTOM_") || u.starts_with("HERMES_PROVIDER_"))
-            && u.ends_with("_API_KEY"))
-        || (u.starts_with("GATEWAY_RELAY_")
-            && (u.ends_with("_SECRET") || u.ends_with("_KEY") || u.ends_with("_TOKEN")))
-}
-
-/// `_is_provider_env_blocklisted`: exact, case-folded, and numbered siblings (`VAR_2`).
-pub fn is_provider_env_blocklisted(name: &str) -> bool {
-    let u = name.to_uppercase();
-    if BLOCKLIST.contains(name) || BLOCKLIST.contains(&u) {
-        return true;
-    }
-    let base = u.trim_end_matches(|c: char| c.is_ascii_digit());
-    base.len() < u.len() && base.ends_with('_') && BLOCKLIST.contains(&base[..base.len() - 1])
-}
-
-pub fn is_hermes_provider_credential(name: &str) -> bool {
-    is_hermes_internal_secret(name) || is_provider_env_blocklisted(name)
-}
 
 /// `register_env_passthrough` → refused names.
 pub fn register_env_passthrough(state: &ToolState, names: &[String]) -> Vec<String> {

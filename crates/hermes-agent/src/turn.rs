@@ -17,7 +17,7 @@ use hermes_llm::error::{ClassifiedError, ClassifyCtx, FailoverReason, classify_l
 use hermes_llm::think::ThinkScrubber;
 use hermes_llm::{ChatRequest, LlmError, Message, StreamEvent};
 use serde_json::{Map, Value, json};
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::time::{Duration, Instant};
 
 const INTERRUPTED_PLACEHOLDER: &str = "[interrupt: no assistant output for this turn]";
@@ -121,6 +121,7 @@ struct Loop {
     length_retries: u32,
     truncated_tool_retries: u32,
     invalid_json_retries: u32,
+    invalid_tool_retries: u32,
     empty_retries: u32,
     thinking_prefill_retries: u32,
     post_tool_empty_retried: bool,
@@ -1461,18 +1462,64 @@ impl Agent {
     /// `run_tool_round`.
     async fn tool_round(&mut self, st: &mut Loop, budget: &mut IterationBudget, r: Reply) -> Flow {
         st.truncated_tool_retries = 0;
-        let msg = self.assistant_row(&r, &r.finish_reason);
-        let calls: Vec<Call> = msg
+        let mut msg = self.assistant_row(&r, &r.finish_reason);
+        // `turn_tool_validation`: repair same-name misspellings, then refuse names outside this
+        // session's tool surface; they never dispatch.
+        for tc in msg.tool_calls.iter_mut().flatten() {
+            let name = tc["function"]["name"].as_str().unwrap_or_default();
+            if !self.valid_tools.contains(name)
+                && let Some(fixed) = crate::tool_names::repair(name, &self.valid_tools)
+            {
+                tracing::warn!("🔧 Auto-repaired tool name: '{name}' -> '{fixed}'");
+                tc["function"]["name"] = fixed.into();
+            }
+        }
+        let mut calls: Vec<Call> = msg
             .tool_calls
             .iter()
             .flatten()
             .map(Call::from_value)
             .collect();
-        // `turn_tool_validation`: unparseable arguments retry the call twice without touching the
-        // transcript, then answer every call with a recovery error row.
+        let n_bad = calls
+            .iter()
+            .filter(|c| !self.valid_tools.contains(&c.name))
+            .count();
+        let mixed = n_bad > 0 && n_bad < calls.len();
+        if n_bad > 0 && !mixed {
+            st.invalid_tool_retries += 1;
+            let preview = crate::tool_names::preview(&calls[0].name);
+            tracing::warn!(
+                "⚠️  Unknown tool '{preview}' — sending error to model for agent-correction ({}/3)",
+                st.invalid_tool_retries
+            );
+            if st.invalid_tool_retries >= 3 {
+                st.invalid_tool_retries = 0;
+                let fin = format!("Model generated invalid tool call: {preview}");
+                close_interrupted_tool_sequence(&mut self.messages, Some(&fin), false);
+                st.final_response = Some(fin.clone());
+                st.partial = true;
+                st.error = Some(fin);
+                st.failure_reason = Some("truncated".into());
+                st.exit_reason = "invalid_tool_call".into();
+                return Flow::Break;
+            }
+            let registered: BTreeSet<String> = self.registry.all_tool_names().into_iter().collect();
+            self.messages.push(msg);
+            for c in &calls {
+                let text =
+                    crate::tool_names::invalid_name_error(&c.name, &self.valid_tools, &registered);
+                self.messages
+                    .push(crate::tools_exec::tool_message(&c.name, text, &c.id));
+            }
+            return Flow::Continue;
+        }
+        st.invalid_tool_retries = 0;
+        // Unparseable arguments retry the call twice without touching the transcript, then answer
+        // every call with a recovery error row. A mixed batch's invalid-name call never runs, so
+        // its arguments do not count.
         let invalid: Vec<(String, String)> = calls
             .iter()
-            .filter(|c| !c.arguments.trim().is_empty())
+            .filter(|c| !c.arguments.trim().is_empty() && self.valid_tools.contains(&c.name))
             .filter_map(|c| {
                 serde_json::from_str::<Value>(&c.arguments)
                     .err()
@@ -1523,6 +1570,20 @@ impl Agent {
             }
         }
         self.messages.push(msg);
+        if mixed {
+            tracing::warn!(
+                "⚠️  Unknown tool in batch — erroring that call, executing {} valid call(s)",
+                calls.len() - n_bad
+            );
+            let registered: BTreeSet<String> = self.registry.all_tool_names().into_iter().collect();
+            for c in calls.iter().filter(|c| !self.valid_tools.contains(&c.name)) {
+                let text =
+                    crate::tool_names::invalid_name_error(&c.name, &self.valid_tools, &registered);
+                self.messages
+                    .push(crate::tools_exec::tool_message(&c.name, text, &c.id));
+            }
+            calls.retain(|c| self.valid_tools.contains(&c.name));
+        }
         let ctx = self.tool_ctx(true);
         let events = self
             .events

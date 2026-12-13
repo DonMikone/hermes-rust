@@ -84,7 +84,7 @@ mkdir -p "$INSTALL_DIR"
 cp "$tmp/hermes-rs" "$staged"
 chmod 755 "$staged"
 mv -f "$staged" "$INSTALL_DIR/hermes-rs"
-say "installed $("$INSTALL_DIR/hermes-rs" --version) to $INSTALL_DIR/hermes-rs"
+say "installed $("$INSTALL_DIR/hermes-rs" --version | head -n 1) to $INSTALL_DIR/hermes-rs"
 
 # PATH wiring mirrors upstream hermes scripts/install.sh: guarded line, an
 # existing PATH setup for the directory wins, never append twice.

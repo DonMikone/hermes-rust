@@ -170,10 +170,11 @@ pub fn switch_backend(
     if import {
         let existing = store.all()?;
         for a in &source {
-            if existing
-                .iter()
-                .any(|e| e.target == a.target && e.body == a.body)
-            {
+            // A builtin round trip stores memory notes as `<title> — <body>`.
+            if existing.iter().any(|e| {
+                e.target == a.target
+                    && (e.body == a.body || format!("{} — {}", e.title, e.body) == a.body)
+            }) {
                 continue;
             }
             store.insert(a, &stamp)?;

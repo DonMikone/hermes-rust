@@ -29,8 +29,34 @@ fn s(p: &Map<String, Value>, k: &str) -> Option<String> {
         .filter(|v| !v.is_empty())
 }
 
-/// `Some(result)` when `method` is a maintenance method.
-pub fn dispatch(a: &Authority, method: &str, p: &Map<String, Value>) -> Option<Rpc> {
+/// `Some(result)` when `method` is a maintenance method; `control` is the caller's
+/// `session:control` verdict, required before any of them runs.
+pub fn dispatch(
+    a: &Authority,
+    method: &str,
+    p: &Map<String, Value>,
+    control: Result<(), RpcError>,
+) -> Option<Rpc> {
+    const METHODS: &[&str] = &[
+        "sessions.bulk_delete",
+        "sessions.prune",
+        "sessions.delete_empty",
+        "sessions.import",
+        "cron.create",
+        "cron.update",
+        "cron.pause",
+        "cron.resume",
+        "cron.trigger",
+        "cron.remove",
+        "cron.rearm",
+        "cron.cancel",
+    ];
+    if !METHODS.contains(&method) {
+        return None;
+    }
+    if let Err(e) = control {
+        return Some(Err(e));
+    }
     Some(match method {
         "sessions.bulk_delete" => bulk_delete(a, p),
         "sessions.prune" => prune(a, p),
@@ -310,7 +336,118 @@ mod tests {
     }
 
     fn call(a: &Authority, m: &str, p: Value) -> Rpc {
-        dispatch(a, m, p.as_object().unwrap()).unwrap()
+        dispatch(a, m, p.as_object().unwrap(), Ok(())).unwrap()
+    }
+
+    #[tokio::test]
+    async fn maintenance_needs_session_control() {
+        let tmp = tempfile::tempdir().unwrap();
+        let a = authority(tmp.path());
+        let (adopter, _rx) =
+            crate::authority::Viewer::scoped("uid:1", vec!["worker:adopt".into()], false);
+        for (m, p) in [
+            ("sessions.bulk_delete", json!({"ids": ["s1"]})),
+            ("sessions.prune", json!({"older_than_days": 0})),
+            (
+                "cron.create",
+                json!({"prompt": "x", "schedule": "every 1h"}),
+            ),
+        ] {
+            let e = a
+                .dispatch(&adopter, m, p.as_object().unwrap())
+                .await
+                .unwrap_err();
+            assert_eq!(e.message, "permission_denied", "{m}");
+        }
+    }
+
+    /// `test_canonical_wire_contract(s).py`: unknown, missing or mistyped keys are
+    /// `4001 invalid_params` naming the field, before any handler runs.
+    #[tokio::test]
+    async fn declared_params_gate_canonical_verbs_before_their_handlers() {
+        let tmp = tempfile::tempdir().unwrap();
+        let a = authority(tmp.path());
+        let (v, _rx) = crate::authority::Viewer::new("uid:1", vec!["session:read".into()]);
+        for (method, params, field) in [
+            (
+                "prompt.receipt",
+                json!({"session_id": "s", "admission_id": "a", "bogus": 1}),
+                "bogus",
+            ),
+            ("prompt.cancel", json!({"session_id": "s"}), "admission_id"),
+            (
+                "session.mutate",
+                json!({"session_id": "s", "request_id": "r1", "expected_revison": 0,
+                "operation": "rename", "payload": {"title": "x"}}),
+                "expected_revison",
+            ),
+            (
+                "session.resume",
+                json!({"session_id": "s", "execution_generaton": 100}),
+                "execution_generaton",
+            ),
+            ("session.resume", json!({"session_id": ["s"]}), "session_id"),
+        ] {
+            let e = a
+                .dispatch(&v, method, params.as_object().unwrap())
+                .await
+                .unwrap_err();
+            assert_eq!(
+                (e.code, e.data["reason"].as_str()),
+                (4001, Some("invalid_params")),
+                "{method}"
+            );
+            assert!(
+                e.data["fields"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|f| f.as_str().unwrap().starts_with(field)),
+                "{method}: {:?}",
+                e.data
+            );
+        }
+    }
+
+    /// `test_session_delete_profile_isolation.py`: a delete routed to the wrong profile's
+    /// store finds nothing; the owning profile's delete removes the row.
+    #[test]
+    fn delete_against_another_profile_leaves_the_session() {
+        let tmp = tempfile::tempdir().unwrap();
+        let winefox_home = tmp.path().join("profiles/winefox");
+        std::fs::create_dir_all(&winefox_home).unwrap();
+        let default = authority(tmp.path());
+        let winefox = authority(&winefox_home);
+        call(
+            &winefox,
+            "sessions.import",
+            json!({"sessions": [{"id": "tg-winefox", "source": "telegram",
+            "messages": [{"role": "user", "content": "hello from winefox"}]}]}),
+        )
+        .unwrap();
+        let ids = json!({"ids": ["tg-winefox"]});
+        assert_eq!(
+            call(&default, "sessions.bulk_delete", ids.clone()).unwrap()["deleted"],
+            0
+        );
+        assert!(
+            store(&winefox)
+                .unwrap()
+                .get_session("tg-winefox")
+                .unwrap()
+                .is_some()
+        );
+        assert_eq!(
+            call(&winefox, "sessions.bulk_delete", ids).unwrap()["deleted"],
+            1
+        );
+        assert!(
+            store(&winefox)
+                .unwrap()
+                .get_session("tg-winefox")
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[test]

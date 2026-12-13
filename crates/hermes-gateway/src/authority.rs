@@ -105,6 +105,8 @@ pub struct Viewer {
     /// Authenticated principal (`uid:501`, `platform:telegram`, …).
     pub principal: String,
     pub capabilities: Vec<String>,
+    /// Ticket scope `host`: may address every served profile.
+    pub host_scope: bool,
     tx: mpsc::Sender<Value>,
     subs: Mutex<HashMap<String, String>>,
 }
@@ -112,13 +114,24 @@ pub struct Viewer {
 static NEXT_VIEWER: AtomicU64 = AtomicU64::new(1);
 
 impl Viewer {
-    /// A viewer whose frames arrive on the returned receiver.
+    /// An in-process (host-scoped) viewer whose frames arrive on the returned receiver.
     pub fn new(principal: &str, capabilities: Vec<String>) -> (Arc<Viewer>, mpsc::Receiver<Value>) {
+        Self::scoped(principal, capabilities, true)
+    }
+
+    /// A viewer admitted by a ticket; `host` is the grant's `scope == "host"`. Profile-bound
+    /// viewers never reach sibling profiles (`canonical_hello.py:48-51`).
+    pub fn scoped(
+        principal: &str,
+        capabilities: Vec<String>,
+        host: bool,
+    ) -> (Arc<Viewer>, mpsc::Receiver<Value>) {
         let (tx, rx) = mpsc::channel(VIEWER_BACKLOG);
         let v = Viewer {
             id: NEXT_VIEWER.fetch_add(1, Ordering::Relaxed),
             principal: principal.to_string(),
             capabilities,
+            host_scope: host,
             tx,
             subs: Mutex::new(HashMap::new()),
         };
@@ -233,6 +246,9 @@ pub struct Authority {
     tools: Arc<hermes_tools::state::ToolState>,
     /// The `/loop` wakeup ticker runs.
     loop_ticker: AtomicBool,
+    /// This profile's shell hooks, shared by every agent and owner-side fire site; kept in step
+    /// with `config.yaml` on each session open (`refresh_profile_hooks`).
+    pub hooks: hermes_agent::hooks::Hooks,
 }
 
 fn s(p: &Map<String, Value>, k: &str) -> Option<String> {
@@ -254,6 +270,21 @@ fn closed_keys(
             .iter()
             .filter(|k| !p.contains_key(**k))
             .map(|k| format!("{k}: missing")),
+    );
+    // Identifier fields are `str` in every declared contract (`session_id: ['s']` is refused,
+    // not silently treated as absent).
+    problems.extend(
+        [
+            "session_id",
+            "admission_id",
+            "request_id",
+            "subscription_id",
+        ]
+        .iter()
+        .filter(|k| {
+            allowed.contains(*k) && p.get(**k).is_some_and(|v| !v.is_string() && !v.is_null())
+        })
+        .map(|k| format!("{k}: string_type")),
     );
     if problems.is_empty() {
         Ok(())
@@ -308,7 +339,13 @@ impl Authority {
                 Err(e) => tracing::warn!("runtime_epoch bump failed: {e}"),
             }
         }
+        let hooks = hermes_agent::hooks::Hooks::from_config(
+            &opts.config,
+            &opts.home,
+            hermes_agent::hooks::HooksOptions::default(),
+        );
         Arc::new_cyclic(|me| Authority {
+            hooks,
             home: opts.home,
             profile_id: opts.profile_id,
             instance_id: opts.instance_id,
@@ -363,6 +400,11 @@ impl Authority {
     /// Current execution generation of `live`.
     pub fn generation(&self, live: &LiveSession) -> i64 {
         live.st.guard().generation
+    }
+
+    /// The stored (`state.db`) session id behind `live`.
+    pub fn stored_id(&self, live: &LiveSession) -> String {
+        live.st.guard().stored_id.clone()
     }
 
     /// Messaging route key of `live` (`None` for CLI/TUI sessions).
@@ -1034,6 +1076,7 @@ impl Authority {
             tool_state: Some(self.tools.clone()),
             checkpoints: st.checkpoints.then_some(true),
             events: Some(self.session_events(live)),
+            hooks: Some(self.hooks.clone()),
         }
     }
 
@@ -1177,7 +1220,13 @@ impl Authority {
         name: &str,
         arg: &str,
     ) -> Rpc {
-        let live = s(params, "session_id").and_then(|id| self.find_session(&id));
+        let live = s(params, "session_id").and_then(|id| {
+            if viewer.host_scope {
+                self.find_session(&id)
+            } else {
+                self.session(&id)
+            }
+        });
         let cwd = live
             .as_ref()
             .and_then(|l| l.st.guard().cwd.clone())
@@ -1466,6 +1515,17 @@ impl Authority {
             }
             // Upstream `session_pending_controls`: an interrupted turn's parked prompts resolve
             // as cancelled (approval → deny); dropping the responder is the cancel signal.
+            if st.running && st.control.is_some() {
+                // `agent_loop_stopped` (run_agent_cache.py:573-588): a running agent's turn is
+                // gone; the pending setup (no agent yet) stays silent. Failures never break it.
+                let kwargs = json!({
+                    "session_key": st.route.clone().unwrap_or_else(|| st.stored_id.clone()),
+                    "platform": st.platform,
+                    "reason": message.unwrap_or_default(),
+                    "invalidation_reason": message.unwrap_or_default(),
+                });
+                self.fire_hook("agent_loop_stopped", kwargs);
+            }
             (st.control.clone(), std::mem::take(&mut st.prompts))
         };
         for (id, p) in cancelled {
@@ -1476,6 +1536,91 @@ impl Authority {
             c.interrupt(message);
         }
         Ok(())
+    }
+
+    /// Fire `event` on this profile's hooks off the caller (observer: results and failures
+    /// are dropped).
+    pub fn fire_hook(&self, event: &'static str, kwargs: Value) {
+        let Value::Object(kwargs) = kwargs else {
+            return;
+        };
+        if !self.hooks.has(event) {
+            return;
+        }
+        let Ok(rt) = tokio::runtime::Handle::try_current() else {
+            return;
+        };
+        let hooks = self.hooks.clone();
+        rt.spawn(async move {
+            hooks.fire(event, kwargs).await;
+        });
+    }
+
+    /// Run `event` on this profile's hooks, bounded like upstream's off-loop session
+    /// housekeeping (`_FINALIZE_TIMEOUT_S` = 10 s); returns the hook results (empty on timeout).
+    pub async fn run_hook(&self, event: &str, kwargs: Value) -> Vec<Value> {
+        let Value::Object(kwargs) = kwargs else {
+            return Vec::new();
+        };
+        if !self.hooks.has(event) {
+            return Vec::new();
+        }
+        match tokio::time::timeout(Duration::from_secs(10), self.hooks.fire(event, kwargs)).await {
+            Ok(r) => r,
+            Err(_) => {
+                tracing::warn!("{event} hooks exceeded 10s; proceeding without them");
+                Vec::new()
+            }
+        }
+    }
+
+    /// `on_session_open` (gateway/session_open.py): a client created or opened a local
+    /// session; `reason` is `resume` once the conversation has messages, else `create`.
+    // ponytail: delivered off the reply without upstream's wait-before-first-turn gate;
+    // upgrade = hold the session's next claimed turn on the open's delivery.
+    fn fire_session_open(&self, live: &LiveSession) {
+        if !self.hooks.has("on_session_open") {
+            return;
+        }
+        let (sid, source) = {
+            let st = live.st.guard();
+            (st.stored_id.clone(), st.source.clone())
+        };
+        let platform = match source.as_str() {
+            "gui" => "desktop",
+            "tool" | "oneshot" => "cli",
+            other => other,
+        };
+        let has_messages = self
+            .store
+            .as_ref()
+            .and_then(|s| s.get_session(&sid).ok().flatten())
+            .and_then(|r| r.get("message_count").and_then(Value::as_i64))
+            .is_some_and(|n| n > 0);
+        let reason = if has_messages { "resume" } else { "create" };
+        self.fire_hook(
+            "on_session_open",
+            json!({"session_id": sid, "platform": platform, "reason": reason}),
+        );
+    }
+
+    /// `accept_launch_hooks` + `refresh_profile_hooks` (session_policy.py:873-895) for a local
+    /// session open: a launch's `accept_hooks` consents to the profile's configured hooks
+    /// (unless it bypasses user config), then the shared registry syncs with the live config.
+    async fn open_hooks(&self, params: &Map<String, Value>) {
+        let accept = params.get("accept_hooks").and_then(Value::as_bool) == Some(true)
+            && params.get("ignore_user_config").and_then(Value::as_bool) != Some(true);
+        let (hooks, home) = (self.hooks.clone(), self.home.clone());
+        let _ = tokio::task::spawn_blocking(move || {
+            let Ok(cfg) = hermes_core::Config::load(&home) else {
+                return;
+            };
+            if accept {
+                hooks.accept_for_launch(&cfg);
+            }
+            hooks.sync_from_config(&cfg);
+        })
+        .await;
     }
 
     /// `session.steer` / `session.redirect`.
@@ -1592,7 +1737,8 @@ impl Authority {
         {
             return Err(RpcError::refusal("profile_mismatch"));
         }
-        if let Some(r) = crate::maintenance::dispatch(self, method, params) {
+        let control = self.require(viewer, "session:control");
+        if let Some(r) = crate::maintenance::dispatch(self, method, params, control) {
             return r;
         }
         match method {
@@ -1636,6 +1782,7 @@ impl Authority {
             "session.create" => {
                 closed_keys(params, CREATE_KEYS, &[])?;
                 self.require(viewer, "session:create")?;
+                self.open_hooks(params).await;
                 if params.get("checkpoints").is_some_and(|v| !v.is_boolean()) {
                     return Err(RpcError {
                         code: 4001,
@@ -1714,15 +1861,35 @@ impl Authority {
                 if params.get("yolo").and_then(Value::as_bool) == Some(true) {
                     hermes_tools::approval::yolo::apply_launch_yolo(&stored_id);
                 }
-                self.attach(viewer, &live, false)
+                let snap = self.attach(viewer, &live, false)?;
+                self.fire_session_open(&live);
+                Ok(snap)
             }
             "session.resume" => {
                 closed_keys(params, RESUME_KEYS, &[])?;
                 self.require(viewer, "session:read")?;
+                self.open_hooks(params).await;
                 let sid = match s(params, "session_id").filter(|x| !x.is_empty()) {
                     Some(id) => self.resolve_stored(&id)?,
                     None => self.latest_session(s(params, "latest").as_deref())?,
                 };
+                // methods_session.py:963: a fresh backend restores the row's persisted YOLO.
+                if let Some(store) = &self.store
+                    && let Ok(Some(row)) = store.get_session(&sid)
+                {
+                    let mc = hermes_state::sessions::parse_model_config(
+                        row.get("model_config").and_then(Value::as_str),
+                    );
+                    let on = match mc.get("yolo_mode") {
+                        Some(Value::Bool(b)) => *b,
+                        Some(Value::Number(n)) => n.as_f64() != Some(0.0),
+                        Some(Value::String(s)) => !s.is_empty(),
+                        Some(Value::Array(a)) => !a.is_empty(),
+                        Some(Value::Object(o)) => !o.is_empty(),
+                        _ => false,
+                    };
+                    hermes_tools::approval::yolo::restore_session_yolo(&sid, on);
+                }
                 let source = s(params, "source").unwrap_or_else(|| "cli".into());
                 let live =
                     self.open_session(Some(&sid), &source, &source, None, None, None, None, None)?;
@@ -1730,7 +1897,9 @@ impl Authority {
                     .get("omit_messages")
                     .and_then(Value::as_bool)
                     .unwrap_or(false);
-                self.attach(viewer, &live, omit)
+                let snap = self.attach(viewer, &live, omit)?;
+                self.fire_session_open(&live);
+                Ok(snap)
             }
             "session.list" => self.list(params),
             "session.info" => {

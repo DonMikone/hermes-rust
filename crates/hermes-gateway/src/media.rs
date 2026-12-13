@@ -895,6 +895,16 @@ fn secure_dir(dir: &Path) -> io::Result<()> {
 }
 
 fn write_cache_file(dir: &Path, prefix: &str, ext: &str, data: &[u8]) -> io::Result<PathBuf> {
+    // The extension is joined into a filename; refuse anything that could carry a path.
+    let tail = ext.strip_prefix('.').unwrap_or("");
+    if !ext.is_empty()
+        && (tail.is_empty() || tail.len() > 8 || !tail.bytes().all(|b| b.is_ascii_alphanumeric()))
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("invalid cache file extension: {ext:?}"),
+        ));
+    }
     secure_dir(dir)?;
     let path = dir.join(format!(
         "{prefix}_{}{ext}",
@@ -1231,6 +1241,19 @@ mod tests {
             max_inbound_bytes: 1024,
         });
         guard
+    }
+
+    #[test]
+    fn cache_file_extension_cannot_carry_a_path() {
+        let dir = tempfile::tempdir().unwrap();
+        for bad in [".x\\..\\..\\a.bat", "./../a", ".a/b", ".", ".toolongext"] {
+            assert!(
+                write_cache_file(dir.path(), "img", bad, b"x").is_err(),
+                "{bad}"
+            );
+        }
+        let p = write_cache_file(dir.path(), "img", ".png", b"x").unwrap();
+        assert_eq!(p.parent(), Some(dir.path()));
     }
 
     #[test]

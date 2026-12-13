@@ -56,8 +56,9 @@ impl From<reqwest::Error> for Failure {
 
 fn client(timeout: Option<f64>) -> reqwest::Client {
     let mut b = reqwest::Client::builder().user_agent(USER_AGENT);
-    if let Some(t) = timeout {
-        b = b.timeout(Duration::from_secs_f64(t));
+    // Negative = immediate timeout, infinite/NaN = none (httpx semantics), never a panic.
+    if let Some(t) = timeout.and_then(|t| Duration::try_from_secs_f64(t.max(0.0)).ok()) {
+        b = b.timeout(t);
     }
     b.build().expect("reqwest client")
 }
@@ -259,6 +260,20 @@ fn is_local_or_private_url(url: &str) -> bool {
 /// `(api_key, base_url)`: config key > keyless local base_url > `VOICE_TOOLS_OPENAI_KEY` > `OPENAI_API_KEY`.
 // ponytail: managed Nous tool gateway is out of scope (PARITY), so the ladder ends at env keys.
 pub fn resolve_openai_audio(stt: &Value) -> Result<(String, String), String> {
+    // `read_selection("stt") == "nous"`: the managed gateway only, never the user's own key.
+    // The Nous Tool Gateway is out of scope, so it is always unavailable here.
+    let selected_nous = stt
+        .get("use_gateway")
+        .is_some_and(hermes_core::config::truthy)
+        || ["provider", "backend", "cloud_provider"]
+            .iter()
+            .filter_map(|k| stt.get(*k).filter(|v| !v.is_null()))
+            .map(hermes_core::config::py_display)
+            .find(|p| !p.trim().is_empty())
+            .is_some_and(|p| p.trim().eq_ignore_ascii_case("nous"));
+    if selected_nous {
+        return Err("stt is configured to use nous (set via hermes tools), but the Nous Tool Gateway is not available (not entitled or unreachable). Run 'hermes tools' to change it.".into());
+    }
     let cfg = section(stt, "openai");
     let key = cfg_str(cfg, "api_key").unwrap_or("").trim();
     let base = cfg_str(cfg, "base_url").unwrap_or("").trim();
@@ -598,6 +613,19 @@ pub async fn transcribe_deepinfra(r: &Request<'_>) -> SttResult {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn nous_selection_never_falls_back_to_direct_openai_key() {
+        for stt in [
+            json!({"provider": "nous"}),
+            json!({"provider": "openai", "use_gateway": true}),
+        ] {
+            let e = resolve_openai_audio(&stt).unwrap_err();
+            assert!(e.starts_with("stt is configured to use nous"), "{e}");
+        }
+        let _ = client(Some(-1.0));
+        let _ = client(Some(f64::INFINITY));
+    }
 
     #[test]
     fn transcript_text_normalization() {

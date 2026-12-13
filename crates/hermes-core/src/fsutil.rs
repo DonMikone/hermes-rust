@@ -60,8 +60,10 @@ pub fn set_mode(path: &Path, mode: u32) -> io::Result<()> {
     }
 }
 
-/// Create a unique temp file beside `target` (`.<prefix>XXXX.tmp`) with umask-default bits.
-fn temp_beside(dir: &Path, prefix: &str) -> io::Result<(File, PathBuf)> {
+/// Create a unique temp file beside `target` (`.<prefix>XXXX.tmp`) with `create_mode` bits
+/// (masked by umask), so a secret is never readable by others before its final chmod.
+#[cfg_attr(not(unix), allow(unused_variables))]
+fn temp_beside(dir: &Path, prefix: &str, create_mode: u32) -> io::Result<(File, PathBuf)> {
     let pid = std::process::id();
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -73,7 +75,7 @@ fn temp_beside(dir: &Path, prefix: &str) -> io::Result<(File, PathBuf)> {
         #[cfg(unix)]
         {
             use std::os::unix::fs::OpenOptionsExt;
-            opts.mode(0o666);
+            opts.mode(create_mode);
         }
         match opts.open(&tmp) {
             Ok(f) => return Ok((f, tmp)),
@@ -102,7 +104,9 @@ pub fn atomic_write(path: &Path, data: &[u8], mode: Mode) -> io::Result<()> {
         Mode::Preserve => existing,
         Mode::PreserveOr(m) => existing.or(Some(m)),
     };
-    let (mut f, tmp) = temp_beside(dir, &format!(".{stem}_"))?;
+    // Like `mkstemp`: owner-only from creation; widened to `bits` only after the data is written.
+    let create_mode = bits.map_or(0o666, |b| b & 0o600);
+    let (mut f, tmp) = temp_beside(dir, &format!(".{stem}_"), create_mode)?;
     let result = (|| {
         f.write_all(data)?;
         f.sync_all()?;
@@ -300,6 +304,17 @@ pub fn read_utf8_sig(path: &Path) -> io::Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn atomic_write_temp_file_is_owner_only_from_creation() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_f, tmp) = temp_beside(dir.path(), ".x_", 0o600).unwrap();
+        assert_eq!(file_mode(&tmp), Some(0o600));
+        let target = dir.path().join(".env");
+        atomic_write(&target, b"K=v", Mode::Force(0o644)).unwrap();
+        assert_eq!(file_mode(&target), Some(0o644));
+    }
 
     #[test]
     fn atomic_write_replaces_symlink_target_and_keeps_link() {

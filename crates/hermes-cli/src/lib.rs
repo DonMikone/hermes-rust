@@ -117,11 +117,27 @@ pub fn main() -> ExitCode {
             return exit(if e.use_stderr() { 2 } else { 0 });
         }
     };
-    let chat_overrides = matches!(&args.command,
-        Some(cli::Command::Chat(c)) if c.common.ignore_user_config || c.common.safe_mode);
-    if args.common.ignore_user_config || args.common.safe_mode || chat_overrides {
+    if args.version {
+        println!("{}", version::long());
+        return ExitCode::SUCCESS;
+    }
+    let sub = match &args.command {
+        Some(cli::Command::Chat(c)) => Some(&c.common),
+        _ => None,
+    };
+    let safe_mode = args.common.safe_mode || sub.is_some_and(|c| c.safe_mode);
+    let ignore_cfg = args.common.ignore_user_config || sub.is_some_and(|c| c.ignore_user_config);
+    // `_apply_safe_mode` / `_apply_user_config_bypass`.
+    let mut bypass_env = Vec::new();
+    if safe_mode {
+        bypass_env.extend(["HERMES_SAFE_MODE", "HERMES_IGNORE_RULES"]);
+    }
+    if safe_mode || ignore_cfg {
+        bypass_env.push("HERMES_IGNORE_USER_CONFIG");
+    }
+    for k in bypass_env {
         // SAFETY: single-threaded startup.
-        unsafe { std::env::set_var("HERMES_IGNORE_USER_CONFIG", "1") };
+        unsafe { std::env::set_var(k, "1") };
     }
     let home = hermes_core::home::Resolver::process().hermes_home_warn();
     load_dotenv(&home);
@@ -210,7 +226,12 @@ fn merge_common(top: &cli::Common, sub: &cli::Common) -> cli::Common {
 }
 
 /// Launch parameters from the shared flags.
-fn launch_from(home: &Path, c: &cli::Common) -> launch::Launch {
+fn launch_from(
+    home: &Path,
+    c: &cli::Common,
+    chat_args: Option<&cli::ChatArgs>,
+    env_flags: &[&'static str],
+) -> launch::Launch {
     let split = |v: &[String]| -> Vec<String> {
         v.iter()
             .flat_map(|s| s.split(','))
@@ -224,6 +245,46 @@ fn launch_from(home: &Path, c: &cli::Common) -> launch::Launch {
             .as_deref()
             .and_then(|n| chat::continue_target(home, (!n.is_empty()).then_some(n)))
     });
+    // `_requested_policy` + `env_launch_flags`: every `_POLICY` flag the user passed rides
+    // `session.create`; `--max-turns 0` is a value, a false flag is absent.
+    let mut policy = serde_json::Map::new();
+    let mut put = |k: &str, v: serde_json::Value| {
+        policy.insert(k.to_string(), v);
+    };
+    if let Some(r) = &c.reasoning {
+        put("reasoning", r.clone().into());
+    }
+    if let Some(a) = chat_args {
+        if let Some(n) = a.max_turns {
+            put("max_turns", n.into());
+        }
+        if let Some(u) = &a.base_url {
+            put("base_url", u.clone().into());
+        }
+        if let Some(k) = &a.api_key {
+            put("api_key", k.clone().into());
+        }
+    }
+    for (on, k) in [
+        (c.ignore_rules, "ignore_rules"),
+        (c.safe_mode, "safe_mode"),
+        (c.ignore_user_config, "ignore_user_config"),
+        (c.checkpoints, "checkpoints"),
+        (c.accept_hooks, "accept_hooks"),
+        (c.pass_session_id, "pass_session_id"),
+    ] {
+        if on {
+            put(k, true.into());
+        }
+    }
+    let mut yolo = c.yolo;
+    for &k in env_flags {
+        if k == "yolo" {
+            yolo = true;
+        } else {
+            put(k, true.into());
+        }
+    }
     launch::Launch {
         home: home.to_path_buf(),
         resume,
@@ -231,9 +292,101 @@ fn launch_from(home: &Path, c: &cli::Common) -> launch::Launch {
         provider: c.provider.clone(),
         toolsets: split(c.toolsets.as_slice()),
         skills: split(&c.skills),
-        yolo: c.yolo,
+        yolo,
+        policy,
         initial_prompt: None,
     }
+}
+
+/// `env_launch_flags`: the documented env equivalents of creation flags. The auto-started owner
+/// does not inherit them, so they ride this session's `session.create`.
+fn env_launch_flags(get: impl Fn(&str) -> Option<String>) -> Vec<&'static str> {
+    [
+        ("yolo", "HERMES_YOLO_MODE"),
+        ("ignore_rules", "HERMES_IGNORE_RULES"),
+        ("safe_mode", "HERMES_SAFE_MODE"),
+        ("ignore_user_config", "HERMES_IGNORE_USER_CONFIG"),
+        ("accept_hooks", "HERMES_ACCEPT_HOOKS"),
+    ]
+    .into_iter()
+    .filter(|(_, env)| get(env).is_some_and(|v| hermes_tools::approval::context::is_truthy(&v)))
+    .map(|(f, _)| f)
+    .collect()
+}
+
+const SAFE_MODE_EXAMPLE: &str = "hermes-rs chat --safe-mode --provider openrouter --model anthropic/claude-sonnet-4 -q \"hello\"";
+
+/// `gateway_chat.validate_options`: refuse options the owner cannot honour (exit 2) and a bypass
+/// launch without an explicit model (exit 1), before connecting.
+fn validate_options(
+    c: &cli::Common,
+    chat_args: Option<&cli::ChatArgs>,
+    env_flags: &[&str],
+) -> Result<(), (String, i32)> {
+    let mut refused: Vec<(&str, &str)> = Vec::new();
+    if c.worktree {
+        refused.push((
+            "--worktree",
+            "`git worktree add <dir>`, then `hermes-rs --in <dir>`",
+        ));
+    }
+    if c.no_restore_cwd {
+        refused.push((
+            "--no-restore-cwd",
+            "`--in <dir>` (the gateway keeps the session's frozen cwd)",
+        ));
+    }
+    if chat_args.is_some_and(|a| a.run_budget.is_some()) {
+        refused.push(("--run-budget", "`agent.run_budget_seconds` in config.yaml"));
+    }
+    let titled = c.resume.is_none() && c.continue_.as_deref().is_some_and(|n| !n.is_empty());
+    if chat_args.is_some_and(|a| a.create_if_missing) && !titled {
+        refused.push((
+            "--create-if-missing without -c <name>",
+            "`-c <name> --create-if-missing`",
+        ));
+    }
+    if !refused.is_empty() {
+        let flags: Vec<&str> = refused.iter().map(|(f, _)| *f).collect();
+        let mut msg = format!(
+            "Unsupported gateway CLI options: {}. No local fallback or policy changes were made.",
+            flags.join(", ")
+        );
+        for (f, w) in &refused {
+            msg.push_str(&format!("\n  {f}: use {w}"));
+        }
+        return Err((msg, 2));
+    }
+    let bypass = c.safe_mode
+        || c.ignore_user_config
+        || env_flags
+            .iter()
+            .any(|f| matches!(*f, "safe_mode" | "ignore_user_config"));
+    let resuming = c.resume.is_some() || c.continue_.is_some();
+    if bypass && c.model.is_none() && !resuming {
+        return Err((
+            format!(
+                "--safe-mode / --ignore-user-config (or HERMES_SAFE_MODE / HERMES_IGNORE_USER_CONFIG) \
+                 read no profile default: pass --model explicitly.\n  Example: {SAFE_MODE_EXAMPLE}"
+            ),
+            1,
+        ));
+    }
+    Ok(())
+}
+
+/// The log-file redactor (`RedactingFormatter`), unless `security.redact_secrets` is off.
+pub(crate) fn log_redactor(config: &hermes_core::Config) -> Option<fn(&str) -> String> {
+    fn redact(s: &str) -> String {
+        hermes_tools::redact::redact_sensitive_text(
+            s,
+            hermes_tools::redact::Redact {
+                force: true,
+                ..Default::default()
+            },
+        )
+    }
+    hermes_core::config::redact_enabled(config).then_some(redact as fn(&str) -> String)
 }
 
 /// `_resolve_use_tui`: `--cli` > `--tui` > no TTY → classic > `HERMES_TUI=1` > `display.interface`.
@@ -269,6 +422,18 @@ fn chat_entry(
     if let Err(code) = python_owner_guard(home) {
         return code;
     }
+    let env_flags = env_launch_flags(|k| std::env::var(k).ok());
+    if let Err((msg, code)) = validate_options(common, chat_args, &env_flags) {
+        eprintln!("Error: {msg}");
+        return code;
+    }
+    let noninteractive =
+        oneshot.is_some() || chat_args.is_some_and(|c| c.query.is_some() || c.query_file.is_some());
+    if noninteractive && let Err(msg) = hermes_core::config::require_parseable_user_config(home) {
+        // `_guard_noninteractive_user_config`: a one-shot run never falls back to defaults.
+        eprintln!("Error: {msg}");
+        return 2;
+    }
     if let Some(dir) = &common.in_dir
         && let Err(e) = std::env::set_current_dir(dir)
     {
@@ -295,10 +460,30 @@ fn chat_entry(
         hermes_core::logging::Mode::Cli,
         &hermes_core::logging::Options {
             verbose: chat_args.is_some_and(|c| c.verbose),
+            redact: log_redactor(&config),
             ..Default::default()
         },
     );
-    let mut launch = launch_from(home, common);
+    let mut launch = launch_from(home, common, chat_args, &env_flags);
+    // `refresh_profile_hooks`: the owner has no TTY, so the first-use shell-hook consent is asked
+    // here; a remote gateway or a bypass launch reads no profile hooks.
+    let bypass = ["safe_mode", "ignore_user_config"]
+        .iter()
+        .any(|k| launch.policy.contains_key(*k));
+    let remote = std::env::var("HERMES_TUI_GATEWAY_URL").is_ok_and(|u| !u.trim().is_empty());
+    if !bypass && !remote {
+        let accept = launch.policy.contains_key("accept_hooks");
+        hermes_agent::hooks::Hooks::from_config(
+            &config,
+            home,
+            hermes_agent::hooks::HooksOptions {
+                accept_hooks: accept,
+                interactive: tty,
+                safe_worker: false,
+            },
+        )
+        .record_consent_from_config(&config, accept);
+    }
     if let Some(prompt) = oneshot {
         return block_on(repl::one_shot(
             launch,
@@ -411,6 +596,116 @@ mod tests {
         assert!(use_tui(false, false, true, Some("1"), Some("cli")));
         assert!(use_tui(false, false, true, None, Some("tui")));
         assert!(!use_tui(false, false, true, None, None));
+    }
+
+    fn chat(f: impl FnOnce(&mut cli::ChatArgs)) -> cli::ChatArgs {
+        let mut a = cli::ChatArgs::default();
+        f(&mut a);
+        a
+    }
+
+    /// `test_unsupported_launch_options_fail_before_connection` /
+    /// `test_refusals_name_the_replacement_and_a_runnable_safe_mode_example`.
+    #[test]
+    fn unsupported_launch_options_are_refused_with_their_replacement() {
+        let c = cli::Common {
+            worktree: true,
+            ..Default::default()
+        };
+        let a = chat(|a| a.run_budget = Some(30.0));
+        let (msg, code) = validate_options(&c, Some(&a), &[]).unwrap_err();
+        assert_eq!(code, 2);
+        assert!(msg.starts_with("Unsupported gateway CLI options: --worktree, --run-budget."));
+        assert!(msg.contains("\n  --run-budget: use `agent.run_budget_seconds` in config.yaml"));
+        let nr = cli::Common {
+            no_restore_cwd: true,
+            ..Default::default()
+        };
+        assert_eq!(validate_options(&nr, None, &[]).unwrap_err().1, 2);
+        // A nameless --create-if-missing stays refused; `-c <name>` makes it valid.
+        let cim = chat(|a| a.create_if_missing = true);
+        let (msg, _) = validate_options(&cli::Common::default(), Some(&cim), &[]).unwrap_err();
+        assert!(msg.contains("--create-if-missing without -c <name>"));
+        let named = cli::Common {
+            continue_: Some("work".into()),
+            ..Default::default()
+        };
+        assert!(validate_options(&named, Some(&cim), &[]).is_ok());
+    }
+
+    #[test]
+    fn bypass_launch_needs_an_explicit_model() {
+        let safe = cli::Common {
+            safe_mode: true,
+            ..Default::default()
+        };
+        let (msg, code) = validate_options(&safe, None, &[]).unwrap_err();
+        assert_eq!(code, 1);
+        assert!(
+            msg.contains("pass --model explicitly")
+                && msg.contains("Example: hermes-rs chat --safe-mode")
+        );
+        // The env opt-in is a bypass too; resuming or naming a model passes.
+        assert!(validate_options(&cli::Common::default(), None, &["ignore_user_config"]).is_err());
+        let resumed = cli::Common {
+            resume: Some("s".into()),
+            ..safe.clone()
+        };
+        assert!(validate_options(&resumed, None, &[]).is_ok());
+        let modelled = cli::Common {
+            model: Some("m".into()),
+            ..safe
+        };
+        assert!(validate_options(&modelled, None, &[]).is_ok());
+    }
+
+    /// `test_documented_env_opt_ins_ride_the_classic_create_and_bypass_needs_a_model` +
+    /// `test_launch_key_flags_are_never_silently_dropped`.
+    #[test]
+    fn launch_policy_carries_every_flag_and_env_opt_in() {
+        let env = env_launch_flags(|k| {
+            matches!(
+                k,
+                "HERMES_YOLO_MODE"
+                    | "HERMES_IGNORE_RULES"
+                    | "HERMES_SAFE_MODE"
+                    | "HERMES_ACCEPT_HOOKS"
+            )
+            .then(|| "1".to_string())
+            .or_else(|| (k == "HERMES_IGNORE_USER_CONFIG").then(|| "true".into()))
+        });
+        let c = cli::Common {
+            reasoning: Some("high".into()),
+            checkpoints: true,
+            pass_session_id: true,
+            ..Default::default()
+        };
+        let a = chat(|a| {
+            a.max_turns = Some(0);
+            a.base_url = Some("http://h/v1".into());
+            a.api_key = Some("k".into());
+        });
+        let l = launch_from(Path::new("/h"), &c, Some(&a), &env);
+        assert!(l.yolo);
+        assert_eq!(
+            serde_json::Value::Object(l.policy),
+            serde_json::json!({"reasoning": "high", "max_turns": 0, "base_url": "http://h/v1",
+                "api_key": "k", "checkpoints": true, "pass_session_id": true, "ignore_rules": true,
+                "safe_mode": true, "ignore_user_config": true, "accept_hooks": true})
+        );
+        assert!(env_launch_flags(|_| Some("0".into())).is_empty());
+    }
+
+    /// RevCoreState #1: log files are redacted unless `security.redact_secrets: false`.
+    #[test]
+    fn log_redactor_follows_security_redact_secrets() {
+        let on = hermes_core::Config::default();
+        let r = log_redactor(&on).expect("redaction on by default");
+        assert!(!r("key sk-proj-abcdefghijklmnopqrstuvwxyz0123").contains("abcdefghijklmnop"));
+        let off = hermes_core::Config {
+            tree: serde_json::json!({"security": {"redact_secrets": false}}),
+        };
+        assert!(log_redactor(&off).is_none());
     }
 
     #[test]

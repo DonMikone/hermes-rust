@@ -554,3 +554,65 @@ pub fn terminalize_wait_timeout(store: &CronStore, execution_id: &str) -> Result
 pub fn is_terminal(status: &str) -> bool {
     TERMINAL.contains(&status)
 }
+
+/// Delivery outcome of the job's latest message-bearing run (`_last_message_outcome`): pages the
+/// whole retained ledger, so a long quiet stretch cannot hide an unseen report.
+fn last_message_outcome(store: &CronStore, job_id: &str) -> Result<Option<String>> {
+    let mut cursor: Option<String> = None;
+    loop {
+        let rows = crate::ledger::list_executions(store, Some(job_id), 500, cursor.as_deref())?;
+        for row in &rows {
+            match row.get("delivery_outcome").and_then(Value::as_str) {
+                None | Some("suppressed" | "suppressed_acked") => {}
+                Some(o) => return Ok(Some(o.to_owned())),
+            }
+        }
+        if rows.len() < 500 {
+            return Ok(None);
+        }
+        cursor = rows
+            .last()
+            .and_then(|r| r.get("claimed_at"))
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+    }
+}
+
+/// `previous_output_delivery_note`: the `context_from: self` caveat; "" when the previous run's
+/// message reached the user.
+pub fn previous_output_delivery_note(store: &CronStore, job: &Job) -> String {
+    let id = job.get("id").and_then(Value::as_str).unwrap_or("");
+    let outcome = match last_message_outcome(store, id) {
+        Ok(o) => o,
+        Err(e) => {
+            tracing::debug!("Cron job {id}: ledger unreadable for continuity note: {e}");
+            return String::new();
+        }
+    };
+    let note = match outcome.as_deref() {
+        Some("failed") => {
+            "That output was NOT delivered: the platform refused it{reason}. The user has not seen it, so do not treat it as already reported."
+        }
+        Some("not_configured") => {
+            "That output was not delivered anywhere (the job had no delivery target). The user has not seen it."
+        }
+        Some("queued") => {
+            "Delivery of that output was never confirmed; the user may not have seen it."
+        }
+        _ => return String::new(),
+    };
+    let error = job
+        .get("last_delivery_error")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let error: String = error.chars().take(160).collect();
+    let reason = if error.is_empty() {
+        String::new()
+    } else {
+        format!(" ({error})")
+    };
+    note.replace("{reason}", &reason)
+}

@@ -101,3 +101,41 @@ pub fn sampling_hook(config: Arc<Config>, home: PathBuf) -> SamplingFn {
         })
     })
 }
+
+/// The process-wide MCP manager of `home` (`discover_mcp_tools`: one connection set per
+/// process), created on first use with the sampling hook installed and every configured
+/// server discovered. `None` when config has no `mcp_servers`.
+pub async fn shared(config: &Arc<Config>, home: &std::path::Path) -> Option<Arc<McpManager>> {
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+    static MANAGERS: Mutex<Option<HashMap<PathBuf, Arc<McpManager>>>> = Mutex::new(None);
+    if config
+        .get("mcp_servers")
+        .and_then(Value::as_object)
+        .is_none_or(|m| m.is_empty())
+    {
+        return None;
+    }
+    let (mgr, fresh) = {
+        let mut g = MANAGERS.lock().unwrap_or_else(|e| e.into_inner());
+        let map = g.get_or_insert_with(HashMap::new);
+        match map.get(home) {
+            Some(m) => (m.clone(), false),
+            None => {
+                let mut opts = hermes_mcp::McpOptions::new(home);
+                opts.active_profile = crate::hooks::profile_name(home);
+                opts.hooks.sampling = Some(sampling_hook(config.clone(), home.to_path_buf()));
+                opts.builtin_toolset = Some(Arc::new(|name: &str| {
+                    Registry::builtin(name).map(|s| s.toolset.to_string())
+                }));
+                let m = Arc::new(McpManager::new(opts));
+                map.insert(home.to_path_buf(), m.clone());
+                (m, true)
+            }
+        }
+    };
+    if fresh {
+        mgr.discover(&config.tree).await;
+    }
+    Some(mgr)
+}

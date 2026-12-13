@@ -346,12 +346,7 @@ pub async fn terminal_tool(ctx: &ToolCtx, command: Value, mut call: Call) -> Str
         }
     }
     // Approval guards.
-    let has_host_access = env_type == "local"
-        || cfg.docker_volumes.iter().any(|v| {
-            v.split(':')
-                .next()
-                .is_some_and(|h| h.starts_with('/') || h.starts_with('~'))
-        });
+    let has_host_access = cfg.has_host_access();
     let approval = if call.force {
         crate::approval::check_preconfirmed_command_guards(ctx, &command, env_type, has_host_access)
             .await

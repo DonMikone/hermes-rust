@@ -662,51 +662,154 @@ fn extra_headers(v: Option<&Value>) -> Vec<(String, String)> {
 
 // ── key_cmd ────────────────────────────────────────────────────────────────────────────────
 
-/// `key_cmd` → `(token, valid until)`.
-type TokenCache = HashMap<String, (String, Option<Instant>)>;
+/// `(home, key_cmd)` → `(token, valid until)`.
+type TokenCache = HashMap<(String, String), (String, Instant)>;
 
 static KEY_CMD_CACHE: LazyLock<Mutex<TokenCache>> = LazyLock::new(Default::default);
 
-/// `command_token_source`: run `key_cmd`, accept a bare token or `{access_token, expires_in}`;
-/// cached until 60 s before expiry (no expiry = cached for the process).
+/// `_MINT_TIMEOUT_SECONDS`.
+const KEY_CMD_TIMEOUT: Duration = Duration::from_secs(15);
+/// `_NO_TTL_REFRESH_SECONDS`.
+const KEY_CMD_NO_TTL_REFRESH: f64 = 900.0;
+/// `_TOKEN_REFRESH_LEEWAY_SECONDS`.
+const KEY_CMD_LEEWAY: f64 = 60.0;
+
+/// `CommandTokenSource`: run `key_cmd` (cached per profile home + command until 60 s before
+/// expiry; no advertised expiry = re-minted every 900 s).
 ///
 /// ponytail: minted at resolution, not per request; the agent re-resolves the route each turn.
-pub fn key_cmd_token(cmd: &str) -> Result<String, ResolveError> {
+pub fn key_cmd_token(cmd: &str, label: &str, home: &str) -> Result<String, ResolveError> {
+    let key = (home.to_string(), cmd.to_string());
     if let Ok(cache) = KEY_CMD_CACHE.lock()
-        && let Some((tok, until)) = cache.get(cmd)
-        && until.is_none_or(|u| Instant::now() < u)
+        && let Some((tok, until)) = cache.get(&key)
+        && Instant::now() < *until
     {
         return Ok(tok.clone());
     }
+    let (token, ttl) = key_cmd_mint(cmd, label, KEY_CMD_TIMEOUT)?;
+    let ttl = ttl.unwrap_or(KEY_CMD_NO_TTL_REFRESH);
+    let until = Instant::now() + Duration::from_secs_f64((ttl - KEY_CMD_LEEWAY).max(0.0));
+    if let Ok(mut cache) = KEY_CMD_CACHE.lock() {
+        cache.insert(key, (token.clone(), until));
+    }
+    Ok(token)
+}
+
+/// `_mint`: `(token, ttl seconds)`. Errors never echo the command or its output.
+fn key_cmd_mint(
+    cmd: &str,
+    label: &str,
+    timeout: Duration,
+) -> Result<(String, Option<f64>), ResolveError> {
+    use std::io::Read;
+    let err = |m: String| auth_err(m, "custom", Some("missing_api_key"));
     let shell = if cfg!(windows) {
         ("cmd", "/C")
     } else {
         ("sh", "-c")
     };
-    let out = std::process::Command::new(shell.0)
+    let mut child = std::process::Command::new(shell.0)
         .args([shell.1, cmd])
-        .output()
-        .map_err(|e| auth_err(format!("key_cmd failed: {e}"), "custom", None))?;
-    if !out.status.success() {
-        return Err(auth_err(
-            format!("key_cmd exited with {}", out.status),
-            "custom",
-            Some("missing_api_key"),
-        ));
-    }
-    let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    let (token, ttl) = match serde_json::from_str::<Value>(&text) {
-        Ok(Value::Object(o)) => (
-            clean(o.get("access_token")),
-            o.get("expires_in").and_then(Value::as_f64),
-        ),
-        _ => (text, None),
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|e| {
+            err(format!(
+                "key_cmd for provider '{label}' could not be executed: {e}"
+            ))
+        })?;
+    let mut pipe = child.stdout.take();
+    let reader = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(p) = pipe.as_mut() {
+            let _ = p.read_to_end(&mut buf);
+        }
+        buf
+    });
+    let deadline = Instant::now() + timeout;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break st,
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(err(format!(
+                    "key_cmd for provider '{label}' timed out after {}s",
+                    timeout.as_secs()
+                )));
+            }
+        }
     };
-    let until = ttl.map(|t| Instant::now() + Duration::from_secs_f64((t - 60.0).max(0.0)));
-    if let Ok(mut cache) = KEY_CMD_CACHE.lock() {
-        cache.insert(cmd.to_string(), (token.clone(), until));
+    let stdout = String::from_utf8_lossy(&reader.join().unwrap_or_default()).into_owned();
+    if !status.success() {
+        return Err(err(format!(
+            "key_cmd for provider '{label}' exited {}. Run that provider's key_cmd manually to see why (e.g. `databricks auth login` if its OAuth session expired).",
+            status.code().unwrap_or(-1)
+        )));
     }
-    Ok(token)
+    if stdout.trim().is_empty() {
+        return Err(err(format!(
+            "key_cmd for provider '{label}' produced no output"
+        )));
+    }
+    if stdout.trim_start().starts_with('{')
+        && let Ok(Value::Object(o)) = serde_json::from_str::<Value>(&stdout)
+    {
+        let token = o
+            .get("access_token")
+            .filter(|v| !v.is_null() && v.as_bool() != Some(false))
+            .map(|v| v.as_str().map_or_else(|| v.to_string(), str::to_string))
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        if token.is_empty() {
+            return Err(err(format!(
+                "key_cmd for provider '{label}' returned JSON without an 'access_token' field"
+            )));
+        }
+        if let Some(t) = o
+            .get("expires_in")
+            .and_then(Value::as_f64)
+            .filter(|t| *t > 0.0)
+        {
+            return Ok((token, Some(t)));
+        }
+        for field in ["expiry", "expiresOn"] {
+            if let Some(remaining) = o
+                .get(field)
+                .and_then(Value::as_str)
+                .and_then(iso_remaining_secs)
+                .filter(|r| *r > 0.0)
+            {
+                return Ok((token, Some(remaining)));
+            }
+        }
+        return Ok((token, None));
+    }
+    let token = stdout.trim().to_string();
+    if token.contains('\n') {
+        return Err(err(format!(
+            "key_cmd for provider '{label}' printed multiple lines; it must print only the token (or JSON with an 'access_token' field)"
+        )));
+    }
+    Ok((token, None))
+}
+
+/// `_parse_iso_timestamp(v) - time.time()`; naive timestamps are UTC.
+fn iso_remaining_secs(v: &str) -> Option<f64> {
+    let t = v.trim();
+    let at = chrono::DateTime::parse_from_rfc3339(t)
+        .map(|d| d.with_timezone(&chrono::Utc))
+        .or_else(|_| {
+            chrono::NaiveDateTime::parse_from_str(t, "%Y-%m-%dT%H:%M:%S%.f").map(|n| n.and_utc())
+        })
+        .or_else(|_| {
+            chrono::NaiveDateTime::parse_from_str(t, "%Y-%m-%d %H:%M:%S%.f").map(|n| n.and_utc())
+        })
+        .ok()?;
+    Some((at - chrono::Utc::now()).num_milliseconds() as f64 / 1000.0)
 }
 
 // ── the resolver ───────────────────────────────────────────────────────────────────────────
@@ -934,7 +1037,7 @@ impl R<'_, '_> {
     fn entry_credential(&self, e: &Map<String, Value>, name: &str) -> Result<String, ResolveError> {
         let cmd = clean(e.get("key_cmd"));
         if !cmd.is_empty() {
-            return key_cmd_token(&cmd);
+            return key_cmd_token(&cmd, name, self.ctx.home_display);
         }
         let candidates = [
             clean(e.get("api_key")),
@@ -2067,6 +2170,48 @@ pub fn resolve_runtime_with_fallback(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn key_cmd_mint_matches_upstream_contract() {
+        let t = Duration::from_secs(5);
+        assert_eq!(
+            key_cmd_mint("echo tok", "p", t).unwrap(),
+            ("tok".into(), None)
+        );
+        let (tok, ttl) =
+            key_cmd_mint(r#"echo '{"access_token":"a","expires_in":120}'"#, "p", t).unwrap();
+        assert_eq!((tok.as_str(), ttl), ("a", Some(120.0)));
+        let (_, ttl) = key_cmd_mint(
+            r#"echo '{"access_token":"a","expiry":"2999-01-01T00:00:00Z"}'"#,
+            "p",
+            t,
+        )
+        .unwrap();
+        assert!(ttl.unwrap() > 1e9);
+        for bad in [
+            "true",
+            "printf 'a\\nb'",
+            r#"echo '{"expires_in":5}'"#,
+            "exit 3",
+        ] {
+            assert!(key_cmd_mint(bad, "p", t).is_err(), "{bad}");
+        }
+        let e = key_cmd_mint("sleep 5", "p", Duration::from_millis(200)).unwrap_err();
+        assert!(e.message.contains("timed out"), "{e}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn key_cmd_token_without_ttl_is_cached_per_home() {
+        let f = std::env::temp_dir().join(format!("hermes-keycmd-{}", std::process::id()));
+        let _ = std::fs::remove_file(&f);
+        let cmd = format!("echo x >> {0}; wc -l < {0} | tr -d ' '", f.display());
+        assert_eq!(key_cmd_token(&cmd, "p", "/h1").unwrap(), "1");
+        assert_eq!(key_cmd_token(&cmd, "p", "/h1").unwrap(), "1");
+        assert_eq!(key_cmd_token(&cmd, "p", "/h2").unwrap(), "2");
+        let _ = std::fs::remove_file(&f);
+    }
 
     #[test]
     fn placeholder_secrets_are_unusable() {

@@ -95,6 +95,140 @@ pub fn resolve_script_path(home: &Path, script: &str) -> Option<PathBuf> {
     })
 }
 
+/// `scheduler_script._resolve_script_path`: the script a job may run. It MUST resolve (symlinks
+/// included) inside `<home>/scripts/`, exist and be a file; `Err` is the message for the model.
+pub fn resolve_runnable_script(home: &Path, script: &str) -> std::result::Result<PathBuf, String> {
+    let scripts_dir = home.join("scripts");
+    let _ = std::fs::create_dir_all(&scripts_dir);
+    let scripts_resolved = std::fs::canonicalize(&scripts_dir).unwrap_or(scripts_dir.clone());
+    if script.contains('\0') {
+        return Err(format!(
+            "Blocked: script path contains a NUL byte: {}",
+            crate::schedule::py_repr_str(script)
+        ));
+    }
+    let raw = expand_user(script);
+    let joined = if raw.is_absolute() {
+        raw
+    } else {
+        scripts_dir.join(raw)
+    };
+    // `Path.resolve()` is non-strict: resolve the existing prefix, keep the rest lexically.
+    let joined = lexical_normalize(&joined);
+    let path = std::fs::canonicalize(&joined).unwrap_or_else(|_| {
+        match (
+            joined.parent().map(std::fs::canonicalize),
+            joined.file_name(),
+        ) {
+            (Some(Ok(p)), Some(n)) => p.join(n),
+            _ => joined.clone(),
+        }
+    });
+    if !path.starts_with(&scripts_resolved) {
+        return Err(format!(
+            "Blocked: script path resolves outside the scripts directory ({}): {}",
+            scripts_resolved.display(),
+            crate::schedule::py_repr_str(script)
+        ));
+    }
+    if !path.exists() {
+        return Err(format!(
+            "Script not found: {}. Cron scripts are looked up only in this profile's folder ({}); if the job was copied from another profile, copy the script there too, or edit the job with `hermes cron edit`.",
+            path.display(),
+            scripts_resolved.display()
+        ));
+    }
+    if !path.is_file() {
+        return Err(format!("Script path is not a file: {}", path.display()));
+    }
+    Ok(path)
+}
+
+fn lexical_normalize(p: &Path) -> PathBuf {
+    use std::path::Component;
+    let mut out = PathBuf::new();
+    for c in p.components() {
+        match c {
+            Component::ParentDir => {
+                out.pop();
+            }
+            Component::CurDir => {}
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// `lifecycle_guard._INTERPRETER_IMAGE_RE` minus `pythonw`.
+fn is_python_image(name: &str) -> bool {
+    let n = name.strip_suffix(".exe").unwrap_or(name);
+    let Some(ver) = n.strip_prefix("python") else {
+        return false;
+    };
+    ver.is_empty()
+        || ver
+            .split('.')
+            .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// `_resolve_cron_interpreter`: a job's `interpreter` must be an absolute (or `~`) path to an
+/// executable Python; bare names change meaning with PATH and a non-Python would run an
+/// unscanned `.py` body.
+pub fn resolve_cron_interpreter(interpreter: &str) -> std::result::Result<PathBuf, String> {
+    let raw = interpreter.trim();
+    let resolved = expand_user(raw);
+    if !resolved.is_absolute() {
+        return Err(format!(
+            "Interpreter must be an absolute or ~-prefixed path (got {}). Bare names like 'python3' are not stable across PATH changes.",
+            crate::schedule::py_repr_str(raw)
+        ));
+    }
+    let meta = match std::fs::metadata(&resolved) {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Err(format!("Interpreter not found: {raw}"));
+        }
+        Err(e) => {
+            return Err(format!(
+                "Unable to resolve interpreter path {}: {e}",
+                crate::schedule::py_repr_str(raw)
+            ));
+        }
+    };
+    if !meta.is_file() {
+        return Err(format!(
+            "Interpreter path is not a file: {}",
+            resolved.display()
+        ));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if meta.permissions().mode() & 0o111 == 0 {
+            return Err(format!(
+                "Interpreter is not executable: {}",
+                resolved.display()
+            ));
+        }
+    }
+    let name = |p: &Path| {
+        p.file_name()
+            .map(|n| n.to_string_lossy().to_lowercase())
+            .unwrap_or_default()
+    };
+    let target = std::fs::canonicalize(&resolved).unwrap_or_else(|_| resolved.clone());
+    if ![name(&resolved), name(&target)]
+        .iter()
+        .all(|n| is_python_image(n))
+    {
+        return Err(format!(
+            "Interpreter must be a Python executable (python, python3, python3.12, ...): {}",
+            resolved.display()
+        ));
+    }
+    Ok(resolved)
+}
+
 pub(crate) fn expand_user(p: &str) -> PathBuf {
     let home =
         || std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from);
@@ -204,6 +338,64 @@ pub fn validate_job_mode_invariants(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn runnable_script_is_confined_to_scripts_dir() {
+        let home = tempfile::tempdir().unwrap();
+        let out = tempfile::tempdir().unwrap();
+        let outside = out.path().join("x.sh");
+        std::fs::write(&outside, "echo pwned").unwrap();
+        let err = resolve_runnable_script(home.path(), outside.to_str().unwrap()).unwrap_err();
+        assert!(
+            err.starts_with("Blocked: script path resolves outside"),
+            "{err}"
+        );
+        let err = resolve_runnable_script(home.path(), "../../x.sh").unwrap_err();
+        assert!(err.starts_with("Blocked:"), "{err}");
+        assert!(resolve_runnable_script(home.path(), "echo hi && rm -rf ~").is_err());
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&outside, home.path().join("scripts/link.sh")).unwrap();
+            assert!(
+                resolve_runnable_script(home.path(), "link.sh")
+                    .unwrap_err()
+                    .starts_with("Blocked:")
+            );
+        }
+        std::fs::write(home.path().join("scripts/ok.py"), "print(1)").unwrap();
+        assert!(resolve_runnable_script(home.path(), "ok.py").is_ok());
+        assert!(
+            resolve_runnable_script(home.path(), "missing.py")
+                .unwrap_err()
+                .starts_with("Script not found:")
+        );
+    }
+
+    #[test]
+    fn cron_interpreter_must_be_absolute_python() {
+        assert!(
+            resolve_cron_interpreter("python3")
+                .unwrap_err()
+                .starts_with("Interpreter must be an absolute")
+        );
+        assert!(
+            resolve_cron_interpreter("/nonexistent/python3")
+                .unwrap_err()
+                .starts_with("Interpreter not found")
+        );
+        #[cfg(unix)]
+        assert!(
+            resolve_cron_interpreter("/bin/sh")
+                .unwrap_err()
+                .starts_with("Interpreter must be a Python")
+        );
+        assert!(
+            is_python_image("python3.12")
+                && is_python_image("python.exe")
+                && !is_python_image("pythonw")
+                && !is_python_image("bash")
+        );
+    }
 
     #[test]
     fn lifecycle_commands_are_detected() {

@@ -3,6 +3,7 @@
   import Modal from "../components/Modal.svelte";
   import { api } from "../lib/api/client";
   import type { McpHttpAuth, McpServer, McpServerCreate, McpTestResult } from "../lib/api/types";
+  import { webUrl } from "../lib/format";
   import { t } from "../lib/i18n";
   import { fail, toast } from "../lib/stores";
 
@@ -68,7 +69,9 @@
       if (!state) return;
       if (state.authorization_url && !opened) {
         opened = true;
-        window.open(state.authorization_url, "_blank", "noopener");
+        const url = webUrl(state.authorization_url);
+        if (url) window.open(url, "_blank", "noopener");
+        else toast("OAuth error: authorization URL is not http(s)", "error");
       }
       if (state.status === "approved" || state.status === "error") {
         clearInterval(poll);

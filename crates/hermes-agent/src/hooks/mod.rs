@@ -240,6 +240,8 @@ struct Inner {
     profile: String,
     safe_worker: bool,
     process_accept: AtomicBool,
+    /// Multiplex hosting is on: hook children get a secret-scrubbed env.
+    scrub_secrets: AtomicBool,
     reg: RwLock<Registry>,
     gate: Mutex<Gate>,
     outbound: outbound::Outbound,
@@ -250,7 +252,7 @@ struct Inner {
 pub struct Hooks(Arc<Inner>);
 
 /// `get_active_profile_name` for `home`: `default`, `<name>` under `profiles/`, else `custom`.
-fn profile_name(home: &Path) -> String {
+pub(crate) fn profile_name(home: &Path) -> String {
     let r = hermes_core::home::Resolver::process();
     let canon = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
     let home = canon(home);
@@ -260,6 +262,29 @@ fn profile_name(home: &Path) -> String {
     match home.strip_prefix(canon(&r.profiles_root())) {
         Ok(rel) if rel.components().count() == 1 => rel.to_string_lossy().into_owned(),
         _ => "custom".into(),
+    }
+}
+
+/// `secret_scope.is_multiplex_active()`: `GATEWAY_MULTIPLEX_PROFILES` (recognized token) >
+/// `gateway.multiplex_profiles` (same rule as `hermes_gateway::multiplex::multiplex_enabled`,
+/// which this crate cannot depend on).
+fn multiplex_active(cfg: &Config) -> bool {
+    let token = |s: &str| match s.trim().to_ascii_lowercase().as_str() {
+        "1" | "true" | "yes" | "on" | "y" => Some(true),
+        "0" | "false" | "no" | "off" | "n" => Some(false),
+        _ => None,
+    };
+    if let Some(v) = std::env::var("GATEWAY_MULTIPLEX_PROFILES")
+        .ok()
+        .as_deref()
+        .and_then(token)
+    {
+        return v;
+    }
+    match cfg.get("gateway.multiplex_profiles") {
+        Some(Value::Bool(b)) => *b,
+        Some(Value::String(s)) => token(s).unwrap_or(false),
+        _ => false,
     }
 }
 
@@ -339,6 +364,7 @@ impl Hooks {
             profile: profile_name(home),
             safe_worker: opts.safe_worker,
             process_accept: AtomicBool::new(false),
+            scrub_secrets: AtomicBool::new(multiplex_active(cfg)),
             reg: RwLock::new(Registry {
                 callback_timeout: resolve_callback_timeout(&cfg.tree),
                 spill: SpillConfig::from_tree(&cfg.tree),
@@ -507,6 +533,9 @@ impl Hooks {
         );
         let accept = self.0.process_accept.load(Ordering::SeqCst) || config_accepts(&cfg.tree);
         let mut reg = self.write();
+        self.0
+            .scrub_secrets
+            .store(multiplex_active(cfg), Ordering::SeqCst);
         reg.callback_timeout = resolve_callback_timeout(&cfg.tree);
         reg.spill = SpillConfig::from_tree(&cfg.tree);
         reg.launch_consent.retain(|p| !allowed.contains(p));
@@ -635,7 +664,16 @@ impl Hooks {
                     }
                 }
             } else {
-                evaluate_result(&h.spec, &spawn(&h.spec, &stdin, &self.0.home).await)
+                evaluate_result(
+                    &h.spec,
+                    &spawn(
+                        &h.spec,
+                        &stdin,
+                        &self.0.home,
+                        self.0.scrub_secrets.load(Ordering::SeqCst),
+                    )
+                    .await,
+                )
             };
             results.extend(out);
         }
@@ -691,7 +729,16 @@ impl Hooks {
         let inner = self.0.clone();
         let (hh, key) = (h.clone(), gate_key.clone());
         let mut task = tokio::spawn(async move {
-            let out = evaluate_result(&hh.spec, &spawn(&hh.spec, &stdin, &inner.home).await);
+            let out = evaluate_result(
+                &hh.spec,
+                &spawn(
+                    &hh.spec,
+                    &stdin,
+                    &inner.home,
+                    inner.scrub_secrets.load(Ordering::SeqCst),
+                )
+                .await,
+            );
             let mut g = inner.gate.lock().unwrap_or_else(|e| e.into_inner());
             g.running.remove(&key);
             if let Some(a) = g.abandoned.get_mut(&key.0) {
@@ -817,7 +864,13 @@ impl Hooks {
         kwargs: &Map<String, Value>,
     ) -> (SpawnResult, Option<Value>) {
         let stdin = serialize_payload(&spec.event, kwargs, &self.0.profile, &payload::cwd());
-        let r = spawn(spec, &stdin, &self.0.home).await;
+        let r = spawn(
+            spec,
+            &stdin,
+            &self.0.home,
+            self.0.scrub_secrets.load(Ordering::SeqCst),
+        )
+        .await;
         let parsed = evaluate_result(spec, &r);
         (r, parsed)
     }

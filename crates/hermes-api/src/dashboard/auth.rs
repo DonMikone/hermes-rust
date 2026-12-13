@@ -6,7 +6,7 @@
 use crate::util::{self, json_response, ok_or_return};
 use axum::body::Body;
 use axum::extract::{Request, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{HeaderMap, Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use base64::Engine;
@@ -194,7 +194,7 @@ pub struct Auth {
     pub basic: Option<BasicAuth>,
     tickets: Mutex<HashMap<String, Instant>>,
     ws_tickets: Mutex<HashMap<String, Instant>>,
-    logins: Mutex<HashMap<String, Vec<Instant>>>,
+    pub(super) logins: Mutex<HashMap<String, Vec<Instant>>>,
     ttl: Duration,
 }
 
@@ -282,15 +282,48 @@ impl Auth {
         basic.verify_session(&cookie, now_secs())
     }
 
-    /// Ten attempts per minute per client.
-    fn rate_limited(&self, ip: &str) -> bool {
+    /// Ten attempts per minute per peer (`_password_rate_limited`, routes.py:527-551): a
+    /// refused attempt is not recorded; at 4096 buckets expired ones are pruned, then the
+    /// least recently touched is evicted.
+    pub(super) fn rate_limited(&self, ip: &str) -> bool {
+        const MAX_BUCKETS: usize = 4096;
+        let window = Duration::from_secs(60);
         let now = Instant::now();
+        let key = if ip.is_empty() { "_unknown_" } else { ip };
         let mut m = self.logins.lock().unwrap_or_else(|e| e.into_inner());
-        let v = m.entry(ip.to_string()).or_default();
-        v.retain(|t| now.duration_since(*t) < Duration::from_secs(60));
+        if !m.contains_key(key) && m.len() >= MAX_BUCKETS {
+            m.retain(|_, v| {
+                v.retain(|t| now.duration_since(*t) < window);
+                !v.is_empty()
+            });
+            while m.len() >= MAX_BUCKETS {
+                let Some(lru) = m
+                    .iter()
+                    .min_by_key(|(_, v)| v.last().copied())
+                    .map(|(k, _)| k.clone())
+                else {
+                    break;
+                };
+                m.remove(&lru);
+            }
+        }
+        let v = m.entry(key.to_string()).or_default();
+        v.retain(|t| now.duration_since(*t) < window);
+        if v.len() >= 10 {
+            return true;
+        }
         v.push(now);
-        v.len() > 10
+        false
     }
+}
+
+/// `_browser_says_other_page` (middleware.py:107-112).
+fn browser_says_other_page(headers: &HeaderMap) -> bool {
+    headers
+        .get_all("sec-fetch-site")
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .any(|v| matches!(v.trim().to_lowercase().as_str(), "same-site" | "cross-site"))
 }
 
 fn now_secs() -> u64 {
@@ -347,6 +380,19 @@ pub async fn gate(State(st): State<super::DashState>, req: Request, next: Next) 
             return next.run(req).await;
         }
         return detail(401, "Unauthorized");
+    }
+    // `_cookie_write_refusal` (middleware.py:281-297): a cookie write the browser itself says
+    // another page made (`Sec-Fetch-Site: same-site|cross-site`) is refused.
+    if !matches!(
+        *req.method(),
+        Method::GET | Method::HEAD | Method::OPTIONS | Method::TRACE
+    ) && cookie(req.headers(), SESSION_COOKIE).is_some()
+        && browser_says_other_page(req.headers())
+    {
+        return detail(
+            403,
+            "Cookie-authenticated writes must come from this dashboard's own page.",
+        );
     }
     match a.cookie_session(req.headers()) {
         Ok(_) => next.run(req).await,
@@ -492,14 +538,15 @@ pub async fn providers(State(st): State<super::DashState>) -> Response {
 /// POST /auth/password-login.
 pub async fn password_login(
     State(st): State<super::DashState>,
+    ext: axum::http::Extensions,
     headers: HeaderMap,
     body: axum::body::Bytes,
 ) -> Response {
-    let ip = headers
-        .get("x-forwarded-for")
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("local")
-        .to_string();
+    // The connection peer, never client-supplied X-Forwarded-For (request_utils.py:20-27).
+    let ip = ext
+        .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
+        .map(|c| c.0.ip().to_string())
+        .unwrap_or_default();
     if st.auth.rate_limited(&ip) {
         return detail(429, "Too many login attempts. Try again shortly.");
     }

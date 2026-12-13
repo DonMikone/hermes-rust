@@ -101,15 +101,12 @@ pub(crate) fn search_files_schema(_: &ToolCtx) -> Value {
 
 /// `get_subprocess_home` for `~` expansion.
 pub fn subprocess_home(ctx: &ToolCtx) -> PathBuf {
-    let mode = std::env::var("TERMINAL_HOME_MODE")
-        .ok()
-        .or_else(|| ctx.config.get_str("terminal.home_mode").map(str::to_owned));
-    if mode.as_deref().map(str::to_lowercase).as_deref() == Some("profile") {
-        return ctx.home.join("home");
-    }
-    std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/"))
+    let mode = crate::terminal::env::tenv(ctx, "TERMINAL_HOME_MODE", "auto");
+    hermes_core::home::get_subprocess_home(&ctx.home, &mode).unwrap_or_else(|| {
+        std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("/"))
+    })
 }
 
 pub fn expand_tilde(ctx: &ToolCtx, path: &str) -> String {
@@ -761,7 +758,7 @@ async fn check_approval_required_write(ctx: &ToolCtx, paths: &[String]) -> Optio
         if let Some(d) = safety::get_write_denied_error(&resolved, &ctx.home, "Write") {
             return Some(d);
         }
-        if let Some(k) = safety::write_approval_key(&resolved) {
+        if let Some(k) = safety::write_approval_key(&resolved, &ctx.home) {
             match by_key.iter_mut().find(|(key, _)| *key == k) {
                 Some(slot) => slot.1.push(p.clone()),
                 None => by_key.push((k, vec![p.clone()])),

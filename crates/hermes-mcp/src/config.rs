@@ -67,6 +67,12 @@ pub(crate) fn safe_numeric(value: Option<&Value>, default: f64, minimum: f64) ->
     }
 }
 
+/// A timeout safe for `Duration::from_secs_f64`: negative/NaN = immediate (asyncio semantics),
+/// infinite = effectively unbounded.
+fn timeout_secs(t: f64) -> f64 {
+    if t.is_nan() { 0.0 } else { t.clamp(0.0, 1e9) }
+}
+
 fn as_f64(value: Option<&Value>) -> Option<f64> {
     match value {
         Some(Value::Number(n)) => n.as_f64(),
@@ -262,11 +268,11 @@ impl ServerConfig {
 
     /// Tool-call timeout: per-server `timeout`, else the global `mcp.tool_call` default.
     pub fn tool_timeout(&self, global: f64) -> f64 {
-        as_f64(self.cfg.get("timeout")).unwrap_or(global)
+        timeout_secs(as_f64(self.cfg.get("timeout")).unwrap_or(global))
     }
 
     pub fn connect_timeout(&self) -> f64 {
-        as_f64(self.cfg.get("connect_timeout")).unwrap_or(DEFAULT_CONNECT_TIMEOUT)
+        timeout_secs(as_f64(self.cfg.get("connect_timeout")).unwrap_or(DEFAULT_CONNECT_TIMEOUT))
     }
 
     /// HTTP/SSE read timeout: at least 300 s, raised to the tool timeout (`transport.py:79`).
@@ -743,6 +749,15 @@ pub fn process_env(key: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn negative_and_infinite_timeouts_are_duration_safe() {
+        let raw = serde_json::json!({"command": "x", "timeout": -1, "connect_timeout": "inf"});
+        let c = ServerConfig::new("s", raw.as_object().unwrap().clone(), &|_| None);
+        assert_eq!(c.tool_timeout(60.0), 0.0);
+        let _ = std::time::Duration::from_secs_f64(c.connect_timeout());
+        assert!(c.connect_timeout() >= 1e8);
+    }
     use serde_json::json;
 
     fn map(v: Value) -> Map<String, Value> {

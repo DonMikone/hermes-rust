@@ -125,6 +125,16 @@ fn create(
         .clone()
         .unwrap_or_else(|| r.active_profile_name());
     let src_dir = r.profile_dir(&source).unwrap_or_else(|_| r.default_root());
+    let cloning = clone || clone_all || clone_from.is_some();
+    if cloning && !src_dir.is_dir() {
+        // `_resolve_clone_source`: never report a clone of nothing.
+        println!(
+            "Error: Source profile '{}' does not exist at {}",
+            clone_from.as_deref().unwrap_or("active"),
+            src_dir.display()
+        );
+        return 1;
+    }
     let res: std::io::Result<()> = (|| {
         std::fs::create_dir_all(&dir)?;
         let _ = home::clear_named_profile_deleted(&dir);

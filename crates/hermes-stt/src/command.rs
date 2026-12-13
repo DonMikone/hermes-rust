@@ -99,16 +99,6 @@ pub fn failure_detail(stderr: &str, stdout: &str) -> String {
     }
 }
 
-/// Env names never handed to command children.
-// ponytail: name-pattern scrub, not upstream's full registry-driven `_scrub_credentials`; reuse hermes-tools' sanitizer once it lands.
-fn is_secret_env(key: &str) -> bool {
-    let k = key.to_uppercase();
-    k.starts_with("HERMES_PROVIDER_")
-        || ["_KEY", "_TOKEN", "_SECRET", "_PASSWORD"]
-            .iter()
-            .any(|s| k.ends_with(s))
-}
-
 /// Run a shell command with an IDLE timeout reset on every output chunk; kills the process tree on timeout.
 pub async fn run_command_provider(
     command: &str,
@@ -125,10 +115,10 @@ pub async fn run_command_provider(
         c
     };
     for (k, _) in std::env::vars_os() {
-        if let Some(k) = k
-            .to_str()
-            .filter(|k| is_secret_env(k) && !env_passthrough.iter().any(|p| p == k))
-        {
+        if let Some(k) = k.to_str().filter(|k| {
+            hermes_core::env_policy::is_scrubbed_child_env(k)
+                && !env_passthrough.iter().any(|p| p == k)
+        }) {
             cmd.env_remove(k);
         }
     }
@@ -143,7 +133,9 @@ pub async fn run_command_provider(
     let (mut ob, mut eb) = (Vec::new(), Vec::new());
     let (mut obuf, mut ebuf) = ([0u8; 8192], [0u8; 8192]);
     let (mut o_open, mut e_open) = (true, true);
-    let idle = Duration::from_secs_f64(timeout);
+    // Negative = immediate, infinite/NaN = effectively none; never a panic.
+    let idle = Duration::try_from_secs_f64(timeout.max(0.0))
+        .unwrap_or(Duration::from_secs(u32::MAX.into()));
     let mut timed_out = false;
     while o_open || e_open {
         tokio::select! {
@@ -192,6 +184,7 @@ async fn kill_tree(child: &mut tokio::process::Child) {
     let _ = child.kill().await;
 }
 
+/// `command_env_passthrough`: provider credentials are refused (GHSA-rhgp-j443-p4rf policy).
 fn env_passthrough(cfg: &Value) -> Vec<String> {
     cfg.get("env_passthrough")
         .and_then(Value::as_array)
@@ -204,6 +197,15 @@ fn env_passthrough(cfg: &Value) -> Vec<String> {
                         .to_owned()
                 })
                 .filter(|s| !s.is_empty())
+                .filter(|n| {
+                    let refused = hermes_core::env_policy::is_hermes_provider_credential(n);
+                    if refused {
+                        tracing::warn!(
+                            "tts/stt command provider: refusing env_passthrough of Hermes provider credential '{n}' into command children (GHSA-rhgp-j443-p4rf policy)."
+                        );
+                    }
+                    !refused
+                })
                 .collect()
         })
         .unwrap_or_default()
@@ -352,6 +354,23 @@ pub fn unregistered_provider_error(provider: &str) -> SttResult {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn env_passthrough_refuses_provider_credentials() {
+        let cfg =
+            json!({"env_passthrough": ["OPENAI_API_KEY", "MY_TOOL_HOME", "AUXILIARY_X_API_KEY"]});
+        assert_eq!(env_passthrough(&cfg), vec!["MY_TOOL_HOME"]);
+    }
+
+    #[tokio::test]
+    async fn negative_or_infinite_timeouts_do_not_panic() {
+        assert!(
+            run_command_provider("echo ok", f64::INFINITY, &[])
+                .await
+                .is_ok()
+        );
+        assert!(run_command_provider("sleep 1", -1.0, &[]).await.is_err());
+    }
 
     fn wav(dir: &Path) -> std::path::PathBuf {
         let p = dir.join("input.wav");

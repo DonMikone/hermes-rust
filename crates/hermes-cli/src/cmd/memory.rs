@@ -79,7 +79,105 @@ fn off(home: &Path) -> i32 {
     }
 }
 
+/// `yes` typed at the confirmation prompt (EOF or anything else cancels).
+fn confirmed() -> bool {
+    print!("\n  Type 'yes' to confirm: ");
+    let _ = std::io::stdout().flush();
+    let mut ans = String::new();
+    if std::io::stdin().lock().read_line(&mut ans).unwrap_or(0) == 0 {
+        println!("\n  Cancelled.\n");
+        return false;
+    }
+    if ans.trim().to_lowercase() != "yes" {
+        println!("  Cancelled.\n");
+        return false;
+    }
+    true
+}
+
+/// `memory reset` on an article backend: `MEMORY.md`/`USER.md` are only mirrors, so the
+/// articles themselves are removed (each removal re-mirrors the emptied index).
+fn reset_articles(home: &Path, cfg: hermes_memory::MemoryConfig, yes: bool, target: &str) -> i32 {
+    use hermes_memory::Target;
+    let backend = cfg.backend.as_str();
+    let mut cfg = cfg;
+    // Reset clears stores even when the prompt has them switched off.
+    cfg.memory_enabled = true;
+    cfg.user_profile_enabled = true;
+    let mut mem = match hermes_memory::ArticleMemory::open(
+        &hermes_memory::memories_dir(home),
+        cfg.backend,
+        cfg,
+    ) {
+        Ok(m) => m,
+        Err(e) => {
+            eprintln!("Error: {e}");
+            return 1;
+        }
+    };
+    let wanted = |t: Target| match target {
+        "memory" => t == Target::Memory,
+        "user" => t == Target::User,
+        _ => true,
+    };
+    let doomed: Vec<_> = match mem.articles() {
+        Ok(v) => v.into_iter().filter(|a| wanted(a.target)).collect(),
+        Err(e) => {
+            eprintln!("Error: {e}");
+            return 1;
+        }
+    };
+    if doomed.is_empty() {
+        println!("\n  Nothing to reset — no {backend} memory articles found.\n");
+        return 0;
+    }
+    let count = |t: Target| doomed.iter().filter(|a| a.target == t).count();
+    println!("\n  This will permanently erase the following {backend} memory articles:");
+    for (t, d) in [
+        (Target::Memory, "agent notes"),
+        (Target::User, "user profile"),
+    ] {
+        if count(t) > 0 {
+            println!(
+                "    ◆ {} ({d}) — {} articles",
+                t.as_str(),
+                crate::thousands(count(t) as i64)
+            );
+        }
+    }
+    if !yes && !confirmed() {
+        return 0;
+    }
+    for a in &doomed {
+        let r = mem.handle(
+            &serde_json::json!({"action": "remove", "id": a.id}),
+            &mut hermes_memory::NoGate,
+        );
+        if serde_json::from_str::<serde_json::Value>(&r).is_ok_and(|v| v["success"] == false) {
+            eprintln!("  ✗ {}: {r}", a.id);
+            return 1;
+        }
+    }
+    println!(
+        "  ✓ Removed {} articles",
+        crate::thousands(doomed.len() as i64)
+    );
+    println!("\n  Memory reset complete. New sessions will start with a blank slate.\n");
+    0
+}
+
 fn reset(home: &Path, yes: bool, target: &str) -> i32 {
+    let config = hermes_core::Config::load(home).unwrap_or_default();
+    match hermes_memory::MemoryConfig::from_config(&config) {
+        Ok(cfg) if cfg.backend != hermes_memory::Backend::Builtin => {
+            return reset_articles(home, cfg, yes, target);
+        }
+        Ok(_) => {}
+        Err(e) => {
+            eprintln!("Error: {e}");
+            return 1;
+        }
+    }
     let mem = home.join("memories");
     let disp = crate::dhh(home);
     let mut files = Vec::new();
@@ -102,18 +200,8 @@ fn reset(home: &Path, yes: bool, target: &str) -> i32 {
         let size = std::fs::metadata(mem.join(f)).map(|m| m.len()).unwrap_or(0);
         println!("    ◆ {f} ({d}) — {} bytes", crate::thousands(size as i64));
     }
-    if !yes {
-        print!("\n  Type 'yes' to confirm: ");
-        let _ = std::io::stdout().flush();
-        let mut ans = String::new();
-        if std::io::stdin().lock().read_line(&mut ans).unwrap_or(0) == 0 {
-            println!("\n  Cancelled.\n");
-            return 0;
-        }
-        if ans.trim().to_lowercase() != "yes" {
-            println!("  Cancelled.\n");
-            return 0;
-        }
+    if !yes && !confirmed() {
+        return 0;
     }
     for (f, d) in &existing {
         if let Err(e) = std::fs::remove_file(mem.join(f)) {

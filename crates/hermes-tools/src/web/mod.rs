@@ -531,8 +531,26 @@ fn extract_cache_record_final_url(
 
 // ------------------------------------------------------------------ safety gates
 
+/// `_embedded_ipv4` (url_safety.py:333): IPv4-mapped, IPv4-translated
+/// (`::ffff:0:a.b.c.d`) and NAT64 well-known (`64:ff9b::a.b.c.d`) unwrap to IPv4.
+fn embedded_ipv4(ip: &IpAddr) -> IpAddr {
+    if let IpAddr::V6(v) = ip {
+        if let Some(m) = v.to_ipv4_mapped() {
+            return IpAddr::V4(m);
+        }
+        let s = v.segments();
+        let translated = s[..4] == [0; 4] && s[4] == 0xffff && s[5] == 0;
+        let nat64 = s[..6] == [0x64, 0xff9b, 0, 0, 0, 0];
+        if translated || nat64 {
+            return IpAddr::V4(std::net::Ipv4Addr::from(u128::from(*v) as u32));
+        }
+    }
+    *ip
+}
+
+/// `_is_blocked_ip` (url_safety.py:412).
 fn ip_blocked(ip: &IpAddr) -> bool {
-    match ip {
+    match embedded_ipv4(ip) {
         IpAddr::V4(v) => {
             let o = v.octets();
             v.is_private()
@@ -549,28 +567,91 @@ fn ip_blocked(ip: &IpAddr) -> bool {
                 || (o[0] == 198 && (o[1] & 0xfe) == 18)
         }
         IpAddr::V6(v) => {
-            if let Some(m) = v.to_ipv4_mapped() {
-                return ip_blocked(&IpAddr::V4(m));
-            }
-            let seg = v.segments();
-            v.is_loopback()
-                || v.is_unspecified()
+            let s = v.segments();
+            let in_net = |p: u16, mask: u16| s[0] & mask == p;
+            // Python `is_reserved`: everything outside 2000::/3, fc00::/7, fe80::/10, ff00::/8
+            // (covers ::/8 incl. IPv4-compatible, 100::/64, 64:ff9b:1::/48).
+            let reserved = !(in_net(0x2000, 0xe000)
+                || in_net(0xfc00, 0xfe00)
+                || in_net(0xfe80, 0xffc0)
+                || in_net(0xff00, 0xff00));
+            // Python `is_private` within 2000::/3: 2001::/23 minus its global exceptions,
+            // 2001:db8::/32, 2002::/16, 3fff::/20.
+            let ietf = s[0] == 0x2001
+                && s[1] < 0x200
+                && !(s[1] == 1 && s[2..7] == [0; 5] && matches!(s[7], 1 | 2))
+                && s[1] != 3
+                && !(s[1] == 4 && s[2] == 0x112)
+                && !(0x30..0x40).contains(&s[1]);
+            reserved
                 || v.is_multicast()
-                || (seg[0] & 0xfe00) == 0xfc00
-                || (seg[0] & 0xffc0) == 0xfe80
-                || seg[0] == 0x2001 && seg[1] == 0xdb8
+                || in_net(0xfc00, 0xfe00)
+                || in_net(0xfe80, 0xffc0)
+                || in_net(0xfec0, 0xffc0)
+                || ietf
+                || (s[0] == 0x2001 && s[1] == 0xdb8)
+                || s[0] == 0x2002
+                || in_net(0x3fff, 0xfff0)
+                || (s[0] == 0x2001 && (s[1] & 0xfff0) == 0x20)
         }
     }
 }
 
-fn metadata_ip(ip: &IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(v) => v.octets()[0] == 169 && v.octets()[1] == 254,
-        IpAddr::V6(v) => {
-            v.to_ipv4_mapped()
-                .is_some_and(|m| m.octets()[0] == 169 && m.octets()[1] == 254)
-                || v.segments() == [0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x0254]
+/// `_floor_ipv4_readings` (url_safety.py:374): the address plus every IPv4 it carries.
+fn floor_readings(ip: &IpAddr) -> Vec<IpAddr> {
+    use std::net::Ipv4Addr;
+    let ip = embedded_ipv4(ip);
+    let mut out = vec![ip];
+    if let IpAddr::V6(v) = ip {
+        let s = v.segments();
+        let n = u128::from(v);
+        let v4 =
+            |hi: u16, lo: u16| IpAddr::V4(Ipv4Addr::from((u32::from(hi) << 16) | u32::from(lo)));
+        if s[0] == 0x2002 {
+            out.push(v4(s[1], s[2]));
         }
+        if s[0] == 0x2001 && s[1] == 0 {
+            out.push(v4(s[2], s[3]));
+            out.push(v4(!s[6], !s[7]));
+        }
+        if s[..6] == [0; 6] {
+            out.push(IpAddr::V4(Ipv4Addr::from(n as u32)));
+        }
+        if s[..3] == [0x64, 0xff9b, 1] {
+            let without_u = ((n >> 64) << 56) | (n & ((1u128 << 56) - 1));
+            for p in [48u32, 56, 64] {
+                out.push(IpAddr::V4(Ipv4Addr::from((without_u >> (88 - p)) as u32)));
+            }
+            out.push(IpAddr::V4(Ipv4Addr::from(n as u32)));
+        }
+    }
+    out
+}
+
+/// `_is_always_blocked_ip`: cloud metadata, any reading.
+fn metadata_ip(ip: &IpAddr) -> bool {
+    floor_readings(ip).iter().any(|r| match r {
+        IpAddr::V4(v) => {
+            let o = v.octets();
+            (o[0] == 169 && o[1] == 254) || o == [100, 100, 100, 200]
+        }
+        IpAddr::V6(v) => v.segments() == [0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x0254],
+    })
+}
+
+/// `_global_allow_private_urls` (url_safety.py:160): explicit env wins either way,
+/// then `security.allow_private_urls`, then legacy `browser.allow_private_urls`.
+fn allow_private_urls(ctx: &ToolCtx) -> bool {
+    let env = std::env::var("HERMES_ALLOW_PRIVATE_URLS")
+        .unwrap_or_default()
+        .trim()
+        .to_lowercase();
+    match env.as_str() {
+        "true" | "1" | "yes" => true,
+        "false" | "0" | "no" => false,
+        _ => ["security", "browser"]
+            .iter()
+            .any(|s| pyjson::truthy(ctx.config.get(&format!("{s}.allow_private_urls")))),
     }
 }
 
@@ -594,13 +675,7 @@ pub async fn is_safe_url(ctx: &ToolCtx, url: &str) -> bool {
     if host.is_empty() || matches!(host.as_str(), "metadata.google.internal" | "metadata.goog") {
         return false;
     }
-    let allow_private = pyjson::truthy(ctx.config.get("security.allow_private_urls"))
-        || std::env::var("HERMES_ALLOW_PRIVATE_URLS").is_ok_and(|v| {
-            matches!(
-                v.trim().to_lowercase().as_str(),
-                "1" | "true" | "yes" | "on"
-            )
-        });
+    let allow_private = allow_private_urls(ctx);
     let port = u.port_or_known_default().unwrap_or(80);
     let addrs: Vec<IpAddr> = match host.parse::<IpAddr>() {
         Ok(ip) => vec![ip],
@@ -1473,6 +1548,50 @@ mod tests {
         let c2 = ctx_with(d.path(), json!({"security": {"allow_private_urls": true}}));
         assert!(is_safe_url(&c2, "http://10.0.0.1/").await);
         assert!(!is_safe_url(&c2, "http://169.254.169.254/").await);
+        assert!(!is_safe_url(&c2, "http://100.100.100.200/").await);
+        let c3 = ctx_with(d.path(), json!({"browser": {"allow_private_urls": true}}));
+        assert!(is_safe_url(&c3, "http://10.0.0.1/").await);
+    }
+
+    #[test]
+    fn ipv6_ssrf_classes() {
+        let ip = |s: &str| s.parse::<IpAddr>().unwrap();
+        for a in [
+            "64:ff9b::a00:1",
+            "::ffff:0:a00:1",
+            "::1:2:3",
+            "100::1",
+            "2001::1",
+            "2001:2::1",
+            "2001:20::1",
+            "fec0::1",
+            "2002::1",
+            "64:ff9b:1::1",
+        ] {
+            assert!(ip_blocked(&ip(a)), "{a}");
+        }
+        for a in [
+            "64:ff9b::808:808",
+            "2606:4700::1111",
+            "2001:4860::8888",
+            "2001:3::1",
+        ] {
+            assert!(!ip_blocked(&ip(a)), "{a}");
+        }
+        // Metadata carried in 6to4 / Teredo / NAT64 / IPv4-compatible forms.
+        for a in [
+            "2002:a9fe:a9fe::",
+            "2001:0:a9fe:a9fe::",
+            "2001:0:1:1::5601:5601",
+            "64:ff9b::a9fe:a9fe",
+            "::a9fe:a9fe",
+            "64:ff9b:1::a9fe:a9fe",
+            "::ffff:100.100.100.200",
+            "fd00:ec2::254",
+        ] {
+            assert!(metadata_ip(&ip(a)), "{a}");
+        }
+        assert!(!metadata_ip(&ip("2606:4700::1111")));
     }
 
     #[test]

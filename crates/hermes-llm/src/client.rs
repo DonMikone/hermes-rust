@@ -37,15 +37,69 @@ fn env_secs(name: &str) -> Option<f64> {
         .filter(|v| *v > 0.0)
 }
 
-/// Per-chunk read timeout: `HERMES_STREAM_READ_TIMEOUT` (120 s), the whole budget for local servers.
-fn read_timeout(req: &ChatRequest, total: f64) -> Duration {
+/// `_stream_timeouts` → `(base, read)`: a per-provider request timeout wins over `base`
+/// (`HERMES_API_TIMEOUT`, 1800 s) and `HERMES_STREAM_READ_TIMEOUT` (120 s). Local servers get the
+/// whole base; cloud reasoning streams get at least the stale-stream patience.
+fn stream_timeouts(req: &ChatRequest, base: Option<f64>, body: &Value) -> (f64, f64) {
+    if let Some(cfg) = req.provider_request_timeout {
+        return (cfg, cfg);
+    }
+    let base = base.filter(|t| *t > 0.0).unwrap_or(1800.0);
     let read = env_secs("HERMES_STREAM_READ_TIMEOUT").unwrap_or(120.0);
-    let read = if read == 120.0 && crate::url::is_local_endpoint(&req.base_url) {
-        total
+    if read != 120.0 {
+        return (base, read);
+    }
+    if crate::url::is_local_endpoint(&req.base_url) {
+        return (base, base);
+    }
+    let stale = cloud_stale_timeout(req, body);
+    (
+        base,
+        if stale.is_finite() && stale > read {
+            stale
+        } else {
+            read
+        },
+    )
+}
+
+/// `_cloud_stale_timeout_for` minus the run-budget cap (an agent-level bound that only shortens).
+fn cloud_stale_timeout(req: &ChatRequest, body: &Value) -> f64 {
+    if let Some(t) = req.provider_stale_timeout {
+        return t;
+    }
+    let base = env_secs("HERMES_STREAM_STALE_TIMEOUT").unwrap_or(180.0);
+    // `_scale_stale_timeout_for_context`
+    let tokens = payload_chars(body) / 4;
+    let t = if tokens > 100_000 {
+        base.max(300.0)
+    } else if tokens > 50_000 {
+        base.max(240.0)
     } else {
-        read
+        base
     };
-    Duration::from_secs_f64(read)
+    let model = body
+        .get("model")
+        .and_then(Value::as_str)
+        .unwrap_or(&req.model);
+    crate::error::reasoning_stale_timeout_floor(model).map_or(t, |f| t.max(f))
+}
+
+/// Text chars of a request body (`estimate_request_context_tokens`).
+/// ponytail: inline images count as zero, not the learned per-image token price.
+fn payload_chars(v: &Value) -> usize {
+    match v {
+        Value::String(s) if s.starts_with("data:") => 0,
+        Value::String(s) => s.chars().count(),
+        Value::Array(a) => a.iter().map(payload_chars).sum(),
+        Value::Object(o) => o.values().map(payload_chars).sum(),
+        _ => 0,
+    }
+}
+
+/// Seconds → `Duration`, saturating (non-finite → effectively no limit).
+fn secs(t: f64) -> Duration {
+    Duration::try_from_secs_f64(t.max(0.0)).unwrap_or(Duration::MAX / 2)
 }
 
 fn header_pairs(h: &reqwest::header::HeaderMap) -> Vec<(String, String)> {
@@ -58,17 +112,16 @@ fn header_pairs(h: &reqwest::header::HeaderMap) -> Vec<(String, String)> {
         .collect()
 }
 
-async fn send(h: &HttpRequest) -> Result<reqwest::Response, LlmError> {
+/// Send `h`; waiting for the response head is one socket read, bounded by `read` (httpx read
+/// timeout), never a whole-response deadline.
+async fn send(h: &HttpRequest, read: Duration) -> Result<reqwest::Response, LlmError> {
     let mut rb = http_client().post(&h.url).json(&h.body);
     for (k, v) in &h.headers {
         rb = rb.header(k, v);
     }
-    if let Some(t) = h.timeout.filter(|t| *t > 0.0 && t.is_finite()) {
-        rb = rb.timeout(Duration::from_secs_f64(t));
-    }
-    let resp = rb
-        .send()
+    let resp = tokio::time::timeout(read, rb.send())
         .await
+        .map_err(|_| LlmError::Transport(format!("request timed out after {}s", read.as_secs())))?
         .map_err(|e| LlmError::Transport(e.to_string()))?;
     if resp.status().is_success() {
         return Ok(resp);
@@ -119,6 +172,8 @@ pub async fn stream(
 ) -> Result<BoxStream<'static, Result<StreamEvent, LlmError>>, LlmError> {
     let kwargs = wire::build(transport, req);
     let mut h = wire::http(transport, req, kwargs, None);
+    let (base, read) = stream_timeouts(req, h.timeout, &h.body);
+    let (base, read) = (secs(base), secs(read));
     let key = route_key(req);
     if NON_STREAMING.lock().is_ok_and(|s| s.contains(&key)) {
         h.body["stream"] = Value::Bool(false);
@@ -126,11 +181,11 @@ pub async fn stream(
             o.remove("stream_options");
         }
     }
-    let resp = match send(&h).await {
+    let resp = match send(&h, read).await {
         Ok(r) => r,
         Err(e) if rejects_stream_options(&e) => {
             h.body.as_object_mut().map(|o| o.remove("stream_options"));
-            send(&h).await?
+            send(&h, read).await?
         }
         Err(e) if rejects_streaming(&e) => {
             tracing::warn!(
@@ -141,7 +196,7 @@ pub async fn stream(
             }
             h.body["stream"] = Value::Bool(false);
             h.body.as_object_mut().map(|o| o.remove("stream_options"));
-            send(&h).await?
+            send(&h, read).await?
         }
         Err(e) => return Err(e),
     };
@@ -168,9 +223,11 @@ pub async fn stream(
         .and_then(|v| v.to_str().ok())
         .is_none_or(|ct| ct.contains("event-stream"));
     if !is_sse {
-        let body = resp
-            .text()
+        let body = tokio::time::timeout(base, resp.text())
             .await
+            .map_err(|_| {
+                LlmError::Transport(format!("request timed out after {}s", base.as_secs()))
+            })?
             .map_err(|e| LlmError::Transport(e.to_string()))?;
         let mut out = Vec::new();
         let mut asm = asm;
@@ -190,8 +247,7 @@ pub async fn stream(
         asm.finish(&mut out)?;
         return Ok(futures::stream::iter(out.into_iter().map(Ok)).boxed());
     }
-    let total = h.timeout.unwrap_or(1800.0);
-    Ok(pump(resp, asm, read_timeout(req, total)))
+    Ok(pump(resp, asm, read))
 }
 
 struct Pump {
@@ -256,4 +312,47 @@ fn pump(
         }
     })
     .boxed()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn req(base_url: &str, model: &str) -> ChatRequest {
+        ChatRequest {
+            base_url: base_url.into(),
+            model: model.into(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn stream_timeouts_follow_upstream_precedence() {
+        let body = json!({"messages": [{"content": "hi"}]});
+        // Cloud: read raised to the 180 s stale patience; the base never cuts the stream.
+        let cloud = req("https://api.example.com/v1", "gpt-4o");
+        assert_eq!(stream_timeouts(&cloud, Some(600.0), &body), (600.0, 180.0));
+        // Reasoning floor raises it further.
+        let o3 = req("https://api.example.com/v1", "o3-mini");
+        assert_eq!(stream_timeouts(&o3, None, &body).1, 300.0);
+        // Large context scales it.
+        let big = json!({"messages": [{"content": "x".repeat(300_000)}]});
+        assert_eq!(stream_timeouts(&cloud, None, &big).1, 240.0);
+        // Local servers get the whole base.
+        let local = req("http://127.0.0.1:8080/v1", "m");
+        assert_eq!(stream_timeouts(&local, None, &body), (1800.0, 1800.0));
+        // A per-provider request timeout wins over both.
+        let cfg = ChatRequest {
+            provider_request_timeout: Some(600.0),
+            ..cloud.clone()
+        };
+        assert_eq!(stream_timeouts(&cfg, Some(1800.0), &body), (600.0, 600.0));
+        // An explicit per-provider stale timeout can lower patience back to the read default.
+        let stale = ChatRequest {
+            provider_stale_timeout: Some(60.0),
+            ..o3
+        };
+        assert_eq!(stream_timeouts(&stale, None, &body).1, 120.0);
+    }
 }

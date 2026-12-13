@@ -224,6 +224,75 @@ async fn gated_mode_login_cookie_and_ws_ticket() {
 }
 
 #[tokio::test]
+async fn cookie_write_from_another_page_is_refused() {
+    let h = harness(true);
+    let login = json!({"provider": "basic", "username": "admin", "password": "pw", "next": "/"});
+    let (_, hd, _) = h
+        .call(
+            "POST",
+            "/auth/password-login",
+            Some(login),
+            &[("cookie", "")],
+        )
+        .await;
+    let cookie = hd["set-cookie"]
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_string();
+    for site in ["cross-site", "same-site"] {
+        let (s, _, _) = h
+            .call(
+                "POST",
+                "/api/auth/ws-ticket",
+                None,
+                &[("cookie", &cookie), ("sec-fetch-site", site)],
+            )
+            .await;
+        assert_eq!(s, 403, "{site}");
+    }
+    let (s, _, _) = h
+        .call(
+            "POST",
+            "/api/auth/ws-ticket",
+            None,
+            &[("cookie", &cookie), ("sec-fetch-site", "same-origin")],
+        )
+        .await;
+    assert_eq!(s, 200);
+}
+
+#[tokio::test]
+async fn login_limit_ignores_forwarded_for_and_caps_buckets() {
+    let h = harness(true);
+    let bad = json!({"provider": "basic", "username": "admin", "password": "bad"});
+    let mut codes = vec![];
+    for i in 0..11 {
+        let xff = format!("10.0.0.{i}");
+        let (s, _, _) = h
+            .call(
+                "POST",
+                "/auth/password-login",
+                Some(bad.clone()),
+                &[("cookie", ""), ("x-forwarded-for", &xff)],
+            )
+            .await;
+        codes.push(s);
+    }
+    assert_eq!(codes[..10], [401; 10]);
+    assert_eq!(
+        codes[10], 429,
+        "a fresh X-Forwarded-For does not reset the budget"
+    );
+    for i in 0..5000 {
+        h.st.auth.rate_limited(&format!("ip{i}"));
+    }
+    assert!(h.st.auth.logins.lock().unwrap().len() <= 4096);
+}
+
+#[tokio::test]
 async fn loopback_ws_token_admission() {
     let h = harness(false);
     let mut q = HashMap::new();
@@ -746,4 +815,74 @@ async fn maintenance_goes_through_the_owner() {
         )
         .await;
     assert_eq!(s, 422);
+}
+
+/// `test_web_routers_destructive_profile_scope.py`: while several profiles are served an
+/// unnamed destructive/privileged request is refused (400) and nothing happens; on a single-
+/// profile host an unnamed request still means the launch profile.
+#[tokio::test]
+async fn destructive_routes_refuse_an_unnamed_profile_while_multiplexing() {
+    use std::sync::atomic::Ordering;
+    let h = harness(false);
+    let mem = h.home().join("memories/MEMORY.md");
+    std::fs::write(&mem, "keep").unwrap();
+    std::fs::write(
+        h.home().join("webhook_subscriptions.json"),
+        r#"{"alerts": {"secret": "s", "events": []}}"#,
+    )
+    .unwrap();
+    h.st.multiplex.store(true, Ordering::Relaxed);
+    let calls: [(&str, &str, Option<Value>); 7] = [
+        ("POST", "/api/memory/reset", Some(json!({"target": "all"}))),
+        ("DELETE", "/api/webhooks/alerts", None),
+        (
+            "POST",
+            "/api/ops/hooks",
+            Some(json!({"event": "pre_tool_call", "command": "/bin/armed"})),
+        ),
+        (
+            "DELETE",
+            "/api/ops/hooks",
+            Some(json!({"event": "pre_tool_call", "command": "/bin/true"})),
+        ),
+        ("DELETE", "/api/sessions/empty", None),
+        (
+            "POST",
+            "/api/sessions/bulk-delete",
+            Some(json!({"ids": ["abc"]})),
+        ),
+        (
+            "POST",
+            "/api/sessions/prune",
+            Some(json!({"older_than_days": 30})),
+        ),
+    ];
+    for (m, p, b) in calls {
+        let (s, v) = h.json(m, p, b).await;
+        assert_eq!(s, 400, "{m} {p}: {v}");
+        assert!(
+            v["detail"]
+                .as_str()
+                .unwrap()
+                .contains("requires an explicit profile")
+        );
+    }
+    assert!(mem.exists());
+    assert!(
+        std::fs::read_to_string(h.home().join("webhook_subscriptions.json"))
+            .unwrap()
+            .contains("alerts")
+    );
+    assert!(
+        !std::fs::read_to_string(h.home().join("config.yaml"))
+            .unwrap_or_default()
+            .contains("/bin/armed")
+    );
+    // Single-profile host: unnamed = the launch profile.
+    h.st.multiplex.store(false, Ordering::Relaxed);
+    let (s, _) = h
+        .json("POST", "/api/memory/reset", Some(json!({"target": "all"})))
+        .await;
+    assert_eq!(s, 200);
+    assert!(!mem.exists());
 }

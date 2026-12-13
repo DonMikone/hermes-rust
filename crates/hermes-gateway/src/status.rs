@@ -781,7 +781,9 @@ pub fn release_all_scoped_locks(owner_pid: Option<i64>) -> usize {
             continue;
         }
         if let Some(pid) = owner_pid
-            && read_json_file(&p, false).and_then(|r| pid_from_record(&r, "pid")) != Some(pid)
+            && !read_json_file(&p, false).is_some_and(|r| {
+                pid_from_record(&r, "pid") == Some(pid) && record_pidns_is_ours(&r)
+            })
         {
             continue;
         }

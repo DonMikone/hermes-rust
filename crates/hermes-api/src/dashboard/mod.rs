@@ -83,9 +83,25 @@ pub struct DashInner {
     owners: tokio::sync::Mutex<HashMap<PathBuf, Arc<GatewayClient>>>,
     pub actions: routes_ops::Actions,
     pub started: std::time::Instant,
+    /// `secret_scope.is_multiplex_active`: this backend serves several profiles (boot probe, or
+    /// armed by the first request naming another profile). Unnamed destructive requests 400.
+    pub multiplex: std::sync::atomic::AtomicBool,
     /// In-process owner standing in for the gateway socket in tests.
     #[cfg(test)]
     pub local_owner: std::sync::OnceLock<Arc<hermes_gateway::authority::Authority>>,
+}
+
+/// `activate_multi_profile_hosting_eagerly`: multiplexing is on and more than one profile is
+/// servable from the default root.
+fn multi_profile_host(home: &Path) -> bool {
+    let Ok(cfg) = hermes_core::Config::load(home) else {
+        return false;
+    };
+    if !hermes_gateway::multiplex::multiplex_enabled(&cfg) {
+        return false;
+    }
+    let root = hermes_core::home::Resolver::process().default_root();
+    hermes_gateway::multiplex::profiles_to_serve("default", &root, &root, true).len() > 1
 }
 
 /// An owner refusal as `{"detail": <message>}`; the status follows `data.reason`.
@@ -109,6 +125,7 @@ pub type DashState = Arc<DashInner>;
 impl DashInner {
     /// Build the state.
     pub fn new(home: PathBuf, auth: auth::Auth, webui_dir: PathBuf) -> DashState {
+        let multiplex = std::sync::atomic::AtomicBool::new(multi_profile_host(&home));
         Arc::new(DashInner {
             home,
             auth,
@@ -116,6 +133,7 @@ impl DashInner {
             owners: tokio::sync::Mutex::new(HashMap::new()),
             actions: routes_ops::Actions::default(),
             started: std::time::Instant::now(),
+            multiplex,
             #[cfg(test)]
             local_owner: std::sync::OnceLock::new(),
         })
@@ -137,7 +155,32 @@ impl DashInner {
         if !dir.is_dir() {
             return Err(auth::detail(404, &format!("Profile '{p}' not found")));
         }
+        if dir != self.home {
+            // The lazy backstop: a cross-profile request is itself the activation.
+            self.multiplex
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+        }
         Ok(dir)
+    }
+
+    /// `destructive_profile`: the home a destructive/privileged `route` acts on; an unnamed
+    /// profile is refused (400) while several profiles are served.
+    pub fn destructive_home(
+        &self,
+        profile: Option<&str>,
+        route: &str,
+    ) -> Result<PathBuf, Response> {
+        if profile.is_none_or(|p| p.trim().is_empty())
+            && self.multiplex.load(std::sync::atomic::Ordering::Relaxed)
+        {
+            return Err(auth::detail(
+                400,
+                &format!(
+                    "{route} requires an explicit profile: this backend serves several profiles, so an unnamed target would act on the wrong profile's data."
+                ),
+            ));
+        }
+        self.scoped_home(profile)
     }
 
     /// The canonical client of `home`'s owner (started on demand).
@@ -163,7 +206,8 @@ impl DashInner {
     ) -> Result<Value, Response> {
         #[cfg(test)]
         if let Some(a) = self.local_owner.get() {
-            let (viewer, _rx) = hermes_gateway::authority::Viewer::new("dashboard", vec![]);
+            let (viewer, _rx) =
+                hermes_gateway::authority::Viewer::new("dashboard", vec!["session:control".into()]);
             let p = params.as_object().cloned().unwrap_or_default();
             return a
                 .dispatch(&viewer, method, &p)
@@ -395,6 +439,21 @@ pub(crate) fn scoped(
         b.and_then(|b| b.get("profile"))
             .and_then(Value::as_str)
             .or(q.get("profile").map(String::as_str)),
+    )
+}
+
+/// `scoped` for a destructive/privileged route (`destructive_profile`).
+pub(crate) fn destructive(
+    st: &DashInner,
+    q: &HashMap<String, String>,
+    b: Option<&serde_json::Map<String, Value>>,
+    route: &str,
+) -> Result<PathBuf, Response> {
+    st.destructive_home(
+        b.and_then(|b| b.get("profile"))
+            .and_then(Value::as_str)
+            .or(q.get("profile").map(String::as_str)),
+        route,
     )
 }
 
@@ -693,7 +752,7 @@ pub async fn serve(opts: DashboardOptions) -> ExitCode {
         }
     }
     let _ = std::io::stdout().flush();
-    let app = router(st);
+    let app = router(st).into_make_service_with_connect_info::<std::net::SocketAddr>();
     let r = axum::serve(listener, app)
         .with_graceful_shutdown(async {
             let _ = hermes_gateway::runner::wait_for_signal().await;

@@ -293,9 +293,10 @@ impl ChatAcc {
                     .last_mut()
                     .filter(|l| l.get("type") == d.get("type"))
                 {
-                    let joined =
-                        format!("{}{t}", last.get(k).and_then(Value::as_str).unwrap_or(""));
-                    last[k] = joined.into();
+                    match last.get_mut(k) {
+                        Some(Value::String(cur)) => cur.push_str(t),
+                        _ => last[k] = t.into(),
+                    }
                     for b in ["signature", "id", "format", "index"] {
                         if last.get(b).is_none_or(|v| v.is_null() || v == "")
                             && d.get(b).is_some_and(|v| !v.is_null() && v != "")
@@ -510,7 +511,11 @@ impl AnthropicAcc {
                     self.json_parts.push(String::new());
                     self.tool_ordinal.push(None);
                 }
-                let b = v.get("content_block").cloned().unwrap_or(Value::Null);
+                let b = v
+                    .get("content_block")
+                    .filter(|b| b.is_object())
+                    .cloned()
+                    .unwrap_or(Value::Null);
                 if b.get("type").and_then(Value::as_str) == Some("tool_use") {
                     self.tool_ordinal[i] = Some(self.n_tools);
                     out.push(StreamEvent::ToolCallDelta {
@@ -536,9 +541,10 @@ impl AnthropicAcc {
                     return Ok(());
                 };
                 let d = v.get("delta").cloned().unwrap_or(Value::Null);
-                let append = |b: &mut Value, k: &str, s: &str| {
-                    let cur = b.get(k).and_then(Value::as_str).unwrap_or("").to_string();
-                    b[k] = Value::String(cur + s);
+                // In place: amortized linear, not a copy of the whole block per chunk.
+                let append = |b: &mut Value, k: &str, s: &str| match b.get_mut(k) {
+                    Some(Value::String(cur)) => cur.push_str(s),
+                    _ => b[k] = s.into(),
                 };
                 match d.get("type").and_then(Value::as_str).unwrap_or("") {
                     "text_delta" => {
@@ -794,7 +800,7 @@ impl ResponsesAcc {
                 }
             }
             "response.completed" | "response.incomplete" | "response.done" => {
-                self.final_response = v.get("response").cloned();
+                self.final_response = v.get("response").filter(|r| r.is_object()).cloned();
             }
             _ => {}
         }
@@ -1276,6 +1282,12 @@ impl Assembler {
                 });
             }
         };
+        if !v.is_object() {
+            return Err(LlmError::ProviderStream {
+                status: None,
+                body: format!("malformed stream frame (not a JSON object): {data}"),
+            });
+        }
         match self {
             Assembler::Chat(a) => a.chunk(&v, out),
             Assembler::Anthropic(a) => {
@@ -1320,7 +1332,7 @@ impl Assembler {
                 Ok(())
             }
             Assembler::Responses(a) => {
-                a.final_response = Some(v.clone());
+                a.final_response = v.is_object().then(|| v.clone());
                 Ok(())
             }
         }
@@ -1382,6 +1394,30 @@ mod tests {
             }) => (message, finish_reason.as_deref()),
             other => panic!("no Done: {other:?}"),
         }
+    }
+
+    #[test]
+    fn non_object_frames_are_stream_errors_not_panics() {
+        assert!(matches!(
+            run(
+                Transport::Responses,
+                "event: response.created\ndata: \"x\"\n\n"
+            ),
+            Err(LlmError::ProviderStream { .. })
+        ));
+        // Non-object content_block, then a delta for it.
+        let raw = concat!(
+            "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":5}\n\n",
+            "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"a\"}}\n\n",
+            "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"b\"}}\n\n",
+        );
+        let _ = run(Transport::AnthropicMessages, raw);
+        // Non-object `response` with streamed items.
+        let raw = concat!(
+            "data: {\"type\":\"response.output_text.delta\",\"delta\":\"hi\"}\n\n",
+            "data: {\"type\":\"response.completed\",\"response\":[1]}\n\n",
+        );
+        let _ = run(Transport::Responses, raw);
     }
 
     #[test]

@@ -24,7 +24,7 @@ use hermes_gateway::platform::{
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock, Weak};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 use tokio::task::JoinHandle;
 use tracing::{debug, error, info, warn};
@@ -54,17 +54,6 @@ const MAX_CHALLENGE_CHARS: usize = 512;
 const MAX_NOTICE_DETAIL_CHARS: usize = 200;
 const MAX_EVENT_DATA_CHARS: usize = 32_000;
 const DEFAULT_SCRIPT_TIMEOUT: u64 = 30;
-
-/// Fires an existing cron job for a webhook event: `(job ref, per-run context)`
-/// (`tools.cronjob_tools.execute_job_for_event`). Installed by the owner at startup.
-pub type CronTrigger =
-    Arc<dyn Fn(String, String) -> BoxFut<'static, Result<(), String>> + Send + Sync>;
-static CRON_TRIGGER: OnceLock<CronTrigger> = OnceLock::new();
-
-/// Install the cron-fire hook used by `cron_job` routes (first caller wins).
-pub fn install_cron_trigger(f: CronTrigger) {
-    let _ = CRON_TRIGGER.set(f);
-}
 
 fn is_loopback(host: Option<&str>) -> bool {
     host.is_some_and(|h| LOOPBACK_HOSTS.contains(&h.trim().to_lowercase().as_str()))
@@ -1068,19 +1057,12 @@ impl Inner {
             info!(
                 "[webhook] cron-trigger event={event_type} route={route_name} job={job} delivery={delivery_id}"
             );
-            let (j, r) = (job.clone(), route_name.clone());
+            let (j, r, home) = (job.clone(), route_name.clone(), self.home.clone());
             tokio::spawn(async move {
-                match CRON_TRIGGER.get() {
-                    Some(fire) => {
-                        if let Err(e) = fire(j.clone(), context).await {
-                            warn!(
-                                "[webhook] cron-trigger job={j} route={r} did not complete cleanly: {e}"
-                            );
-                        }
-                    }
-                    None => error!(
-                        "[webhook] cron-trigger failed job={j} route={r}: no cron runner installed"
-                    ),
+                if let Err(e) =
+                    hermes_gateway::runner::execute_job_for_event(&home, &j, context).await
+                {
+                    warn!("[webhook] cron-trigger job={j} route={r} did not complete cleanly: {e}");
                 }
             });
             return (

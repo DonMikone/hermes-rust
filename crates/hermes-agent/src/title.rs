@@ -52,10 +52,9 @@ pub fn derive_title(text: &str) -> Option<String> {
 }
 
 fn strip_title_prefix(t: &str) -> &str {
-    if t.len() >= 6 && t[..6].eq_ignore_ascii_case("title:") {
-        t[6..].trim()
-    } else {
-        t
+    match t.get(..6) {
+        Some(p) if p.eq_ignore_ascii_case("title:") => t[6..].trim(),
+        _ => t,
     }
 }
 
@@ -305,6 +304,13 @@ impl crate::agent::Agent {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn title_prefix_strip_is_char_boundary_safe() {
+        assert_eq!(strip_title_prefix("a日本"), "a日本");
+        assert_eq!(strip_title_prefix("AI助手设置"), "AI助手设置");
+        assert_eq!(strip_title_prefix("Title:  Fix it"), "Fix it");
+    }
 
     #[test]
     fn derived_title_trims_to_word_boundary() {

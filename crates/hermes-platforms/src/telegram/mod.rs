@@ -81,6 +81,20 @@ const ALL_UPDATE_TYPES: &[&str] = &[
     "removed_chat_boost",
 ];
 const IMAGE_EXTS: &[&str] = &[".jpg", ".jpeg", ".png", ".webp", ".gif"];
+
+/// `_TELEGRAM_IMAGE_MIME_TO_EXT` (adapter.py:262) with the `.jpg` fallback of
+/// adapter.py:6142. A fixed table: the sender-controlled MIME never reaches a path.
+fn image_mime_ext(mime: &str) -> &'static str {
+    match mime {
+        "image/png" => ".png",
+        "image/webp" => ".webp",
+        "image/gif" => ".gif",
+        "image/heic" => ".heic",
+        "image/heif" => ".heif",
+        "image/avif" => ".avif",
+        _ => ".jpg",
+    }
+}
 const VIDEO_EXTS: &[&str] = &[".mp4", ".mov", ".avi", ".mkv", ".webm", ".3gp"];
 const VOICE_EXTS: &[&str] = &[".ogg", ".opus"];
 const SEND_AUDIO_EXTS: &[&str] = &[".mp3", ".m4a"];
@@ -1997,10 +2011,7 @@ impl Inner {
             let image_ext = if IMAGE_EXTS.contains(&ext.as_str()) {
                 ext.clone()
             } else {
-                format!(
-                    ".{}",
-                    mime.trim_start_matches("image/").replace("jpeg", "jpg")
-                )
+                image_mime_ext(&mime).to_string()
             };
             match hermes_gateway::media::cache_image_from_bytes(&home, &bytes, &image_ext) {
                 Ok(p) => {
@@ -3035,5 +3046,21 @@ impl Inner {
         {
             debug!("[Telegram] set_message_reaction failed ({emoji:?}): {e}");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::image_mime_ext;
+
+    #[test]
+    fn image_document_extension_comes_from_a_fixed_mime_table() {
+        assert_eq!(image_mime_ext("image/png"), ".png");
+        assert_eq!(image_mime_ext("image/heic"), ".heic");
+        assert_eq!(
+            image_mime_ext("image/x\\..\\..\\Startup\\a.bat"),
+            ".jpg",
+            "unknown MIME falls back to .jpg"
+        );
     }
 }

@@ -30,6 +30,51 @@ pub enum OneShotMode {
     StreamJson,
 }
 
+/// C0/C1 controls (and DEL) except `\n`/`\t`: model and tool text must not move the cursor,
+/// erase lines or reach the clipboard (OSC 52) before we add our own SGR codes.
+fn is_unsafe_control(c: char) -> bool {
+    (c.is_control() && c != '\n' && c != '\t') || c == '\u{7f}'
+}
+
+/// `s` without terminal controls (borrowed when already clean).
+fn strip_controls(s: &str) -> Cow<'_, str> {
+    if s.chars().any(is_unsafe_control) {
+        Cow::Owned(s.chars().filter(|&c| !is_unsafe_control(c)).collect())
+    } else {
+        Cow::Borrowed(s)
+    }
+}
+
+/// An event payload with every string stripped of terminal controls (borrowed when clean).
+fn clean_payload(v: &Value) -> Cow<'_, Value> {
+    fn dirty(v: &Value) -> bool {
+        match v {
+            Value::String(s) => s.chars().any(is_unsafe_control),
+            Value::Array(a) => a.iter().any(dirty),
+            Value::Object(o) => o.values().any(dirty),
+            _ => false,
+        }
+    }
+    fn clean(v: &mut Value) {
+        match v {
+            Value::String(s) => {
+                if let Cow::Owned(c) = strip_controls(s) {
+                    *s = c;
+                }
+            }
+            Value::Array(a) => a.iter_mut().for_each(clean),
+            Value::Object(o) => o.values_mut().for_each(clean),
+            _ => {}
+        }
+    }
+    if !dirty(v) {
+        return Cow::Borrowed(v);
+    }
+    let mut c = v.clone();
+    clean(&mut c);
+    Cow::Owned(c)
+}
+
 const DIM: &str = "\x1b[2m";
 const RST: &str = "\x1b[0m";
 
@@ -176,6 +221,7 @@ impl TurnUi for TermUi {
             }
             return;
         }
+        let p = &*clean_payload(p);
         match ty {
             "message.delta" if self.stream => {
                 if self.in_reasoning {
@@ -250,7 +296,7 @@ impl TurnUi for TermUi {
     }
 
     fn approval<'a>(&'a mut self, p: &'a Value) -> BoxFuture<'a, String> {
-        let choices = str_list(&p["choices"]);
+        let choices = str_list(&clean_payload(p)["choices"]);
         if self.single_query {
             // `approvals.single_query_mode` (deny | approve).
             let c = if self.approve_single_query {
@@ -260,8 +306,8 @@ impl TurnUi for TermUi {
             };
             return Box::pin(async move { c.to_string() });
         }
-        let cmd = p["command"].as_str().unwrap_or("");
-        let desc = p["description"].as_str().unwrap_or("");
+        let cmd = strip_controls(p["command"].as_str().unwrap_or("")).into_owned();
+        let desc = strip_controls(p["description"].as_str().unwrap_or("")).into_owned();
         self.out.flush();
         self.out
             .line(&format!("\n⚠️  Dangerous command: {desc}\n    {cmd}"));
@@ -288,6 +334,7 @@ impl TurnUi for TermUi {
         if self.single_query {
             return Box::pin(async { SINGLE_QUERY_CLARIFY.to_string() });
         }
+        let p = clean_payload(p);
         let q = p["question"].as_str().unwrap_or("");
         let choices = str_list(&p["choices"]);
         self.out.flush();
@@ -345,14 +392,15 @@ fn print_final(ui: &mut TermUi, end: &TurnEnd) {
     if end.text.is_empty() {
         return;
     }
+    let text = strip_controls(&end.text);
     if ui.color {
         let width = crossterm::terminal::size()
             .map(|(w, _)| w as usize)
             .unwrap_or(100);
-        let text = crate::markdown::to_ansi(&crate::markdown::render(&end.text, width), true);
+        let text = crate::markdown::to_ansi(&crate::markdown::render(&text, width), true);
         ui.out.write(&text);
     } else {
-        ui.out.line(&end.text);
+        ui.out.line(&text);
     }
     ui.out.flush();
 }
@@ -806,6 +854,22 @@ pub async fn run(launch: Launch, config: hermes_core::Config) -> i32 {
 
 #[cfg(test)]
 mod tests {
+
+    /// RevCliPkg #5: an injected `\x1b[2K\r` cannot hide the real command; OSC 52 goes inert.
+    #[test]
+    fn untrusted_text_loses_terminal_controls() {
+        assert_eq!(
+            strip_controls("rm -rf ~ \x1b[2K\r ls\n\tok"),
+            "rm -rf ~ [2K ls\n\tok"
+        );
+        assert!(matches!(strip_controls("plain ünï"), Cow::Borrowed(_)));
+        let p = json!({"text": "a\x1b]52;c;ZXZpbA==\x07b\u{9b}", "n": 1});
+        assert_eq!(
+            *clean_payload(&p),
+            json!({"text": "a]52;c;ZXZpbA==b", "n": 1})
+        );
+    }
+
     use super::*;
 
     #[test]
