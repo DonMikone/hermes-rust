@@ -2,6 +2,8 @@
 //! `terminal_tool_result.py`): foreground execution on the local or Docker backend, tracked
 //! background processes, approval guards, output truncation/redaction and hints.
 
+#[cfg(windows)]
+mod conpty;
 pub mod env;
 pub mod guards;
 pub mod process;

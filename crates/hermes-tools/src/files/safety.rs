@@ -96,6 +96,30 @@ pub fn normpath(p: &Path) -> PathBuf {
     }
 }
 
+/// `posixpath.normpath`: archive member names and other `/`-separated paths on every host.
+pub fn posix_normpath(p: &str) -> String {
+    let abs = p.starts_with('/');
+    let mut out: Vec<&str> = Vec::new();
+    for part in p.split('/') {
+        match part {
+            "" | "." => {}
+            ".." if out.last().is_some_and(|l| *l != "..") => {
+                out.pop();
+            }
+            ".." if abs => {}
+            other => out.push(other),
+        }
+    }
+    let s = out.join("/");
+    if abs {
+        format!("/{s}")
+    } else if s.is_empty() {
+        ".".into()
+    } else {
+        s
+    }
+}
+
 /// `Path.resolve(strict=False)`: canonicalize the longest existing prefix, append the rest.
 pub fn resolve_lenient(p: &Path) -> PathBuf {
     if let Ok(c) = std::fs::canonicalize(p) {
@@ -610,8 +634,9 @@ mod tests {
 
     #[test]
     fn device_paths() {
-        assert!(is_blocked_device_path("/dev/zero"));
-        assert!(is_blocked_device_path("/proc/12/environ"));
+        // POSIX spellings only: after the host `normpath` a Windows path never matches (upstream).
+        assert_eq!(is_blocked_device_path("/dev/zero"), cfg!(unix));
+        assert_eq!(is_blocked_device_path("/proc/12/environ"), cfg!(unix));
         assert!(!is_blocked_device_path("/dev/null"));
     }
 

@@ -1538,7 +1538,15 @@ mod tests {
             .find_map(|l| l.strip_prefix("Full text saved to: "))
             .unwrap();
         assert_eq!(std::fs::read_to_string(p).unwrap(), content);
-        assert!(p.contains("/cache/web/example.com-"));
+        let stored = Path::new(p);
+        assert_eq!(stored.parent(), Some(web_cache_dir(d.path()).as_path()));
+        assert!(
+            stored
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with("example.com-")
+        );
         assert_eq!(
             truncate_with_footer(d.path(), "short", "u", 2000),
             ("short".to_owned(), false)

@@ -77,7 +77,8 @@ pub fn truthy_str(s: &str) -> bool {
     )
 }
 
-/// Is `pid` alive? Signal 0 only checks existence; `EPERM` means alive but not ours.
+/// Is `pid` alive? Unix: signal 0 only checks existence; `EPERM` means alive but not ours.
+/// Windows (`win32_pid_exists`): `OpenProcess` + a zero wait; access denied means alive.
 pub fn pid_alive(pid: i64) -> bool {
     if pid <= 0 || pid > i64::from(i32::MAX) {
         return false;
@@ -88,12 +89,63 @@ pub fn pid_alive(pid: i64) -> bool {
         let rc = unsafe { libc::kill(pid as libc::pid_t, 0) };
         rc == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
     {
-        // ponytail: no Windows liveness probe; treating every pid as alive fails safe (never
-        // rewrites another owner's state). Upgrade path: OpenProcess via windows-sys.
-        true
+        use windows_sys::Win32::Foundation::{
+            CloseHandle, ERROR_ACCESS_DENIED, GetLastError, WAIT_TIMEOUT,
+        };
+        use windows_sys::Win32::System::Threading::{
+            OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
+            WaitForSingleObject,
+        };
+        // SAFETY: plain Win32 calls; the handle is closed before returning.
+        unsafe {
+            let h = OpenProcess(
+                PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE,
+                0,
+                pid as u32,
+            );
+            if h.is_null() {
+                return GetLastError() == ERROR_ACCESS_DENIED;
+            }
+            let alive = WaitForSingleObject(h, 0) == WAIT_TIMEOUT;
+            CloseHandle(h);
+            alive
+        }
     }
+}
+
+/// Windows process start-time fingerprint: psutil's `create_time()` (creation `FILETIME` as epoch
+/// seconds) quantized to centiseconds, like `gateway/status.py::_get_process_start_time`.
+#[cfg(windows)]
+pub fn windows_process_start_time(pid: i64) -> Option<i64> {
+    use windows_sys::Win32::Foundation::{CloseHandle, FILETIME};
+    use windows_sys::Win32::System::Threading::{
+        GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    let pid = u32::try_from(pid).ok().filter(|p| *p > 0)?;
+    let zero = FILETIME {
+        dwLowDateTime: 0,
+        dwHighDateTime: 0,
+    };
+    let (mut created, mut exited, mut kernel, mut user) = (zero, zero, zero, zero);
+    // SAFETY: plain Win32 calls on writable FILETIMEs; the handle is closed before returning.
+    let ok = unsafe {
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if h.is_null() {
+            return None;
+        }
+        let ok = GetProcessTimes(h, &mut created, &mut exited, &mut kernel, &mut user);
+        CloseHandle(h);
+        ok
+    };
+    if ok == 0 {
+        return None;
+    }
+    // 100 ns ticks since 1601-01-01 → seconds since the Unix epoch.
+    let ticks = (u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime);
+    let secs = (ticks as f64 - 116_444_736_000_000_000.0) / 1e7;
+    Some((secs * 100.0).round() as i64)
 }
 
 #[cfg(test)]

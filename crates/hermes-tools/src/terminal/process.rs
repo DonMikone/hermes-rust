@@ -7,7 +7,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -45,12 +45,110 @@ pub struct Session {
     pub started_at: f64,
     pub persist_on_release: bool,
     pub pty: bool,
+    /// Why a `pty=true` local spawn runs in pipe mode instead (`""` = it did not fall back).
+    pub pty_fallback: String,
     /// Host process (no `docker exec` prefix).
     pub local: bool,
     state: Mutex<SessionState>,
     done: Condvar,
-    stdin: Mutex<Option<ChildStdin>>,
-    child: Mutex<Option<Child>>,
+    stdin: Mutex<Option<Box<dyn Write + Send>>>,
+    child: Mutex<Option<Proc>>,
+}
+
+/// The OS process behind a session.
+enum Proc {
+    Std(Child),
+    #[cfg(windows)]
+    Pty(super::conpty::PtyChild),
+}
+
+impl Proc {
+    /// Block until it exits; its exit code.
+    fn wait(&mut self) -> Option<i32> {
+        match self {
+            Proc::Std(c) => c.wait().ok().map(exit_code_of),
+            #[cfg(windows)]
+            Proc::Pty(c) => c.wait(),
+        }
+    }
+
+    fn kill(&mut self) {
+        match self {
+            Proc::Std(c) => {
+                let _ = c.kill();
+            }
+            #[cfg(windows)]
+            Proc::Pty(c) => c.kill(),
+        }
+    }
+}
+
+type Reader = Option<Box<dyn Read + Send>>;
+
+/// A freshly spawned process and its pipes.
+struct Spawned {
+    proc: Proc,
+    pid: u32,
+    stdin: Option<Box<dyn Write + Send>>,
+    stdout: Reader,
+    stderr: Reader,
+}
+
+impl Spawned {
+    fn std(mut child: Child) -> Spawned {
+        Spawned {
+            pid: child.id(),
+            stdin: child
+                .stdin
+                .take()
+                .map(|s| Box::new(s) as Box<dyn Write + Send>),
+            stdout: child
+                .stdout
+                .take()
+                .map(|s| Box::new(s) as Box<dyn Read + Send>),
+            stderr: child
+                .stderr
+                .take()
+                .map(|s| Box::new(s) as Box<dyn Read + Send>),
+            proc: Proc::Std(child),
+        }
+    }
+}
+
+/// `script` gives `bash -c <script>` a terminal (stdin piped in as its keyboard).
+#[cfg(unix)]
+fn spawn_pty(script: &str, env: &[(String, String)]) -> std::io::Result<Spawned> {
+    use std::os::unix::process::CommandExt;
+    let mut cmd = Command::new("script");
+    if cfg!(target_os = "macos") {
+        cmd.args(["-q", "/dev/null", "bash", "-c", script]);
+    } else {
+        cmd.args([
+            "-qfec",
+            &format!("bash -c {}", crate::terminal::shell_quote(script)),
+            "/dev/null",
+        ]);
+    }
+    cmd.stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .env_clear()
+        .envs(env.iter().map(|(k, v)| (k, v)))
+        .process_group(0);
+    Ok(Spawned::std(cmd.spawn()?))
+}
+
+/// A ConPTY console runs `bash -c <script>` (upstream: pywinpty).
+#[cfg(windows)]
+fn spawn_pty(script: &str, env: &[(String, String)]) -> std::io::Result<Spawned> {
+    let p = super::conpty::spawn(&["bash", "-c", script], env, None)?;
+    Ok(Spawned {
+        proc: Proc::Pty(p.child),
+        pid: p.pid,
+        stdin: Some(Box::new(p.input)),
+        stdout: Some(Box::new(p.output)),
+        stderr: None,
+    })
 }
 
 #[derive(Default)]
@@ -242,7 +340,9 @@ impl ProcessRegistry {
         self.home.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
-    /// Spawn a tracked process (pipe mode; `pty` runs it under `script` for a real terminal).
+    /// Spawn a tracked process (pipe mode; `pty` gives a local process a terminal: `script` on
+    /// Unix, ConPTY on Windows). A failed PTY spawn runs in pipe mode and records why
+    /// (`pty_fallback`), like upstream's `spawn_local`.
     pub fn spawn(self: &Arc<Self>, sp: Spawn) -> Result<Arc<Session>, String> {
         *self.home.lock().unwrap_or_else(|e| e.into_inner()) = Some(sp.home.to_path_buf());
         let body = match sp.cwd {
@@ -254,51 +354,45 @@ impl ProcessRegistry {
             None => sp.command.to_owned(),
         };
         let script = format!("exec 2>&1\n{body}");
-        let mut argv: Vec<String> = sp.exec_prefix.clone();
         let local = sp.exec_prefix.is_empty();
+        let mut pty_fallback = String::new();
+        let mut pty = None;
         if sp.pty && local {
-            if cfg!(target_os = "macos") {
-                argv.extend([
-                    "script".into(),
-                    "-q".into(),
-                    "/dev/null".into(),
-                    "bash".into(),
-                    "-c".into(),
-                    script,
-                ]);
-            } else {
-                argv.extend([
-                    "script".into(),
-                    "-qfec".into(),
-                    format!("bash -c {}", crate::terminal::shell_quote(&script)),
-                    "/dev/null".into(),
-                ]);
+            match spawn_pty(&script, &sp.env) {
+                Ok(p) => pty = Some(p),
+                Err(e) => pty_fallback = format!("the PTY spawn failed ({e})"),
             }
-        } else {
-            argv.extend(["bash".into(), "-c".into(), script]);
         }
-        let mut cmd = Command::new(&argv[0]);
-        // Upstream: a pipe-mode spawn reads /dev/null; only a PTY session takes input.
-        cmd.args(&argv[1..])
-            .stdin(if sp.pty && local {
-                Stdio::piped()
-            } else {
-                Stdio::null()
-            })
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        if sp.exec_prefix.is_empty() {
-            cmd.env_clear().envs(sp.env.iter().map(|(k, v)| (k, v)));
-        }
-        #[cfg(unix)]
-        {
-            use std::os::unix::process::CommandExt;
-            cmd.process_group(0);
-        }
-        let mut child = cmd.spawn().map_err(|e| e.to_string())?;
-        let stdout = child.stdout.take();
-        let stderr = child.stderr.take();
-        let stdin = child.stdin.take();
+        let is_pty = pty.is_some();
+        let spawned = match pty {
+            Some(p) => p,
+            None => {
+                let mut argv: Vec<String> = sp.exec_prefix.clone();
+                argv.extend(["bash".into(), "-c".into(), script]);
+                let mut cmd = Command::new(&argv[0]);
+                // Upstream: a pipe-mode spawn reads /dev/null; only a PTY session takes input.
+                cmd.args(&argv[1..])
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::piped());
+                if local {
+                    cmd.env_clear().envs(sp.env.iter().map(|(k, v)| (k, v)));
+                }
+                #[cfg(unix)]
+                {
+                    use std::os::unix::process::CommandExt;
+                    cmd.process_group(0);
+                }
+                Spawned::std(cmd.spawn().map_err(|e| e.to_string())?)
+            }
+        };
+        let Spawned {
+            proc,
+            pid,
+            stdin,
+            stdout,
+            stderr,
+        } = spawned;
         let session = Arc::new(Session {
             id: new_id(),
             command: sp.command.to_owned(),
@@ -310,11 +404,12 @@ impl ProcessRegistry {
             },
             session_key: sp.session_key.to_owned(),
             parent_session_id: sp.parent_session_id.to_owned(),
-            pid: Some(child.id()),
+            pid: Some(pid),
             cwd: sp.cwd.map(str::to_owned),
             started_at: hermes_core::now(),
             persist_on_release: sp.persist_on_release,
-            pty: sp.pty && local,
+            pty: is_pty,
+            pty_fallback,
             local,
             state: Mutex::new(SessionState {
                 completion_reason: "exited".into(),
@@ -323,7 +418,7 @@ impl ProcessRegistry {
             }),
             done: Condvar::new(),
             stdin: Mutex::new(stdin),
-            child: Mutex::new(Some(child)),
+            child: Mutex::new(Some(proc)),
         });
         self.prune();
         self.running
@@ -331,10 +426,7 @@ impl ProcessRegistry {
             .unwrap_or_else(|e| e.into_inner())
             .insert(session.id.clone(), session.clone());
         self.write_checkpoint();
-        for (pipe, is_main) in [
-            (stdout.map(|s| Box::new(s) as Box<dyn Read + Send>), true),
-            (stderr.map(|s| Box::new(s) as Box<dyn Read + Send>), false),
-        ] {
+        for (pipe, is_main) in [(stdout, true), (stderr, false)] {
             let Some(mut pipe) = pipe else { continue };
             let (reg, s) = (self.clone(), session.clone());
             std::thread::spawn(move || {
@@ -368,8 +460,7 @@ impl ProcessRegistry {
                         .lock()
                         .unwrap_or_else(|e| e.into_inner())
                         .as_mut()
-                        .and_then(|c| c.wait().ok())
-                        .map(exit_code_of);
+                        .and_then(Proc::wait);
                     reg.finish(&s, code, "exited", "");
                 }
             });
@@ -892,16 +983,25 @@ impl ProcessRegistry {
     }
 
     fn signal_group(pid: u32, sig: &str) {
-        let _ = Command::new("kill")
-            .args([sig, &format!("-{pid}")])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-        let _ = Command::new("kill")
-            .args([sig, &pid.to_string()])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
+        // Windows: upstream's `_kill_process_windows`, already a forced tree kill.
+        #[cfg(windows)]
+        {
+            let _ = sig;
+            super::env::taskkill_tree(pid);
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = Command::new("kill")
+                .args([sig, &format!("-{pid}")])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+            let _ = Command::new("kill")
+                .args([sig, &pid.to_string()])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        }
     }
 
     /// `kill_process`.
@@ -923,7 +1023,7 @@ impl ProcessRegistry {
             }
         }
         if let Some(c) = s.child.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
-            let _ = c.kill();
+            c.kill();
         }
         let code = s
             .state
@@ -950,7 +1050,7 @@ impl ProcessRegistry {
     fn stdin_op(
         &self,
         id: &str,
-        f: impl FnOnce(&mut Option<ChildStdin>) -> Result<(), String>,
+        f: impl FnOnce(&mut Option<Box<dyn Write + Send>>) -> Result<(), String>,
         ok: Value,
     ) -> Value {
         const NON_INTERACTIVE: &str =
@@ -958,11 +1058,22 @@ impl ProcessRegistry {
         let Some(s) = self.get(id) else {
             return not_found(id);
         };
+        // `_no_pty_reason`: a pty=true request that fell back says so instead of advising it again.
+        let no_pty = (!s.pty_fallback.is_empty()).then(|| {
+            format!(
+                "pty=true was requested but {}, so it runs without stdin",
+                s.pty_fallback
+            )
+        });
         if s.exited() {
             let msg = if !s.local || s.pty {
-                "Process has already finished"
+                "Process has already finished".to_owned()
+            } else if let Some(reason) = &no_pty {
+                format!(
+                    "Process has already finished. It ran without stdin ({reason}), so if it read stdin, it got end-of-file at once. {NON_INTERACTIVE}"
+                )
             } else {
-                "Process has already finished. It was started without stdin (terminal background=true without pty=true), so if it read stdin, it got end-of-file at once. Relaunch it with terminal(background=true, pty=true) to send input."
+                "Process has already finished. It was started without stdin (terminal background=true without pty=true), so if it read stdin, it got end-of-file at once. Relaunch it with terminal(background=true, pty=true) to send input.".to_owned()
             };
             return json!({"status": "already_exited", "error": msg});
         }
@@ -974,6 +1085,10 @@ impl ProcessRegistry {
                 )
             } else if s.pty {
                 "Process stdin not available (stdin was closed)".to_owned()
+            } else if let Some(reason) = &no_pty {
+                format!(
+                    "This process has no stdin: {reason}. Relaunching with pty=true would not help. {NON_INTERACTIVE}"
+                )
             } else {
                 "This process was started without stdin (terminal background=true without pty=true). Relaunch it with terminal(background=true, pty=true) to send input.".to_owned()
             };
@@ -1000,10 +1115,15 @@ impl ProcessRegistry {
         )
     }
 
-    /// Data + Enter (`\r` on a PTY, as a keyboard sends).
+    /// Data + Enter: the `\r` a keyboard sends on a PTY (`\r\n` on Windows: a bare `\n` never ends
+    /// a ConPTY line read), `\n` on a pipe.
     pub fn submit_stdin(&self, id: &str, data: &str) -> Value {
-        let pty = self.get(id).is_some_and(|s| s.pty);
-        self.write_stdin(id, &format!("{data}{}", if pty { "\r" } else { "\n" }))
+        let enter = match self.get(id) {
+            Some(s) if s.pty && cfg!(windows) => "\r\n",
+            Some(s) if s.pty => "\r",
+            _ => "\n",
+        };
+        self.write_stdin(id, &format!("{data}{enter}"))
     }
 
     pub fn close_stdin(&self, id: &str) -> Value {

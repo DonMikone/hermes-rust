@@ -1639,9 +1639,16 @@ mod tests {
                 .starts_with("File path escapes the working directory")
         );
         assert!(
-            validate_file_path("/etc/passwd", d.path())
-                .unwrap()
-                .starts_with("File path must be relative")
+            validate_file_path(
+                if cfg!(windows) {
+                    r"C:\Windows\win.ini"
+                } else {
+                    "/etc/passwd"
+                },
+                d.path()
+            )
+            .unwrap()
+            .starts_with("File path must be relative")
         );
         assert_eq!(validate_file_path("a/b.txt", d.path()), None);
     }

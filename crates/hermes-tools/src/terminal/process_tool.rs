@@ -177,7 +177,11 @@ mod tests {
             call(json!({"action": "submit", "session_id": prefix, "data": "ping"}))
                 .await
                 .unwrap(),
-            r#"{"status": "ok", "bytes_written": 5}"#
+            // "ping" + Enter: `\r`, or `\r\n` on a Windows PTY.
+            format!(
+                r#"{{"status": "ok", "bytes_written": {}}}"#,
+                if cfg!(windows) { 6 } else { 5 }
+            )
         );
         assert!(
             call(json!({"action": "close", "session_id": sid}))

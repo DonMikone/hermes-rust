@@ -18,6 +18,8 @@ pub const GATEWAY_KIND: &str = "hermes-gateway";
 pub const PID_FILENAME: &str = "gateway.pid";
 /// `gateway.lock`.
 pub const LOCK_FILENAME: &str = "gateway.lock";
+/// `_WINDOWS_LOCK_OFFSET`: the byte `gateway.lock` locks on Windows, past the PID record it carries.
+const WINDOWS_LOCK_OFFSET: u64 = 1024 * 1024;
 /// `gateway_state.json`.
 pub const RUNTIME_STATUS_FILE: &str = "gateway_state.json";
 /// Scoped token-lock directory name.
@@ -73,8 +75,8 @@ pub fn pid_namespace_id() -> Option<String> {
 }
 
 /// Per-process start-time fingerprint (`_get_process_start_time`): Linux `/proc/<pid>/stat`
-/// field 22 (ticks since boot); macOS kernel start in centiseconds since the epoch (psutil's
-/// `create_time() * 100`).
+/// field 22 (ticks since boot); macOS and Windows the process start in centiseconds since the
+/// epoch (psutil's `create_time() * 100`).
 pub fn process_start_time(pid: i64) -> Option<i64> {
     #[cfg(target_os = "linux")]
     {
@@ -89,8 +91,12 @@ pub fn process_start_time(pid: i64) -> Option<i64> {
         let secs = info.pbi_start_tvsec as f64 + info.pbi_start_tvusec as f64 / 1e6;
         Some((secs * 100.0).round() as i64)
     }
-    // ponytail: no start-time fingerprint on Windows/other Unix; PID equality decides there.
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    #[cfg(windows)]
+    {
+        hermes_core::windows_process_start_time(pid)
+    }
+    // ponytail: no start-time fingerprint on other Unix; PID equality decides there.
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
     {
         let _ = pid;
         None
@@ -120,12 +126,7 @@ pub fn pid_exists(pid: i64) -> bool {
     }
     #[cfg(windows)]
     {
-        // ponytail: Windows liveness via `tasklist` filter; upgrade to OpenProcess FFI if hot.
-        std::process::Command::new("tasklist")
-            .args(["/FI", &format!("PID eq {pid}"), "/NH"])
-            .output()
-            .map(|o| String::from_utf8_lossy(&o.stdout).contains(&pid.to_string()))
-            .unwrap_or(false)
+        hermes_core::pid_alive(pid)
     }
 }
 
@@ -384,7 +385,7 @@ pub fn acquire_runtime_lock(home: &Path) -> io::Result<Option<RuntimeLock>> {
         use std::os::unix::fs::OpenOptionsExt;
         opts.mode(0o600);
     }
-    let Some(lock) = FileLock::try_lock(opts.open(&path)?)? else {
+    let Some(lock) = FileLock::try_lock_at(opts.open(&path)?, WINDOWS_LOCK_OFFSET)? else {
         return Ok(None);
     };
     let mut file = lock.file();
@@ -417,7 +418,10 @@ pub fn is_runtime_lock_active(home: &Path) -> bool {
     let Ok(file) = OpenOptions::new().read(true).append(true).open(&path) else {
         return path.exists();
     };
-    !matches!(FileLock::try_lock(file), Ok(Some(_)))
+    !matches!(
+        FileLock::try_lock_at(file, WINDOWS_LOCK_OFFSET),
+        Ok(Some(_))
+    )
 }
 
 /// Read `gateway.pid`.

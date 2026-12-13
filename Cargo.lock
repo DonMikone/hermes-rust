@@ -1431,6 +1431,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tracing",
  "tracing-subscriber",
+ "windows-sys 0.61.2",
  "yaml-edit",
  "yaml-rust2",
 ]
@@ -1646,6 +1647,7 @@ dependencies = [
  "tracing",
  "unicode-normalization",
  "uuid",
+ "windows-sys 0.61.2",
  "yaml-rust2",
  "zip",
 ]
