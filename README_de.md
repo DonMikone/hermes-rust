@@ -14,6 +14,7 @@ curl -fsSL https://raw.githubusercontent.com/donmikone/hermes-rust/main/scripts/
 
 ## Inhalt
 
+- [Über das Projekt und Motivation](#über-das-projekt-und-motivation)
 - [Funktionen](#funktionen)
 - [Benchmarks](#benchmarks)
 - [Kompatibilität](#kompatibilität)
@@ -24,6 +25,18 @@ curl -fsSL https://raw.githubusercontent.com/donmikone/hermes-rust/main/scripts/
 - [Fehlerbehebung](#fehlerbehebung)
 - [FAQ](#faq)
 - [Lizenz und Zugehörigkeit](#lizenz-und-zugehörigkeit)
+
+## Über das Projekt und Motivation
+
+[Hermes Agent](https://github.com/NousResearch/hermes-agent) von Nous Research ist ein sich selbst verbessernder persönlicher KI-Agent: Er merkt sich Dinge über dich und seine Umgebung, schreibt und nutzt Skills wieder, spricht über Terminal, Telegram, Discord oder eine API mit dir und führt geplante Aufgaben selbstständig aus. Er ist in Python geschrieben und kommt als rund 230 MB große virtuelle Umgebung, die im Leerlauf etwa 300 MB RAM braucht.
+
+hermes-rs portiert denselben Agenten nach Rust, damit er dort läuft, wo Python zu schwer ist: kleine VPS, Raspberry Pi, Container und Heimserver im Dauerbetrieb. Ziele, in dieser Reihenfolge:
+
+1. **Gleiches Verhalten, gleiche Dateien.** hermes-rs folgt Upstream auf einem festen Commit und liest/schreibt dasselbe Hermes-Home; du kannst zwischen beiden Implementierungen wechseln oder beide parallel nutzen. Abweichungen stehen Zeile für Zeile in [docs/PARITY.md](docs/PARITY.md).
+2. **Geschwindigkeit und Speicher.** Eine statische Binärdatei, Start in Millisekunden, etwa 15–20 MB RSS für das dauerhaft laufende Gateway (siehe [Benchmarks](#benchmarks)).
+3. **Einfacher Betrieb.** Installation per Einzeiler, geführtes `hermes-rs setup`, systemd/launchd-Units über `hermes-rs gateway install` und ein Docker-Image.
+
+Schwere optionale Teile – Web-Dashboard und lokale Spracherkennung – werden erst geladen, wenn du sie aktivierst. Es ist ein inoffizieller Community-Port und nicht mit Nous Research verbunden.
 
 ## Funktionen
 
@@ -540,6 +553,20 @@ StandardError=journal
 [Install]
 WantedBy=default.target
 ```
+
+### Raspberry Pi
+
+Jeder Pi mit **64-Bit**-System (Raspberry Pi OS 64-Bit, Ubuntu Server arm64; Pi 3, 4, 5, Zero 2 W) nutzt den Build `linux_arm64`. Das 32-Bit-Raspberry-Pi-OS wird nicht unterstützt.
+
+```sh
+uname -m          # muss aarch64 ausgeben
+curl -fsSL https://raw.githubusercontent.com/donmikone/hermes-rust/main/scripts/install.sh | sh
+hermes-rs setup
+hermes-rs gateway install      # systemd-User-Service, siehe VPS-Schritte oben
+sudo loginctl enable-linger "$USER"
+```
+
+Das Gateway braucht im Leerlauf etwa 20 MB RSS, ein Pi mit 1 GB hat also reichlich Platz. Lokale Spracherkennung (`hermes-rs stt install`) läuft auf der CPU; `Q4_K_M` ist das kleinste und schnellste Modell.
 
 ### macOS (launchd)
 
