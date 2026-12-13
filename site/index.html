@@ -46,9 +46,9 @@
 <main class="wrap">
   <section aria-labelledby="install">
     <h2 id="install">Install</h2>
-    <p>Linux and macOS:</p>
+    <p>Linux (x86_64, arm64, 32-bit ARMv7 incl. Raspberry Pi OS 32-bit, i686, RISC-V 64) and macOS (Apple Silicon, Intel):</p>
     <pre><code>curl -fsSL https://donmikone.github.io/hermes-rust/install.sh | sh</code></pre>
-    <p>Windows (PowerShell):</p>
+    <p>Windows (x64, ARM64, 32-bit x86; PowerShell):</p>
     <pre><code>irm https://raw.githubusercontent.com/donmikone/hermes-rust/main/scripts/install.ps1 | iex</code></pre>
     <p>Docker:</p>
     <pre><code>docker run -it --rm -v hermes-data:/opt/data ghcr.io/donmikone/hermes-rust:latest setup

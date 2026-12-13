@@ -18,10 +18,14 @@ jobs:
         include:
           - { target: x86_64-unknown-linux-musl, os: ubuntu-latest, goos: linux, goarch: amd64 }
           - { target: aarch64-unknown-linux-musl, os: ubuntu-latest, goos: linux, goarch: arm64 }
+          - { target: armv7-unknown-linux-musleabihf, os: ubuntu-latest, goos: linux, goarch: armv7 }
+          - { target: i686-unknown-linux-musl, os: ubuntu-latest, goos: linux, goarch: "386" }
+          - { target: riscv64gc-unknown-linux-musl, os: ubuntu-latest, goos: linux, goarch: riscv64 }
           - { target: x86_64-apple-darwin, os: macos-latest, goos: darwin, goarch: amd64 }
           - { target: aarch64-apple-darwin, os: macos-latest, goos: darwin, goarch: arm64 }
           - { target: x86_64-pc-windows-msvc, os: windows-latest, goos: windows, goarch: amd64 }
           - { target: aarch64-pc-windows-msvc, os: windows-latest, goos: windows, goarch: arm64 }
+          - { target: i686-pc-windows-msvc, os: windows-latest, goos: windows, goarch: "386" }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -31,6 +35,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.target }}
+      # aws-lc-sys ships prebuilt NASM objects only for x86_64 Windows.
+      - uses: ilammy/setup-nasm@v1
+        if: matrix.target == 'i686-pc-windows-msvc'
       - name: Build (zigbuild)
         if: matrix.goos == 'linux'
         run: |
@@ -106,7 +113,8 @@ jobs:
         run: |
           sha256sum -- * > checksums.txt
           cat checksums.txt
-          [ "$(wc -l < checksums.txt)" -eq 7 ]
+          # 10 binary archives (build matrix) + the webui tarball.
+          [ "$(wc -l < checksums.txt)" -eq 11 ]
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -122,15 +130,16 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          pattern: dist-*-linux-musl
+          pattern: dist-*-linux-musl*
           path: out
           merge-multiple: true
       - name: Unpack binaries
         run: |
           ver="${GITHUB_REF_NAME#v}"
-          for arch in amd64 arm64; do
-            mkdir -p "dist/linux_$arch"
-            tar -xzf "out/hermes-rs_${ver}_linux_${arch}.tar.gz" -C "dist/linux_$arch" hermes-rs
+          # <asset arch>:<docker TARGETARCH>
+          for pair in amd64:amd64 arm64:arm64 armv7:arm 386:386 riscv64:riscv64; do
+            mkdir -p "dist/linux_${pair#*:}"
+            tar -xzf "out/hermes-rs_${ver}_linux_${pair%%:*}.tar.gz" -C "dist/linux_${pair#*:}" hermes-rs
           done
           echo "VERSION=$ver" >> "$GITHUB_ENV"
       - uses: docker/setup-qemu-action@v3
@@ -144,7 +153,7 @@ jobs:
         with:
           context: .
           file: docker/Dockerfile
-          platforms: linux/amd64,linux/arm64
+          platforms: linux/amd64,linux/arm64,linux/arm/v7,linux/386,linux/riscv64
           push: true
           tags: |
             ghcr.io/donmikone/hermes-rust:${{ env.VERSION }}

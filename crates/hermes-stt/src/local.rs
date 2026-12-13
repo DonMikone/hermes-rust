@@ -691,6 +691,18 @@ mod tests {
             e.to_string(),
             "local STT (transcribe.cpp) is not supported on windows aarch64"
         );
+        // 32-bit Pi, i686 and riscv64 release builds: no transcribe.cpp package.
+        for (os, arch) in [
+            ("linux", "arm"),
+            ("linux", "x86"),
+            ("linux", "riscv64"),
+            ("windows", "x86"),
+        ] {
+            assert_eq!(
+                native_package(os, arch).unwrap_err().to_string(),
+                format!("local STT (transcribe.cpp) is not supported on {os} {arch}")
+            );
+        }
         assert_eq!(
             native_url("macos-arm64-metal"),
             "https://github.com/handy-computer/transcribe.cpp/releases/download/v0.6.0/transcribe-native-0.6.0-macos-arm64-metal.tar.gz"

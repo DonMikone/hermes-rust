@@ -117,7 +117,22 @@ Installs to `%LOCALAPPDATA%\hermes-rs\bin` and adds it to the user `PATH`. Suppo
 
 ### Manual download
 
-Release assets: `hermes-rs_<version>_<linux|darwin|windows>_<amd64|arm64>.tar.gz` (Windows: `.zip`), `hermes-rs-webui_<version>.tar.gz` and `checksums.txt`.
+Release assets: `hermes-rs_<version>_<os>_<arch>.tar.gz` (Windows: `.zip`), `hermes-rs-webui_<version>.tar.gz` and `checksums.txt`. Linux builds are static (musl) and run on any distribution.
+
+| OS | `<arch>` | Rust target | Typical hardware |
+|---|---|---|---|
+| `linux` | `amd64` | `x86_64-unknown-linux-musl` | PCs, servers, VPS |
+| `linux` | `arm64` | `aarch64-unknown-linux-musl` | Raspberry Pi 3/4/5 and Zero 2 W (64-bit OS), ARM servers |
+| `linux` | `armv7` | `armv7-unknown-linux-musleabihf` | Raspberry Pi 2/3/4/5 and Zero 2 W with 32-bit Raspberry Pi OS, other ARMv7 boards |
+| `linux` | `386` | `i686-unknown-linux-musl` | 32-bit x86 PCs |
+| `linux` | `riscv64` | `riscv64gc-unknown-linux-musl` | RISC-V boards (VisionFive 2, Milk-V) |
+| `darwin` | `amd64` | `x86_64-apple-darwin` | Intel Macs |
+| `darwin` | `arm64` | `aarch64-apple-darwin` | Apple Silicon Macs |
+| `windows` | `amd64` | `x86_64-pc-windows-msvc` | Windows x64 |
+| `windows` | `arm64` | `aarch64-pc-windows-msvc` | Windows on ARM |
+| `windows` | `386` | `i686-pc-windows-msvc` | 32-bit Windows |
+
+ARMv6 (Raspberry Pi 1 and Zero/Zero W) is not supported.
 
 ```sh
 V=0.1.0; A=hermes-rs_${V}_linux_amd64.tar.gz
@@ -150,7 +165,7 @@ docker run -it --rm -v hermes-data:/opt/data ghcr.io/donmikone/hermes-rust:lates
 docker run -d --name hermes --restart unless-stopped -v hermes-data:/opt/data ghcr.io/donmikone/hermes-rust:latest
 ```
 
-The image (`linux/amd64`, `linux/arm64`) runs as UID 10000 with `HERMES_HOME=/opt/data`; the default command is `gateway run`.
+The image (`linux/amd64`, `linux/arm64`, `linux/arm/v7`, `linux/386`, `linux/riscv64`) runs as UID 10000 with `HERMES_HOME=/opt/data`; the default command is `gateway run`.
 
 ## Onboarding
 
@@ -471,7 +486,7 @@ hermes-rs stt languages
 hermes-rs stt transcribe --input note.ogg --output note.txt --language en
 ```
 
-Downloads the transcribe.cpp v0.6.0 runtime and `cohere-transcribe-2.0-nano-<QUANT>.gguf` to `~/.hermes/cache/stt/` (SHA-256 pinned) and configures it as the upstream command provider, so voice notes in Telegram/Discord are transcribed locally. Requires `ffmpeg`. Supported platforms: Linux x86_64/aarch64, macOS arm64/x86_64, Windows x86_64. Languages: en, fr, de, it, es, pt, el, nl, pl, zh, ja, ko, vi, ar (others → auto-detect).
+Downloads the transcribe.cpp v0.6.0 runtime and `cohere-transcribe-2.0-nano-<QUANT>.gguf` to `~/.hermes/cache/stt/` (SHA-256 pinned) and configures it as the upstream command provider, so voice notes in Telegram/Discord are transcribed locally. Requires `ffmpeg`. Supported platforms: Linux x86_64/aarch64, macOS arm64/x86_64, Windows x86_64 (transcribe.cpp ships no other builds; elsewhere `stt install` reports the platform as unsupported). Languages: en, fr, de, it, es, pt, el, nl, pl, zh, ja, ko, vi, ar (others → auto-detect).
 
 ### Configuration reference `hermes_rs.*`
 
@@ -554,17 +569,17 @@ WantedBy=default.target
 
 ### Raspberry Pi
 
-Any Pi with a **64-bit** OS (Raspberry Pi OS 64-bit, Ubuntu Server arm64; Pi 3, 4, 5, Zero 2 W) uses the `linux_arm64` build. The 32-bit Raspberry Pi OS is not supported.
+Pi 2, 3, 4, 5 and Zero 2 W are supported with both 64-bit and 32-bit Raspberry Pi OS (and Ubuntu Server). The installer picks the build from `uname -m`: `aarch64` uses `linux_arm64`, `armv7l`/`armv8l` (32-bit OS) uses `linux_armv7`. The ARMv6 models Pi 1 and Zero/Zero W (`armv6l`) are not supported.
 
 ```sh
-uname -m          # must print aarch64
+uname -m          # aarch64, armv7l or armv8l
 curl -fsSL https://raw.githubusercontent.com/donmikone/hermes-rust/main/scripts/install.sh | sh
 hermes-rs setup
 hermes-rs gateway install      # systemd user service, see the VPS steps above
 sudo loginctl enable-linger "$USER"
 ```
 
-The gateway idles at about 20 MB RSS, so a 1 GB Pi has plenty of room. Local speech-to-text (`hermes-rs stt install`) runs on the CPU; pick `Q4_K_M` for the smallest and fastest model.
+The gateway idles at about 20 MB RSS, so a 1 GB Pi has plenty of room. Local speech-to-text (`hermes-rs stt install`) runs on the CPU with a 64-bit OS; pick `Q4_K_M` for the smallest and fastest model. On a 32-bit OS use a cloud STT provider (`stt.provider`).
 
 ### macOS (launchd)
 
@@ -720,7 +735,7 @@ hermes-rs and Python Hermes can share one home; just don't run both gateways for
 | `Web UI is disabled …` | `hermes-rs config set hermes_rs.webui.enabled true`. |
 | Port 8642/9119 in use | `hermes-rs dashboard --status` / `--stop`, or change `API_SERVER_PORT` / `--port`. |
 | `run 'hermes-rs stt install'` | The model for `hermes_rs.stt.quant` is missing; install it. |
-| STT not supported on Windows arm64 | Use a cloud STT provider (`stt.provider`). |
+| STT not supported on Windows arm64, 32-bit or RISC-V | Use a cloud STT provider (`stt.provider`). |
 | Anything else | `hermes-rs doctor`, `hermes-rs logs errors`. |
 
 ## FAQ
@@ -733,7 +748,7 @@ hermes-rs and Python Hermes can share one home; just don't run both gateways for
 
 **Which models are supported?** Every provider compiled into upstream's registry with an API key, plus any OpenAI-compatible endpoint (vLLM, llama.cpp, Ollama, LM Studio, …).
 
-**Does it work on Windows?** Yes, x86_64 and arm64 binaries are released; install with `install.ps1`. Local STT needs x86_64.
+**Does it work on Windows?** Yes, x86_64, arm64 and 32-bit x86 binaries are released; install with `install.ps1`. Local STT needs x86_64.
 
 **What about privacy?** Data stays in your Hermes home; only the LLM provider you configure sees prompts. Local STT transcribes voice notes on-device.
 

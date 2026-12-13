@@ -117,16 +117,21 @@ pub fn tail(s: &str, n: usize) -> &str {
 
 /// `_elision_marker(omitted, total)`.
 pub fn elision_marker(omitted: usize, total: usize) -> String {
+    marker(omitted as i64, total as i64)
+}
+
+// i64, not usize: the max-length probe below exceeds `usize` on 32-bit targets.
+fn marker(omitted: i64, total: i64) -> String {
     format!(
         "⟪HERMES-CONTEXT-COMPRESSION: {} of {} chars omitted here by Hermes's context compressor.⟫",
-        hermes_core::group_thousands(omitted as i64),
-        hermes_core::group_thousands(total as i64)
+        hermes_core::group_thousands(omitted),
+        hermes_core::group_thousands(total)
     )
 }
 
 /// `ELISION_MARKER_MAX_LEN`.
 pub static ELISION_MARKER_MAX_LEN: LazyLock<usize> =
-    LazyLock::new(|| clen(&elision_marker(999_999_999_999, 999_999_999_999)));
+    LazyLock::new(|| clen(&marker(999_999_999_999, 999_999_999_999)));
 
 /// `elide(text, limit)`: head + marker, never longer than `limit` (marker alone when it cannot fit).
 pub fn elide(text: &str, limit: usize) -> String {

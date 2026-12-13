@@ -30,6 +30,7 @@
     switch ($cpu) {
         'AMD64' { $arch = 'amd64' }
         'ARM64' { $arch = 'arm64' }
+        'x86' { $arch = '386' }
         default { throw "hermes-rs install: unsupported architecture: $cpu" }
     }
 

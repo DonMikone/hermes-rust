@@ -223,9 +223,9 @@ is a clear bug, the row becomes `skipped: upstream bug <path:line>`.
 | Feature | Status | Upstream @ Pin | Rust-Ort | Notiz |
 |---|---|---|---|---|
 | Single static binary | done | — | root package `hermes-rust` | Go: done. musl targets with mimalloc. |
-| Dockerfile | done | `Dockerfile` | `docker/Dockerfile` | Go: distroless without shell. Here debian:trixie-slim, UID 10000, `HERMES_HOME=/opt/data`, tini. |
+| Dockerfile | done | `Dockerfile` | `docker/Dockerfile` | Go: distroless without shell. Here debian:trixie-slim, UID 10000, `HERMES_HOME=/opt/data`, tini; linux/amd64, arm64, arm/v7, 386, riscv64. |
 | One-line install scripts | done | `scripts/install.sh`, `scripts/install.ps1` | `scripts/` | Go: done. PATH rc edit as upstream; `HERMES_RS_*` env. |
-| Release workflow and CI | done | `.github/workflows/` | `.github/workflows/` | Go: goreleaser. Here cargo-zigbuild + gh release; 6 targets + webui tarball + checksums. |
+| Release workflow and CI | done | `.github/workflows/` | `.github/workflows/` | Go: goreleaser. Here cargo-zigbuild + gh release; 10 targets (linux amd64/arm64/armv7/386/riscv64, darwin amd64/arm64, windows amd64/arm64/386) + webui tarball + checksums. |
 | `update` / `uninstall` commands | out | `hermes_cli/subcommands/update.py`, `hermes_cli/subcommands/uninstall.py` | — | Rerun installer instead. |
 | Homebrew, Scoop, signing, SBOM, crates.io publish | out | — | — | |
 
