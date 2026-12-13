@@ -240,9 +240,10 @@ fn uncaptured_note(nested: &[String]) -> String {
     format!(" [nested git repos not captured: {shown}{more}]")
 }
 
-/// `_too_broad`: `/`, the user's home and every ancestor of it.
+/// `_too_broad`: a filesystem root (`/`; on Windows every drive root, which `/` resolves to on
+/// the current drive), the user's home and every ancestor of it.
 fn too_broad(abs_dir: &Path) -> bool {
-    if abs_dir == Path::new("/") {
+    if abs_dir.parent().is_none() {
         return true;
     }
     let Some(home) = std::env::home_dir().map(|h| normalize(&h)) else {
