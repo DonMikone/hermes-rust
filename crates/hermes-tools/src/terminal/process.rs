@@ -1472,10 +1472,10 @@ mod tests {
     fn watch_pattern_events_and_rate_limit() {
         let d = tempfile::tempdir().unwrap();
         let reg = Arc::new(ProcessRegistry::default());
-        // Alive while the matches are fed: an exited session ignores watch patterns.
-        let s = spawn(&reg, "echo READY; echo READY again; sleep 2", d.path());
+        // Silent and alive while the matches are fed: the reader cannot race the direct feeds, and
+        // an exited session ignores watch patterns.
+        let s = spawn(&reg, "sleep 5", d.path());
         s.set_watch_patterns(vec!["READY".into()]);
-        // The first chunk may already have been read before the patterns were set: feed directly.
         reg.check_watch_patterns(&s, "x READY\n");
         reg.check_watch_patterns(&s, "y READY\n");
         let ev = reg.drain_notifications(None);
@@ -1483,10 +1483,11 @@ mod tests {
         assert_eq!(
             matches.len(),
             1,
-            "second match inside the 15s cooldown is suppressed"
+            "second match inside the 15s cooldown is suppressed (exited={}, events={ev:?})",
+            s.exited()
         );
         assert_eq!(matches[0]["pattern"], "READY");
-        reg.wait(&s.id, Some(5), 180);
+        reg.kill(&s.id, "process.kill");
     }
 
     #[test]
