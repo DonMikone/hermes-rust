@@ -140,12 +140,19 @@ pub fn atomic_write(path: &Path, data: &[u8], mode: Mode) -> io::Result<()> {
     result
 }
 
-/// An exclusive advisory lock (`flock` on Unix, `LockFileEx` on Windows), released by an explicit
-/// unlock on drop: closing the descriptor alone keeps a `flock` alive while a process spawned
-/// concurrently from another thread still holds a duplicate between fork and exec, so the next
-/// taker would spuriously find it busy.
+/// An exclusive advisory lock (`flock` on Unix; on Windows `LockFileEx` on the single byte
+/// upstream's `msvcrt.locking(fd, LK_NBLCK, 1)` takes), released by an explicit unlock on drop:
+/// closing the descriptor alone keeps a `flock` alive while a process spawned concurrently from
+/// another thread still holds a duplicate between fork and exec, so the next taker would
+/// spuriously find it busy.
 #[derive(Debug)]
-pub struct FileLock(File);
+pub struct FileLock {
+    file: File,
+    /// Windows: the locked byte (Windows locks are mandatory, so a lock file that carries a record
+    /// locks past it). Unused by `flock`, which covers the whole file.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    offset: u64,
+}
 
 impl FileLock {
     /// One non-blocking attempt on `file`; `Ok(None)` while another holder has it.
@@ -153,30 +160,108 @@ impl FileLock {
         Self::poll(file, Duration::ZERO, Duration::ZERO)
     }
 
+    /// [`FileLock::try_lock`] taking byte `offset` on Windows (upstream's `_WINDOWS_LOCK_OFFSET`
+    /// for lock files whose record other processes read).
+    pub fn try_lock_at(file: File, offset: u64) -> io::Result<Option<FileLock>> {
+        Self::poll_at(file, offset, Duration::ZERO, Duration::ZERO)
+    }
+
     /// Retry the lock on `file` every `every` until `timeout`; `Ok(None)` once it passes.
     pub fn poll(file: File, timeout: Duration, every: Duration) -> io::Result<Option<FileLock>> {
+        Self::poll_at(file, 0, timeout, every)
+    }
+
+    fn poll_at(
+        file: File,
+        offset: u64,
+        timeout: Duration,
+        every: Duration,
+    ) -> io::Result<Option<FileLock>> {
         let deadline = Instant::now() + timeout;
         loop {
-            match file.try_lock() {
-                Ok(()) => return Ok(Some(FileLock(file))),
-                Err(fs::TryLockError::WouldBlock) if Instant::now() < deadline => {
-                    std::thread::sleep(every)
-                }
-                Err(fs::TryLockError::WouldBlock) => return Ok(None),
-                Err(fs::TryLockError::Error(e)) => return Err(e),
+            if try_lock_byte(&file, offset)? {
+                return Ok(Some(FileLock { file, offset }));
             }
+            if Instant::now() >= deadline {
+                return Ok(None);
+            }
+            std::thread::sleep(every);
         }
     }
 
     /// The locked file (for a lock file that also carries a record).
     pub fn file(&self) -> &File {
-        &self.0
+        &self.file
     }
 }
 
 impl Drop for FileLock {
     fn drop(&mut self) {
-        let _ = self.0.unlock();
+        #[cfg(not(windows))]
+        let _ = self.file.unlock();
+        #[cfg(windows)]
+        {
+            use std::os::windows::io::AsRawHandle;
+            let mut ov = overlapped_at(self.offset);
+            // SAFETY: a valid open handle and a live OVERLAPPED naming the range locked in `poll_at`.
+            unsafe {
+                windows_sys::Win32::Storage::FileSystem::UnlockFileEx(
+                    self.file.as_raw_handle(),
+                    0,
+                    1,
+                    0,
+                    &mut ov,
+                );
+            }
+        }
+    }
+}
+
+/// One non-blocking exclusive attempt; `Ok(false)` while another holder has it.
+#[cfg(not(windows))]
+fn try_lock_byte(file: &File, _offset: u64) -> io::Result<bool> {
+    match file.try_lock() {
+        Ok(()) => Ok(true),
+        Err(fs::TryLockError::WouldBlock) => Ok(false),
+        Err(fs::TryLockError::Error(e)) => Err(e),
+    }
+}
+
+#[cfg(windows)]
+fn overlapped_at(offset: u64) -> windows_sys::Win32::System::IO::OVERLAPPED {
+    // SAFETY: OVERLAPPED is plain data; all-zero is its documented initial state.
+    let mut ov: windows_sys::Win32::System::IO::OVERLAPPED = unsafe { std::mem::zeroed() };
+    ov.Anonymous.Anonymous.Offset = offset as u32;
+    ov.Anonymous.Anonymous.OffsetHigh = (offset >> 32) as u32;
+    ov
+}
+
+#[cfg(windows)]
+fn try_lock_byte(file: &File, offset: u64) -> io::Result<bool> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Foundation::{ERROR_IO_PENDING, ERROR_LOCK_VIOLATION};
+    use windows_sys::Win32::Storage::FileSystem::{
+        LOCKFILE_EXCLUSIVE_LOCK, LOCKFILE_FAIL_IMMEDIATELY, LockFileEx,
+    };
+    let mut ov = overlapped_at(offset);
+    // SAFETY: a valid open handle and a live OVERLAPPED for this synchronous call.
+    let ok = unsafe {
+        LockFileEx(
+            file.as_raw_handle(),
+            LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY,
+            0,
+            1,
+            0,
+            &mut ov,
+        )
+    };
+    if ok != 0 {
+        return Ok(true);
+    }
+    let e = io::Error::last_os_error();
+    match e.raw_os_error() {
+        Some(c) if c == ERROR_LOCK_VIOLATION as i32 || c == ERROR_IO_PENDING as i32 => Ok(false),
+        _ => Err(e),
     }
 }
 

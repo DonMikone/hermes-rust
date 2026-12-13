@@ -1,7 +1,8 @@
 # syntax=docker/dockerfile:1
 # hermes-rs on debian:trixie-slim, layout compatible with the upstream image.
-# The static musl binary comes from the build context, one per arch:
-#   dist/linux_amd64/hermes-rs, dist/linux_arm64/hermes-rs
+# The static musl binary comes from the build context, one per Docker
+# TARGETARCH: dist/linux_{amd64,arm64,arm,386,riscv64}/hermes-rs
+# (linux/arm/v7 uses the armv7 asset).
 FROM debian:trixie-slim
 LABEL org.opencontainers.image.source=https://github.com/donmikone/hermes-rust \
       org.opencontainers.image.licenses=MIT \

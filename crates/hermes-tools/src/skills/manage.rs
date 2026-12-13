@@ -12,6 +12,7 @@ use std::sync::{LazyLock, Mutex};
 use super::usage::{self, SkillLock, skill_file_lock};
 use super::util::*;
 use super::{arg_str as opt_str, guard, ledger, linter};
+use crate::files::safety::posix_normpath;
 use crate::registry::tool_fail as tool_err;
 use hermes_core::pyjson;
 
@@ -1668,7 +1669,7 @@ fn validate_batch_ops(
         let target = if op.action == "create" || full || fp.is_empty() {
             "SKILL.md".to_owned()
         } else {
-            normpath(fp.trim_start_matches('/'))
+            posix_normpath(fp.trim_start_matches('/'))
         };
         let key = (op.name.clone(), target.clone());
         if (matches!(op.action.as_str(), "create" | "write_file" | "remove_file") || full)
@@ -1685,30 +1686,6 @@ fn validate_batch_ops(
         touched.insert(key);
     }
     Ok(out)
-}
-
-/// `posixpath.normpath`.
-fn normpath(p: &str) -> String {
-    let abs = p.starts_with('/');
-    let mut out: Vec<&str> = Vec::new();
-    for part in p.split('/') {
-        match part {
-            "" | "." => {}
-            ".." if out.last().is_some_and(|l| *l != "..") => {
-                out.pop();
-            }
-            ".." if abs => {}
-            other => out.push(other),
-        }
-    }
-    let s = out.join("/");
-    if abs {
-        format!("/{s}")
-    } else if s.is_empty() {
-        ".".into()
-    } else {
-        s
-    }
 }
 
 fn copy_tree(src: &Path, dst: &Path) -> std::io::Result<()> {
@@ -1819,7 +1796,7 @@ fn rollback(
         let written: Vec<String> = applied
             .iter()
             .filter(|(n, a, fp)| n == nm && a == "write_file" && fp.is_some())
-            .map(|(_, _, fp)| normpath(fp.as_deref().unwrap_or("").trim_start_matches('/')))
+            .map(|(_, _, fp)| posix_normpath(fp.as_deref().unwrap_or("").trim_start_matches('/')))
             .collect();
         let res = restore_snapshot(s, find_skill(env, nm), &written).and_then(|_| {
             if let Some((real, data)) = &s.external

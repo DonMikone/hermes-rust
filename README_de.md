@@ -14,6 +14,7 @@ curl -fsSL https://raw.githubusercontent.com/donmikone/hermes-rust/main/scripts/
 
 ## Inhalt
 
+- [Über das Projekt und Motivation](#über-das-projekt-und-motivation)
 - [Funktionen](#funktionen)
 - [Benchmarks](#benchmarks)
 - [Kompatibilität](#kompatibilität)
@@ -24,6 +25,18 @@ curl -fsSL https://raw.githubusercontent.com/donmikone/hermes-rust/main/scripts/
 - [Fehlerbehebung](#fehlerbehebung)
 - [FAQ](#faq)
 - [Lizenz und Zugehörigkeit](#lizenz-und-zugehörigkeit)
+
+## Über das Projekt und Motivation
+
+[Hermes Agent](https://github.com/NousResearch/hermes-agent) von Nous Research ist ein sich selbst verbessernder persönlicher KI-Agent: Er merkt sich Dinge über dich und seine Umgebung, schreibt und nutzt Skills wieder, spricht über Terminal, Telegram, Discord oder eine API mit dir und führt geplante Aufgaben selbstständig aus. Er ist in Python geschrieben und kommt als rund 230 MB große virtuelle Umgebung, die im Leerlauf etwa 300 MB RAM braucht.
+
+hermes-rs portiert denselben Agenten nach Rust, damit er dort läuft, wo Python zu schwer ist: kleine VPS, Raspberry Pi, Container und Heimserver im Dauerbetrieb. Ziele, in dieser Reihenfolge:
+
+1. **Gleiches Verhalten, gleiche Dateien.** hermes-rs folgt Upstream auf einem festen Commit und liest/schreibt dasselbe Hermes-Home; du kannst zwischen beiden Implementierungen wechseln oder beide parallel nutzen. Abweichungen stehen Zeile für Zeile in [docs/PARITY.md](docs/PARITY.md).
+2. **Geschwindigkeit und Speicher.** Eine statische Binärdatei, Start in Millisekunden, etwa 15–20 MB RSS für das dauerhaft laufende Gateway (siehe [Benchmarks](#benchmarks)).
+3. **Einfacher Betrieb.** Installation per Einzeiler, geführtes `hermes-rs setup`, systemd/launchd-Units über `hermes-rs gateway install` und ein Docker-Image.
+
+Schwere optionale Teile – Web-Dashboard und lokale Spracherkennung – werden erst geladen, wenn du sie aktivierst. Es ist ein inoffizieller Community-Port und nicht mit Nous Research verbunden.
 
 ## Funktionen
 
@@ -104,7 +117,22 @@ Installiert nach `%LOCALAPPDATA%\hermes-rs\bin` und ergänzt den Benutzer-`PATH`
 
 ### Manueller Download
 
-Release-Assets: `hermes-rs_<version>_<linux|darwin|windows>_<amd64|arm64>.tar.gz` (Windows: `.zip`), `hermes-rs-webui_<version>.tar.gz` und `checksums.txt`.
+Release-Assets: `hermes-rs_<version>_<os>_<arch>.tar.gz` (Windows: `.zip`), `hermes-rs-webui_<version>.tar.gz` und `checksums.txt`. Die Linux-Builds sind statisch (musl) und laufen auf jeder Distribution.
+
+| OS | `<arch>` | Rust-Target | Typische Hardware |
+|---|---|---|---|
+| `linux` | `amd64` | `x86_64-unknown-linux-musl` | PCs, Server, VPS |
+| `linux` | `arm64` | `aarch64-unknown-linux-musl` | Raspberry Pi 3/4/5 und Zero 2 W (64-Bit-System), ARM-Server |
+| `linux` | `armv7` | `armv7-unknown-linux-musleabihf` | Raspberry Pi 2/3/4/5 und Zero 2 W mit 32-Bit-Raspberry-Pi-OS, andere ARMv7-Boards |
+| `linux` | `386` | `i686-unknown-linux-musl` | 32-Bit-x86-PCs |
+| `linux` | `riscv64` | `riscv64gc-unknown-linux-musl` | RISC-V-Boards (VisionFive 2, Milk-V) |
+| `darwin` | `amd64` | `x86_64-apple-darwin` | Intel-Macs |
+| `darwin` | `arm64` | `aarch64-apple-darwin` | Apple-Silicon-Macs |
+| `windows` | `amd64` | `x86_64-pc-windows-msvc` | Windows x64 |
+| `windows` | `arm64` | `aarch64-pc-windows-msvc` | Windows on ARM |
+| `windows` | `386` | `i686-pc-windows-msvc` | 32-Bit-Windows |
+
+ARMv6 (Raspberry Pi 1 und Zero/Zero W) wird nicht unterstützt.
 
 ```sh
 V=0.1.0; A=hermes-rs_${V}_linux_amd64.tar.gz
@@ -137,7 +165,7 @@ docker run -it --rm -v hermes-data:/opt/data ghcr.io/donmikone/hermes-rust:lates
 docker run -d --name hermes --restart unless-stopped -v hermes-data:/opt/data ghcr.io/donmikone/hermes-rust:latest
 ```
 
-Das Image (`linux/amd64`, `linux/arm64`) läuft als UID 10000 mit `HERMES_HOME=/opt/data`; Standardbefehl ist `gateway run`.
+Das Image (`linux/amd64`, `linux/arm64`, `linux/arm/v7`, `linux/386`, `linux/riscv64`) läuft als UID 10000 mit `HERMES_HOME=/opt/data`; Standardbefehl ist `gateway run`.
 
 ## Onboarding
 
@@ -460,7 +488,7 @@ hermes-rs stt languages
 hermes-rs stt transcribe --input notiz.ogg --output notiz.txt --language de
 ```
 
-Lädt die transcribe.cpp-v0.6.0-Laufzeit und `cohere-transcribe-2.0-nano-<QUANT>.gguf` nach `~/.hermes/cache/stt/` (SHA-256 gepinnt) und richtet sie als Upstream-Command-Provider ein, sodass Sprachnachrichten aus Telegram/Discord lokal transkribiert werden. Benötigt `ffmpeg`. Plattformen: Linux x86_64/aarch64, macOS arm64/x86_64, Windows x86_64. Sprachen: en, fr, de, it, es, pt, el, nl, pl, zh, ja, ko, vi, ar (andere → automatische Erkennung).
+Lädt die transcribe.cpp-v0.6.0-Laufzeit und `cohere-transcribe-2.0-nano-<QUANT>.gguf` nach `~/.hermes/cache/stt/` (SHA-256 gepinnt) und richtet sie als Upstream-Command-Provider ein, sodass Sprachnachrichten aus Telegram/Discord lokal transkribiert werden. Benötigt `ffmpeg`. Plattformen: Linux x86_64/aarch64, macOS arm64/x86_64, Windows x86_64 (transcribe.cpp liefert keine anderen Builds; anderswo meldet `stt install` die Plattform als nicht unterstützt). Sprachen: en, fr, de, it, es, pt, el, nl, pl, zh, ja, ko, vi, ar (andere → automatische Erkennung).
 
 ### Konfigurationsreferenz `hermes_rs.*`
 
@@ -540,6 +568,20 @@ StandardError=journal
 [Install]
 WantedBy=default.target
 ```
+
+### Raspberry Pi
+
+Pi 2, 3, 4, 5 und Zero 2 W werden mit 64-Bit- und 32-Bit-Raspberry-Pi-OS (und Ubuntu Server) unterstützt. Der Installer wählt den Build anhand von `uname -m`: `aarch64` nutzt `linux_arm64`, `armv7l`/`armv8l` (32-Bit-System) nutzt `linux_armv7`. Die ARMv6-Modelle Pi 1 und Zero/Zero W (`armv6l`) werden nicht unterstützt.
+
+```sh
+uname -m          # aarch64, armv7l oder armv8l
+curl -fsSL https://raw.githubusercontent.com/donmikone/hermes-rust/main/scripts/install.sh | sh
+hermes-rs setup
+hermes-rs gateway install      # systemd-User-Service, siehe VPS-Schritte oben
+sudo loginctl enable-linger "$USER"
+```
+
+Das Gateway braucht im Leerlauf etwa 20 MB RSS, ein Pi mit 1 GB hat also reichlich Platz. Lokale Spracherkennung (`hermes-rs stt install`) läuft mit 64-Bit-System auf der CPU; `Q4_K_M` ist das kleinste und schnellste Modell. Auf einem 32-Bit-System einen Cloud-STT-Provider nutzen (`stt.provider`).
 
 ### macOS (launchd)
 
@@ -695,7 +737,7 @@ hermes-rs und Python-Hermes können sich ein Home teilen; nur nicht beide Gatewa
 | `Web UI is disabled …` | `hermes-rs config set hermes_rs.webui.enabled true`. |
 | Port 8642/9119 belegt | `hermes-rs dashboard --status` / `--stop`, oder `API_SERVER_PORT` / `--port` ändern. |
 | `run 'hermes-rs stt install'` | Das Modell zu `hermes_rs.stt.quant` fehlt; installieren. |
-| STT auf Windows arm64 nicht unterstützt | Einen Cloud-STT-Provider nutzen (`stt.provider`). |
+| STT auf Windows arm64, 32-Bit oder RISC-V nicht unterstützt | Einen Cloud-STT-Provider nutzen (`stt.provider`). |
 | Alles andere | `hermes-rs doctor`, `hermes-rs logs errors`. |
 
 ## FAQ
@@ -708,7 +750,7 @@ hermes-rs und Python-Hermes können sich ein Home teilen; nur nicht beide Gatewa
 
 **Welche Modelle werden unterstützt?** Jeder in Upstreams Registry einkompilierte Provider mit API-Key, dazu jeder OpenAI-kompatible Endpunkt (vLLM, llama.cpp, Ollama, LM Studio, …).
 
-**Läuft es unter Windows?** Ja, es gibt x86_64- und arm64-Binaries; Installation mit `install.ps1`. Lokales STT braucht x86_64.
+**Läuft es unter Windows?** Ja, es gibt x86_64-, arm64- und 32-Bit-x86-Binaries; Installation mit `install.ps1`. Lokales STT braucht x86_64.
 
 **Wie steht es um den Datenschutz?** Die Daten bleiben im Hermes-Home; nur der konfigurierte LLM-Provider sieht die Prompts. Lokales STT transkribiert Sprachnachrichten auf dem Gerät.
 

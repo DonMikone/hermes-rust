@@ -80,6 +80,7 @@ fn jobs_lock_is_a_cross_process_flock() {
     let foreign = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
+        .read(true)
         .open(h.store.cron_dir().join(".jobs.lock"))
         .unwrap();
     foreign.lock().unwrap();

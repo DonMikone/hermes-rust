@@ -1131,6 +1131,8 @@ ExecReload=/bin/kill -USR1 $MAINPID\nTimeoutStopSec=70\nStandardOutput=journal\n
         );
     }
 
+    // launchd is macOS-only; the plist joins its log paths with the host separator.
+    #[cfg(unix)]
     #[test]
     fn launchd_plist_runs_the_binary_with_profile() {
         let p = generate_launchd_plist(&spec(

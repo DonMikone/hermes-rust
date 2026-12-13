@@ -350,11 +350,18 @@ pub fn freeze_digest(path: &str, cwd: Option<&Path>, adding: bool) -> Result<Str
 
 /// `run_gate`: `(passed, exit_code, output_tail)`; a timeout kills the process and is exit -1.
 pub async fn run_gate(gate: &GoalGate, cwd: Option<&Path>) -> (bool, i64, String) {
-    let mut cmd = if cfg!(windows) {
-        let mut c = tokio::process::Command::new("cmd");
-        c.arg("/C").arg(&gate.command);
+    // `subprocess.run(shell=True)`: `sh -c <cmd>`; on Windows `%COMSPEC% /c "<cmd>"` verbatim
+    // (cmd.exe does not understand the `\"` escapes of the default argument quoting).
+    #[cfg(windows)]
+    let mut cmd = {
+        let mut c = tokio::process::Command::new(
+            std::env::var_os("COMSPEC").unwrap_or_else(|| "cmd.exe".into()),
+        );
+        c.raw_arg(format!("/c \"{}\"", gate.command));
         c
-    } else {
+    };
+    #[cfg(not(windows))]
+    let mut cmd = {
         let mut c = tokio::process::Command::new("sh");
         c.arg("-c").arg(&gate.command);
         c
@@ -388,8 +395,14 @@ pub async fn run_gate(gate: &GoalGate, cwd: Option<&Path>) -> (bool, i64, String
             let secs = gate.timeout_seconds.max(1) as u64;
             match tokio::time::timeout(Duration::from_secs(secs), child.wait_with_output()).await {
                 Ok(Ok(o)) => {
-                    let mut combined = String::from_utf8_lossy(&o.stdout).into_owned();
-                    let err = String::from_utf8_lossy(&o.stderr);
+                    // `text=True`: universal newlines (`\r\n` and `\r` read as `\n`, e.g. cmd.exe).
+                    let text = |b: &[u8]| {
+                        String::from_utf8_lossy(b)
+                            .replace("\r\n", "\n")
+                            .replace('\r', "\n")
+                    };
+                    let mut combined = text(&o.stdout);
+                    let err = text(&o.stderr);
                     if !err.is_empty() {
                         combined.push('\n');
                         combined.push_str(&err);
@@ -2325,13 +2338,19 @@ mod tests {
         let (_d, s) = store();
         let mut m = GoalManager::new(s, "a", 5, env(Ok("{\"verdict\":\"done\"}")));
         m.set("g", None, None).unwrap();
-        m.add_gate("echo boom; exit 3", &[]).unwrap();
+        // Gates run through the platform shell (`sh -c` / `cmd /c`, like `shell=True`).
+        let cmd = if cfg!(windows) {
+            "echo boom& exit 3"
+        } else {
+            "echo boom; exit 3"
+        };
+        m.add_gate(cmd, &[]).unwrap();
         let d = m.evaluate_after_turn("all done", &[], 0).await;
         assert_eq!(d.verdict, "gate_failed");
         assert!(d.should_continue);
         assert_eq!(
             d.message,
-            "✗ Quality gate failed (exit 3; 1/5 turns, attempt 1/3): $ echo boom; exit 3"
+            format!("✗ Quality gate failed (exit 3; 1/5 turns, attempt 1/3): $ {cmd}")
         );
         assert!(
             d.continuation_prompt
@@ -2340,7 +2359,7 @@ mod tests {
         );
         assert_eq!(
             m.render_gates(),
-            "- 1. $ echo boom; exit 3 ✗ failing (exit 3, attempt 1/3)"
+            format!("- 1. $ {cmd} ✗ failing (exit 3, attempt 1/3)")
         );
     }
 

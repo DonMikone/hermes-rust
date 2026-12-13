@@ -172,8 +172,10 @@ fn view_preprocesses_template_vars() {
     let out: Value = serde_json::from_str(&skill_view(&env, "deploy", None, true)).unwrap();
     let content = out["content"].as_str().unwrap();
     assert!(content.contains("in session s."), "{content}");
+    // `${HERMES_SKILL_DIR}` is the host path of the skill directory; the skill text adds `/run.sh`.
+    let dir = home.join("skills").join("ops").join("deploy");
     assert!(
-        content.contains(&format!("{}/skills/ops/deploy/run.sh", home.display())),
+        content.contains(&format!("{}/run.sh", dir.display())),
         "{content}"
     );
 }

@@ -580,9 +580,7 @@ fn xlsx(data: &[u8]) -> Result<String, String> {
         } else {
             format!("xl/{target}")
         };
-        let part = super::safety::normpath(std::path::Path::new(&raw))
-            .to_string_lossy()
-            .into_owned();
+        let part = super::safety::posix_normpath(&raw);
         if matches!(sheet.attr("state"), Some("hidden" | "veryHidden")) || !names.contains(&part) {
             continue;
         }

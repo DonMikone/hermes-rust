@@ -2,6 +2,8 @@
 //! `terminal_tool_result.py`): foreground execution on the local or Docker backend, tracked
 //! background processes, approval guards, output truncation/redaction and hints.
 
+#[cfg(windows)]
+mod conpty;
 pub mod env;
 pub mod guards;
 pub mod process;
@@ -855,7 +857,8 @@ mod tests {
         assert_eq!(r["output"], "hi");
         assert_eq!(r["exit_code"], 0);
         assert!(r["error"].is_null());
-        assert!(r["cwd"].as_str().unwrap().ends_with("/sub"));
+        // A host path (native on Windows); the shell's `pwd` below keeps its own spelling.
+        assert!(Path::new(r["cwd"].as_str().unwrap()).ends_with("sub"));
         let r = run(&c, json!({"command": "pwd"})).await;
         assert!(r["output"].as_str().unwrap().ends_with("/sub"));
         let r = run(&c, json!({"command": "grep nope /dev/null"})).await;

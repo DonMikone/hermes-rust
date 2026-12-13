@@ -240,9 +240,10 @@ fn uncaptured_note(nested: &[String]) -> String {
     format!(" [nested git repos not captured: {shown}{more}]")
 }
 
-/// `_too_broad`: `/`, the user's home and every ancestor of it.
+/// `_too_broad`: a filesystem root (`/`; on Windows every drive root, which `/` resolves to on
+/// the current drive), the user's home and every ancestor of it.
 fn too_broad(abs_dir: &Path) -> bool {
-    if abs_dir == Path::new("/") {
+    if abs_dir.parent().is_none() {
         return true;
     }
     let Some(home) = std::env::home_dir().map(|h| normalize(&h)) else {
@@ -1639,9 +1640,16 @@ mod tests {
                 .starts_with("File path escapes the working directory")
         );
         assert!(
-            validate_file_path("/etc/passwd", d.path())
-                .unwrap()
-                .starts_with("File path must be relative")
+            validate_file_path(
+                if cfg!(windows) {
+                    r"C:\Windows\win.ini"
+                } else {
+                    "/etc/passwd"
+                },
+                d.path()
+            )
+            .unwrap()
+            .starts_with("File path must be relative")
         );
         assert_eq!(validate_file_path("a/b.txt", d.path()), None);
     }

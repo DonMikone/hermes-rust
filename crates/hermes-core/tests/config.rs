@@ -25,6 +25,17 @@ fn saved(h: &Path) -> Value {
     yaml11::parse(&fs::read_to_string(h.join("config.yaml")).unwrap()).unwrap()
 }
 
+/// The user-profile variable every platform sets (`${HOME}` is unset on Windows).
+const HOME_VAR: &str = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+
+fn home_ref() -> String {
+    format!("${{{HOME_VAR}}}")
+}
+
+fn home_val() -> String {
+    std::env::var(HOME_VAR).unwrap()
+}
+
 fn set(h: &Path, key: &str, value: &str) -> config::CmdOutput {
     config::set_value(h, key, value, false)
 }
@@ -121,7 +132,10 @@ fn test_load() {
     let h = home();
     write_cfg(
         h.path(),
-        "_config_version: 5\nmodel:\n  default: claude-opus-5-5\n  provider: anthropic\nproviders:\n  local:\n    base_url: ${HOME}/v1\nagent: null\ncustom_section: {keep: true}\n",
+        &format!(
+            "_config_version: 5\nmodel:\n  default: claude-opus-5-5\n  provider: anthropic\nproviders:\n  local:\n    base_url: {}/v1\nagent: null\ncustom_section: {{keep: true}}\n",
+            home_ref()
+        ),
     );
     let loaded = config::load(h.path()).unwrap();
     let c = loaded.config;
@@ -129,7 +143,7 @@ fn test_load() {
     assert_eq!(c.get_str("model.default"), Some("claude-opus-5-5"));
     assert_eq!(
         c.get_str("providers.local.base_url").unwrap(),
-        format!("{}/v1", std::env::var("HOME").unwrap())
+        format!("{}/v1", home_val())
     );
     assert!(
         c.get("agent.max_turns").is_some(),
@@ -417,7 +431,10 @@ fn save_restores_env_templates_for_unchanged_values() {
     let h = home();
     write_cfg(
         h.path(),
-        "providers:\n  p:\n    base_url: ${HOME}/x\n    api_key: plain\n",
+        &format!(
+            "providers:\n  p:\n    base_url: {}/x\n    api_key: plain\n",
+            home_ref()
+        ),
     );
     let loaded = config::load(h.path()).unwrap();
     let mut tree = loaded.config.tree.clone();
@@ -430,7 +447,10 @@ fn save_restores_env_templates_for_unchanged_values() {
     tree["providers"]["p"]["api_key"] = json!("changed");
     config::save(h.path(), &tree, &loaded.state).unwrap();
     let on_disk = saved(h.path());
-    assert_eq!(on_disk["providers"]["p"]["base_url"], json!("${HOME}/x"));
+    assert_eq!(
+        on_disk["providers"]["p"]["base_url"],
+        json!(format!("{}/x", home_ref()))
+    );
     assert_eq!(on_disk["providers"]["p"]["api_key"], json!("changed"));
 }
 
@@ -1015,12 +1035,15 @@ fn effective_is_user_plus_env_with_no_defaults() {
     let h = home();
     write_cfg(
         h.path(),
-        "agent: fast\nprovider: openrouter\ncustom:\n  home: ${HOME}\n",
+        &format!(
+            "agent: fast\nprovider: openrouter\ncustom:\n  home: {}\n",
+            home_ref()
+        ),
     );
     let eff = config::load_user_config_effective(h.path(), false, true).unwrap();
     assert_eq!(
         Value::Object(eff.clone())["custom"]["home"],
-        json!(std::env::var("HOME").unwrap())
+        json!(home_val())
     );
     assert_eq!(eff["agent"], json!({}));
     assert_eq!(eff["model"], json!({"provider": "openrouter"}));

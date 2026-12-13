@@ -52,7 +52,16 @@ esac
 case "$(uname -m)" in
 	x86_64 | amd64) arch=amd64 ;;
 	aarch64 | arm64) arch=arm64 ;;
+	# armv8l: 32-bit userspace on an ARMv8 CPU, runs armv7 code.
+	armv7l | armv7 | armv8l) arch=armv7 ;;
+	armv6l | armv6 | armv5*) die "unsupported architecture: $(uname -m) (32-bit ARM builds need ARMv7 or newer, e.g. Raspberry Pi 2 and later; Pi 1 and Zero are not supported)" ;;
+	i386 | i686) arch=386 ;;
+	riscv64) arch=riscv64 ;;
 	*) die "unsupported architecture: $(uname -m)" ;;
+esac
+case "$os/$arch" in
+	linux/* | darwin/amd64 | darwin/arm64) ;;
+	*) die "unsupported platform: $os $(uname -m)" ;;
 esac
 
 version="${HERMES_RS_VERSION:-}"

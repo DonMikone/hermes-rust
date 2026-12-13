@@ -829,6 +829,53 @@ fn sq(s: &str) -> String {
     s.replace('\'', "'\\''")
 }
 
+/// `_bash_safe_path`: a Windows path as Git Bash spells it (`C:\Users\x` → `/c/Users/x`; other
+/// backslashes become `/`, which bash would otherwise eat).
+fn bash_path(p: &str) -> String {
+    let b = p.as_bytes();
+    if b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':' {
+        let tail = p[2..].trim_start_matches(['\\', '/']).replace('\\', "/");
+        format!("/{}/{tail}", (b[0] as char).to_ascii_lowercase())
+    } else {
+        p.replace('\\', "/")
+    }
+}
+
+/// `_msys_to_windows_path`: `/c/Users/x`, `/cygdrive/c/x` or `/mnt/c/x` → `C:\Users\x`, so the
+/// cwd Git Bash reports is a path this process can use; other paths unchanged.
+fn native_path(p: &str) -> String {
+    let drive = |r: &str| {
+        let d = r.chars().next().filter(char::is_ascii_alphabetic)?;
+        let tail = &r[1..];
+        if !(tail.is_empty() || tail.starts_with('/')) {
+            return None;
+        }
+        let tail = if tail.is_empty() {
+            "\\".to_owned()
+        } else {
+            tail.replace('/', "\\")
+        };
+        Some(format!("{}:{tail}", d.to_ascii_uppercase()))
+    };
+    p.strip_prefix('/')
+        .and_then(|r| {
+            ["cygdrive/", "mnt/"]
+                .iter()
+                .find_map(|pre| r.strip_prefix(pre).and_then(drive))
+                .or_else(|| drive(r))
+        })
+        .unwrap_or_else(|| p.to_owned())
+}
+
+/// A cwd as this process opens it (Windows: Git Bash spellings made native).
+fn host_cwd(cwd: &str) -> std::borrow::Cow<'_, str> {
+    if cfg!(windows) {
+        native_path(cwd).into()
+    } else {
+        cwd.into()
+    }
+}
+
 fn task_file_name(task: &str) -> String {
     let clean: String = task
         .chars()
@@ -870,7 +917,10 @@ pub fn execute(ctx: &ToolCtx, backend: &Backend, req: &ExecRequest) -> std::io::
             .into_owned(),
         Backend::Docker(_) => format!("/tmp/hermes-snap-{session}.sh"),
     };
-    let qcwd = format!("'{}'", sq(req.cwd));
+    // Git Bash on Windows: paths inside the script in its spelling, reported cwds back in ours.
+    let msys = cfg!(windows) && matches!(backend, Backend::Local);
+    let shell_path = |p: &str| if msys { bash_path(p) } else { p.to_owned() };
+    let qcwd = format!("'{}'", sq(&shell_path(req.cwd)));
     let cd = if req.allow_cwd_fallback {
         format!(
             "builtin cd -- {qcwd} 2>/dev/null || {{ __hermes_d={qcwd}\nwhile [ -n \"$__hermes_d\" ] && ! builtin cd -- \"$__hermes_d\" 2>/dev/null; do\n  case $__hermes_d in /*/*|[!/]*/*) __hermes_d=${{__hermes_d%/*}};; /?*) __hermes_d=/;; *) __hermes_d=;; esac\ndone\n[ -n \"$__hermes_d\" ] || builtin cd -- \"$HOME\" 2>/dev/null || builtin cd / || exit 126\nprintf '\\n{fb_marker}%s{fb_marker}\\n' \"$(pwd -P)\"; }}"
@@ -878,7 +928,7 @@ pub fn execute(ctx: &ToolCtx, backend: &Backend, req: &ExecRequest) -> std::io::
     } else {
         format!("builtin cd -- {qcwd} || exit 126")
     };
-    let qsnap = format!("'{}'", sq(&snap));
+    let qsnap = format!("'{}'", sq(&shell_path(&snap)));
     let mut script = String::from("exec 2>&1\n");
     if req.persistent {
         script.push_str(&format!(
@@ -912,11 +962,12 @@ pub fn execute(ctx: &ToolCtx, backend: &Backend, req: &ExecRequest) -> std::io::
             script = format!("[ -r {qsnap} ] || builtin export -p > {qsnap} 2>/dev/null\n{script}");
             argv.extend(["bash".into(), "-l".into(), "-c".into(), script]);
         } else {
+            let cwd = host_cwd(req.cwd);
             let mut init = Command::new("bash");
             init.args(["-l", "-c", &format!("builtin export -p | command grep -v -E '^declare -x (PWD|OLDPWD|SHLVL|_)=' > {qsnap}")])
                 .env_clear()
                 .envs(local_child_env(ctx))
-                .current_dir(if Path::new(req.cwd).is_dir() { req.cwd } else { "/" });
+                .current_dir(if Path::new(cwd.as_ref()).is_dir() { cwd.as_ref() } else { "/" });
             let _ = std::fs::create_dir_all(hermes_core::home::scratch_dir(&ctx.home));
             let _ = run_capture(&mut init, Duration::from_secs(10));
             argv.extend(["bash".into(), "-c".into(), script]);
@@ -939,13 +990,14 @@ pub fn execute(ctx: &ToolCtx, backend: &Backend, req: &ExecRequest) -> std::io::
     }
     // Strip control markers.
     if let Some((before, cwd, after)) = split_marker(&result.output, &marker) {
-        result.cwd = Some(cwd);
+        result.cwd = Some(if msys { native_path(&cwd) } else { cwd });
         result.output = before + &after;
     }
     if req.allow_cwd_fallback
         && let Some((before, used, after)) = split_marker(&result.output, &fb_marker)
     {
         result.output = before + &after;
+        let used = if msys { native_path(&used) } else { used };
         result.cwd_fallback = Some((req.cwd.to_owned(), used));
     }
     Ok(result)
@@ -985,8 +1037,9 @@ fn spawn_and_wait(
     match backend {
         Backend::Local => {
             cmd.env_clear().envs(local_child_env(ctx));
-            if Path::new(req.cwd).is_dir() {
-                cmd.current_dir(req.cwd);
+            let cwd = host_cwd(req.cwd);
+            if Path::new(cwd.as_ref()).is_dir() {
+                cmd.current_dir(cwd.as_ref());
             }
         }
         Backend::Docker(d) => {
@@ -1096,13 +1149,25 @@ fn exit_code(st: std::process::ExitStatus) -> i64 {
     st.code().map_or(-1, i64::from)
 }
 
+/// `_kill_process_windows`: `taskkill /T /F` ends the process and everything it started.
+#[cfg(windows)]
+pub(crate) fn taskkill_tree(pid: u32) {
+    let _ = Command::new("taskkill")
+        .args(["/T", "/F", "/PID", &pid.to_string()])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+}
+
+#[cfg(windows)]
 fn kill_group(pid: u32) {
-    for sig in ["-TERM", "-KILL"] {
-        let _ = Command::new("kill")
-            .args([sig, &format!("-{pid}")])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
+    taskkill_tree(pid);
+}
+
+#[cfg(not(windows))]
+fn kill_group(pid: u32) {
+    for force in [false, true] {
+        hermes_core::signal_tree(pid, force);
         std::thread::sleep(Duration::from_millis(200));
     }
 }
@@ -1188,7 +1253,10 @@ mod tests {
         assert_eq!(r.output, "hi\n");
         assert_eq!(r.returncode, 0);
         let observed = r.cwd.unwrap();
-        assert!(observed.ends_with("/sub"), "{observed}");
+        assert_eq!(
+            std::fs::canonicalize(&observed).unwrap(),
+            std::fs::canonicalize(&sub).unwrap()
+        );
         let r2 = execute(
             &c,
             &Backend::Local,
@@ -1207,10 +1275,9 @@ mod tests {
         let r = execute(&c, &Backend::Local, &req("pwd -P", &gone)).unwrap();
         let (requested, used) = r.cwd_fallback.unwrap();
         assert_eq!(requested, gone);
-        assert!(
-            gone.starts_with(&used)
-                || used == std::fs::canonicalize(d.path()).unwrap().to_string_lossy()
-        );
+        // The nearest existing ancestor: the temp dir itself (resolved, as `pwd -P` reports it).
+        let canon = |p: &str| std::fs::canonicalize(p).unwrap();
+        assert_eq!(canon(&used), std::fs::canonicalize(d.path()).unwrap());
         let mut q = req("sleep 5", "/");
         q.timeout = 1;
         let r = execute(&c, &Backend::Local, &q).unwrap();
@@ -1219,6 +1286,21 @@ mod tests {
         let mut q = req("pwd", &gone);
         q.allow_cwd_fallback = false;
         assert_eq!(execute(&c, &Backend::Local, &q).unwrap().returncode, 126);
+    }
+
+    // Upstream `test_local_env_windows_msys.py`: the Git Bash ↔ Windows path spellings.
+    #[test]
+    fn git_bash_path_translation() {
+        assert_eq!(bash_path(r"C:\Users\x"), "/c/Users/x");
+        assert_eq!(bash_path("D:/a b/c"), "/d/a b/c");
+        assert_eq!(bash_path(r"C:\"), "/c/");
+        assert_eq!(bash_path(r"rel\dir"), "rel/dir");
+        assert_eq!(native_path("/c/Users/x"), r"C:\Users\x");
+        assert_eq!(native_path("/cygdrive/d/x"), r"D:\x");
+        assert_eq!(native_path("/mnt/c"), r"C:\");
+        assert_eq!(native_path("/c"), r"C:\");
+        assert_eq!(native_path("/home/me"), "/home/me");
+        assert_eq!(native_path(r"C:\Users\x"), r"C:\Users\x");
     }
 
     #[test]

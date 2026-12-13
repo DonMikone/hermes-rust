@@ -442,10 +442,11 @@ impl Resolver {
             expanded = format!("{profile}{}", &expanded[1..]);
         }
         let env_path = PathBuf::from(expanded);
+        // The rules of the platform being resolved, not of this host.
         let absolute = if windows {
             is_windows_absolute(&env_path)
         } else {
-            env_path.is_absolute()
+            env_path.to_string_lossy().starts_with('/')
         };
         absolute.then(|| hermes_root_of(&native, Some(&env_path)))
     }

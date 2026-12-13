@@ -36,8 +36,8 @@ pub fn machine_id() -> String {
     }
 }
 
-/// `get_process_start_time`: Linux `/proc/<pid>/stat` field 22 (clock ticks); macOS the kernel
-/// start time in centiseconds (psutil `create_time(monotonic=True)` × 100); `None` elsewhere.
+/// `get_process_start_time`: Linux `/proc/<pid>/stat` field 22 (clock ticks); macOS and Windows
+/// the start time in centiseconds (psutil `create_time()` × 100); `None` elsewhere.
 pub fn process_start_time(pid: u32) -> Option<i64> {
     #[cfg(target_os = "linux")]
     {
@@ -66,7 +66,11 @@ pub fn process_start_time(pid: u32) -> Option<i64> {
         let secs = info.pbi_start_tvsec as f64 + info.pbi_start_tvusec as f64 / 1e6;
         Some((secs * 100.0).round() as i64)
     }
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    #[cfg(windows)]
+    {
+        hermes_core::windows_process_start_time(i64::from(pid))
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
     {
         let _ = pid;
         None

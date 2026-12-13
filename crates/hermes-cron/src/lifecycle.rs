@@ -371,8 +371,9 @@ mod tests {
                 .unwrap_err()
                 .starts_with("Interpreter must be an absolute")
         );
+        let missing = std::env::temp_dir().join("hermes-no-such-dir/python3");
         assert!(
-            resolve_cron_interpreter("/nonexistent/python3")
+            resolve_cron_interpreter(&missing.to_string_lossy())
                 .unwrap_err()
                 .starts_with("Interpreter not found")
         );
