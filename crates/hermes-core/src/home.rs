@@ -1052,6 +1052,20 @@ pub fn mkdir_under_hermes_home(path: &Path, default_root: &Path) -> Result<(), H
     }
 }
 
+/// `mkdir_under_hermes_home(dir)` against the process root, as an `io::Result`.
+pub fn mkdir_under_process_home(dir: &Path) -> io::Result<()> {
+    mkdir_under_hermes_home(dir, &Resolver::process().default_root())
+        .map_err(|e| io::Error::other(e.to_string()))
+}
+
+/// [`mkdir_under_process_home`] for the parent of a file about to be written.
+pub fn mkdir_parent_under_hermes_home(path: &Path) -> io::Result<()> {
+    match path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        Some(dir) => mkdir_under_process_home(dir),
+        None => Ok(()),
+    }
+}
+
 static ENSURED: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
 
 /// Ensure the home skeleton and SOUL.md seed (`ensure_hermes_home`), memoized per path.

@@ -170,7 +170,7 @@ impl Okf {
     /// Open (creating) the bundle at `root`.
     pub fn open(root: &Path) -> io::Result<Okf> {
         for t in [Target::Memory, Target::User] {
-            fs::create_dir_all(root.join(folder(t)))?;
+            hermes_core::home::mkdir_under_process_home(&root.join(folder(t)))?;
         }
         let okf = Okf {
             root: root.to_path_buf(),

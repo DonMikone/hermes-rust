@@ -71,6 +71,7 @@ fn store_blob(env: &Env, data: &[u8]) -> std::io::Result<String> {
     let digest = hermes_core::sha256_hex(data);
     let dest = blobs_dir(env).join(&digest);
     if !dest.exists() {
+        hermes_core::home::mkdir_parent_under_hermes_home(&dest)?;
         atomic_write(&dest, data, Mode::Preserve)?;
     }
     Ok(digest)

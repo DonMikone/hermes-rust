@@ -34,7 +34,7 @@ jobs:
       - name: Build (zigbuild)
         if: matrix.goos == 'linux'
         run: |
-          pip install ziglang
+          python3 -m pip install --user --break-system-packages ziglang
           cargo install --locked cargo-zigbuild
           cargo zigbuild --release --locked --target ${{ matrix.target }}
       - name: Build

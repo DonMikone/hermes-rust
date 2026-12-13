@@ -2,7 +2,7 @@
 
 Run from the upstream checkout with its venv:
   cd /tmp/hermes-upstream && /tmp/hermes-py/bin/python \
-    /Users/mike/Development/hermes-rust/crates/hermes-agent/tests/fixtures/dump_compress.py
+    crates/hermes-agent/tests/fixtures/dump_compress.py
 """
 
 import copy

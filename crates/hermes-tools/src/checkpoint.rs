@@ -11,7 +11,7 @@
 
 use hermes_core::Config;
 use hermes_core::fnmatch::fnmatchcase;
-use hermes_core::fsutil::{Mode, atomic_write};
+use hermes_core::fsutil::{FileLock, Mode, atomic_write};
 use hermes_core::now;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
@@ -602,6 +602,7 @@ fn save_ledger(store: &Path, dir_hash: &str, mut ledger: Map<String, Value>) {
         ledger = items.into_iter().collect();
     }
     let p = ledger_path(store, dir_hash);
+    let _ = hermes_core::home::mkdir_parent_under_hermes_home(&p);
     let _ = atomic_write(
         &p,
         Value::Object(ledger).to_string().as_bytes(),
@@ -610,7 +611,7 @@ fn save_ledger(store: &Path, dir_hash: &str, mut ledger: Map<String, Value>) {
 }
 
 /// `store_lock`: one whole operation at a time across processes (non-blocking; busy → error).
-fn store_lock(base: &Path) -> Result<fs::File, String> {
+fn store_lock(base: &Path) -> Result<FileLock, String> {
     let base = normalize(base);
     let parent = base.parent().unwrap_or(Path::new("."));
     let _ = fs::create_dir_all(parent);
@@ -625,13 +626,9 @@ fn store_lock(base: &Path) -> Result<fs::File, String> {
         .write(true)
         .open(parent.join(format!(".{name}.lock")))
         .map_err(|e| e.to_string())?;
-    match f.try_lock() {
-        Ok(()) => Ok(f),
-        Err(fs::TryLockError::WouldBlock) => {
-            Err(format!("checkpoint store is busy: {}", base.display()))
-        }
-        Err(fs::TryLockError::Error(e)) => Err(e.to_string()),
-    }
+    FileLock::try_lock(f)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("checkpoint store is busy: {}", base.display()))
 }
 
 // ── pruning ───────────────────────────────────────────────────────────────────────────────

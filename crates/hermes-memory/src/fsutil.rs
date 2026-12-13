@@ -13,9 +13,7 @@ impl FileLock {
     /// existing loose lock file is tightened to 0600 before locking.
     pub fn acquire(path: &Path) -> io::Result<FileLock> {
         let lock_path = with_suffix(path, ".lock");
-        if let Some(parent) = lock_path.parent() {
-            fs::create_dir_all(parent)?;
-        }
+        hermes_core::home::mkdir_parent_under_hermes_home(&lock_path)?;
         let mut opts = OpenOptions::new();
         opts.read(true).write(true).create(true).truncate(false);
         #[cfg(unix)]

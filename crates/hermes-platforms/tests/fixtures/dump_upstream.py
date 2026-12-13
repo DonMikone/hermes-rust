@@ -2,8 +2,8 @@
 
 Run from the upstream checkout with its venv:
     cd /tmp/hermes-upstream && /tmp/hermes-py/bin/python \
-        /Users/mike/Development/hermes-rust/crates/hermes-platforms/tests/fixtures/dump_upstream.py \
-        > /Users/mike/Development/hermes-rust/crates/hermes-platforms/tests/fixtures/upstream_format.json
+        crates/hermes-platforms/tests/fixtures/dump_upstream.py \
+        > crates/hermes-platforms/tests/fixtures/upstream_format.json
 """
 import json
 

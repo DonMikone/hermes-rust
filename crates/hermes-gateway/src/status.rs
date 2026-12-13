@@ -4,9 +4,10 @@
 //! machine-local token locks and the `--replace` / stop markers.
 
 use crate::Guard;
+use hermes_core::fsutil::FileLock;
 use hermes_core::pyjson::{self, Style};
 use serde_json::{Map, Value, json};
-use std::fs::{File, OpenOptions};
+use std::fs::OpenOptions;
 use std::io::{self, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -359,7 +360,7 @@ fn gateway_command_subcommand(command: &str) -> Option<String> {
 /// Held `gateway.lock` flock; released on drop.
 #[derive(Debug)]
 pub struct RuntimeLock {
-    file: File,
+    _lock: FileLock,
     home: PathBuf,
 }
 
@@ -367,12 +368,6 @@ impl RuntimeLock {
     /// The canonical home this lock owns.
     pub fn home(&self) -> &Path {
         &self.home
-    }
-}
-
-impl Drop for RuntimeLock {
-    fn drop(&mut self) {
-        let _ = self.file.unlock();
     }
 }
 
@@ -389,12 +384,10 @@ pub fn acquire_runtime_lock(home: &Path) -> io::Result<Option<RuntimeLock>> {
         use std::os::unix::fs::OpenOptionsExt;
         opts.mode(0o600);
     }
-    let mut file = opts.open(&path)?;
-    match file.try_lock() {
-        Ok(()) => {}
-        Err(std::fs::TryLockError::WouldBlock) => return Ok(None),
-        Err(std::fs::TryLockError::Error(e)) => return Err(e),
-    }
+    let Some(lock) = FileLock::try_lock(opts.open(&path)?)? else {
+        return Ok(None);
+    };
+    let mut file = lock.file();
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
@@ -405,7 +398,6 @@ pub fn acquire_runtime_lock(home: &Path) -> io::Result<Option<RuntimeLock>> {
             })
             .unwrap_or(false);
         if !same {
-            let _ = file.unlock();
             return Ok(None);
         }
     }
@@ -416,7 +408,7 @@ pub fn acquire_runtime_lock(home: &Path) -> io::Result<Option<RuntimeLock>> {
     file.write_all(pyjson::dumps(&Value::Object(record), Style::DEFAULT).as_bytes())?;
     file.flush()?;
     let _ = file.sync_all();
-    Ok(Some(RuntimeLock { file, home }))
+    Ok(Some(RuntimeLock { _lock: lock, home }))
 }
 
 /// Another process holds `gateway.lock`'s flock right now.
@@ -425,13 +417,7 @@ pub fn is_runtime_lock_active(home: &Path) -> bool {
     let Ok(file) = OpenOptions::new().read(true).append(true).open(&path) else {
         return path.exists();
     };
-    match file.try_lock() {
-        Ok(()) => {
-            let _ = file.unlock();
-            false
-        }
-        Err(_) => true,
-    }
+    !matches!(FileLock::try_lock(file), Ok(Some(_)))
 }
 
 /// Read `gateway.pid`.

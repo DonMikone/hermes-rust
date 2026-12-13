@@ -399,7 +399,7 @@ impl MemoryStore {
     pub fn load_from_disk(&mut self) {
         for target in [Target::Memory, Target::User] {
             let path = self.path_for(target);
-            let _ = fs::create_dir_all(&self.dir);
+            let _ = hermes_core::home::mkdir_under_process_home(&self.dir);
             let entries = dedupe(read_file(&path));
             let name = file_name(target);
             self.set_entries(target, entries);

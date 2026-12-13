@@ -3,6 +3,9 @@
 # The static musl binary comes from the build context, one per arch:
 #   dist/linux_amd64/hermes-rs, dist/linux_arm64/hermes-rs
 FROM debian:trixie-slim
+LABEL org.opencontainers.image.source=https://github.com/donmikone/hermes-rust \
+      org.opencontainers.image.licenses=MIT \
+      org.opencontainers.image.description="hermes-rs: Rust port of Nous Research Hermes Agent"
 ARG TARGETARCH
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \

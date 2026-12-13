@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use chrono_tz::Tz;
 use hermes_core::config::Config;
-use hermes_core::fsutil::{self, Mode};
+use hermes_core::fsutil::{self, FileLock, Mode};
 use serde_json::{Map, Value};
 
 use crate::clock::{Clock, Zone, isoformat, output_stamp};
@@ -215,32 +215,20 @@ fn acquire_slot(key: &str, timeout: Option<Duration>) -> Option<SlotGuard> {
     Some(SlotGuard(slot))
 }
 
-/// Poll a non-blocking exclusive `flock` until `timeout`; `Ok(None)` on timeout.
-fn flock_with_timeout(path: &Path, timeout: Duration) -> io::Result<Option<File>> {
+/// Poll a non-blocking exclusive `flock` every 100 ms until `timeout`; `Ok(None)` on timeout.
+fn flock_with_timeout(path: &Path, timeout: Duration) -> io::Result<Option<FileLock>> {
     let file = OpenOptions::new()
         .create(true)
         .append(true)
         .read(true)
         .open(path)?;
-    let deadline = Instant::now() + timeout;
-    loop {
-        match file.try_lock() {
-            Ok(()) => return Ok(Some(file)),
-            Err(fs::TryLockError::WouldBlock) => {
-                if Instant::now() >= deadline {
-                    return Ok(None);
-                }
-                std::thread::sleep(Duration::from_millis(100));
-            }
-            Err(fs::TryLockError::Error(e)) => return Err(e),
-        }
-    }
+    FileLock::poll(file, timeout, Duration::from_millis(100))
 }
 
 /// A held fence (`_fire_job_lock`): in-process slot plus `.fire-<uuid5>.lock` flock.
 pub struct FireFence {
     _slot: SlotGuard,
-    _file: File,
+    _file: FileLock,
 }
 
 type Stamp = (i128, u64, u64);
@@ -638,7 +626,7 @@ pub fn prune_job_output(dir: &Path, keep: i64) -> usize {
 pub struct JobsTxn<'a> {
     store: &'a CronStore,
     _slot: SlotGuard,
-    _file: Option<File>,
+    _file: Option<FileLock>,
     stamp: Option<Stamp>,
 }
 

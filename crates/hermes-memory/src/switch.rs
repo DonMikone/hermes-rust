@@ -79,7 +79,7 @@ pub fn switch_backend(
         )));
     }
     let dir = memories_dir(home);
-    fs::create_dir_all(&dir)?;
+    hermes_core::home::mkdir_under_process_home(&dir)?;
     let now = chrono::Utc::now();
     let stamp = articles::fmt_ts(now);
     let backup_dir = backup(&dir, &now.format("%Y%m%dT%H%M%S").to_string())?;

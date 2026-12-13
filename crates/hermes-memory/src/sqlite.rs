@@ -64,9 +64,7 @@ fn row_to_article(row: &Row<'_>) -> rusqlite::Result<Article> {
 impl Db {
     /// Open (creating) `path`; a database with another `user_version` is refused.
     pub fn open(path: &Path) -> Result<Db, MemoryError> {
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
+        hermes_core::home::mkdir_parent_under_hermes_home(path)?;
         let conn = Connection::open(path)?;
         conn.busy_timeout(Duration::from_secs(5))?;
         conn.pragma_update(None, "journal_mode", "WAL")?;

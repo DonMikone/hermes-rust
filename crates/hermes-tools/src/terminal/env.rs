@@ -307,12 +307,7 @@ pub struct Degraded {
 }
 
 pub fn find_docker() -> Option<String> {
-    if let Some(p) = std::env::var_os("PATH")
-        .into_iter()
-        .flat_map(|p| std::env::split_paths(&p).collect::<Vec<_>>())
-        .map(|d| d.join("docker"))
-        .find(|p| p.is_file())
-    {
+    if let Some(p) = hermes_core::fsutil::which("docker") {
         return Some(p.to_string_lossy().into_owned());
     }
     [

@@ -208,16 +208,10 @@ fn run_bounded(mut cmd: Command, fetch: usize, timeout: Duration) -> Option<Run>
     })
 }
 
+use hermes_core::fsutil::which;
+
 fn rg_path() -> Option<PathBuf> {
     which("rg")
-}
-
-pub fn which(name: &str) -> Option<PathBuf> {
-    std::env::var_os("PATH").and_then(|paths| {
-        std::env::split_paths(&paths)
-            .map(|p| p.join(name))
-            .find(|p| p.is_file())
-    })
 }
 
 /// `_macos_protected_search_exclusions`: TCC dirs below a broad (ancestor-of-home) root.

@@ -161,6 +161,7 @@ pub fn pretty_json(value: &Value) -> Vec<u8> {
 
 /// Atomic `indent=2` JSON write.
 pub fn write_json_atomic(path: &Path, value: &Value, mode: Mode) -> std::io::Result<()> {
+    hermes_core::home::mkdir_parent_under_hermes_home(path)?;
     hermes_core::fsutil::atomic_write(path, &pretty_json(value), mode)
 }
 

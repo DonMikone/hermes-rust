@@ -92,8 +92,21 @@ fn temp_beside(dir: &Path, prefix: &str, create_mode: u32) -> io::Result<(File, 
     ))
 }
 
-/// Write `data` to `path` via temp file + fsync + rename, so readers never see a torn file; missing
-/// parent directories are created first.
+/// First `PATH` entry holding `name` (also `<name>.exe` on Windows), like `shutil.which`.
+pub fn which(name: &str) -> Option<PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    std::env::split_paths(&path).find_map(|d| {
+        let p = d.join(name);
+        if p.is_file() {
+            return Some(p);
+        }
+        let exe = d.join(format!("{name}.exe"));
+        (cfg!(windows) && exe.is_file()).then_some(exe)
+    })
+}
+
+/// Write `data` to `path` via temp file + fsync + rename, so readers never see a torn file; the parent
+/// directory must exist (never resurrects a deleted profile home, `utils/files.py:434-440`).
 /// A symlinked `path` keeps its link: the real file is replaced. The temp file is removed on failure.
 pub fn atomic_write(path: &Path, data: &[u8], mode: Mode) -> io::Result<()> {
     let real = publish_path(path);
@@ -101,7 +114,6 @@ pub fn atomic_write(path: &Path, data: &[u8], mode: Mode) -> io::Result<()> {
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
-    fs::create_dir_all(dir)?;
     let stem = real.file_stem().and_then(|s| s.to_str()).unwrap_or("tmp");
     let existing = file_mode(&real);
     let bits = match mode {
@@ -128,10 +140,44 @@ pub fn atomic_write(path: &Path, data: &[u8], mode: Mode) -> io::Result<()> {
     result
 }
 
-/// An exclusive advisory lock (`flock` on Unix, `LockFileEx` on Windows); released on drop.
+/// An exclusive advisory lock (`flock` on Unix, `LockFileEx` on Windows), released by an explicit
+/// unlock on drop: closing the descriptor alone keeps a `flock` alive while a process spawned
+/// concurrently from another thread still holds a duplicate between fork and exec, so the next
+/// taker would spuriously find it busy.
 #[derive(Debug)]
-pub struct FileLock {
-    _file: File,
+pub struct FileLock(File);
+
+impl FileLock {
+    /// One non-blocking attempt on `file`; `Ok(None)` while another holder has it.
+    pub fn try_lock(file: File) -> io::Result<Option<FileLock>> {
+        Self::poll(file, Duration::ZERO, Duration::ZERO)
+    }
+
+    /// Retry the lock on `file` every `every` until `timeout`; `Ok(None)` once it passes.
+    pub fn poll(file: File, timeout: Duration, every: Duration) -> io::Result<Option<FileLock>> {
+        let deadline = Instant::now() + timeout;
+        loop {
+            match file.try_lock() {
+                Ok(()) => return Ok(Some(FileLock(file))),
+                Err(fs::TryLockError::WouldBlock) if Instant::now() < deadline => {
+                    std::thread::sleep(every)
+                }
+                Err(fs::TryLockError::WouldBlock) => return Ok(None),
+                Err(fs::TryLockError::Error(e)) => return Err(e),
+            }
+        }
+    }
+
+    /// The locked file (for a lock file that also carries a record).
+    pub fn file(&self) -> &File {
+        &self.0
+    }
+}
+
+impl Drop for FileLock {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
 }
 
 /// Take an exclusive lock on `lock_path` (created if missing), polling every 50 ms until
@@ -146,22 +192,12 @@ pub fn lock_exclusive(
         .append(true)
         .read(true)
         .open(lock_path)?;
-    let deadline = Instant::now() + timeout.max(Duration::from_secs(1));
-    loop {
-        match file.try_lock() {
-            Ok(()) => return Ok(FileLock { _file: file }),
-            Err(fs::TryLockError::WouldBlock) => {
-                if Instant::now() >= deadline {
-                    return Err(io::Error::new(
-                        io::ErrorKind::TimedOut,
-                        timeout_message.to_owned(),
-                    ));
-                }
-                std::thread::sleep(Duration::from_millis(50));
-            }
-            Err(fs::TryLockError::Error(e)) => return Err(e),
-        }
-    }
+    FileLock::poll(
+        file,
+        timeout.max(Duration::from_secs(1)),
+        Duration::from_millis(50),
+    )?
+    .ok_or_else(|| io::Error::new(io::ErrorKind::TimedOut, timeout_message.to_owned()))
 }
 
 /// Package manager owning the install (`hermes_constants.get_managed_system`): env

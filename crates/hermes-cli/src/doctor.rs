@@ -35,10 +35,7 @@ fn section(t: &str) {
 }
 
 fn which(cmd: &str) -> bool {
-    std::env::var_os("PATH").is_some_and(|p| {
-        std::env::split_paths(&p)
-            .any(|d| d.join(cmd).is_file() || d.join(format!("{cmd}.exe")).is_file())
-    })
+    hermes_core::fsutil::which(cmd).is_some()
 }
 
 fn ensure_dir(f: &mut Finding, fix: bool, p: &Path, label: &str) {

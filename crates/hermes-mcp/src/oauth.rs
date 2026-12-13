@@ -733,6 +733,10 @@ impl TokenStorage {
     pub fn restore(&self, snapshot: &HashMap<String, Vec<u8>>) {
         self.remove(false);
         let dir = token_dir(&self.home);
+        if let Err(e) = hermes_core::home::mkdir_under_process_home(&dir) {
+            warn!("Failed to restore OAuth state: {e}");
+            return;
+        }
         for (name, data) in snapshot {
             if let Err(e) = hermes_core::fsutil::atomic_write(
                 &dir.join(name),

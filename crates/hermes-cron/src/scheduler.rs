@@ -7,7 +7,8 @@
 //! caller's [`CronHooks`] — upstream `cron.submit` semantics with the gateway owning both.
 
 use hermes_core::config::truthy;
-use std::fs::{File, OpenOptions};
+use hermes_core::fsutil::FileLock;
+use std::fs::OpenOptions;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -133,20 +134,20 @@ pub struct Scheduler<H: CronHooks> {
 }
 
 /// `_acquire_tick_lock`: non-blocking flock of `<cron>/.tick.lock`; `None` on contention.
-pub fn acquire_tick_lock(store: &CronStore) -> Result<Option<File>> {
+pub fn acquire_tick_lock(store: &CronStore) -> Result<Option<FileLock>> {
     CronStore::ensure_cron_dir(store.cron_dir())?;
     let file = OpenOptions::new()
         .write(true)
         .create(true)
         .truncate(true)
         .open(store.cron_dir().join(".tick.lock"))?;
-    match file.try_lock() {
-        Ok(()) => Ok(Some(file)),
-        Err(std::fs::TryLockError::WouldBlock) => {
+    match FileLock::try_lock(file) {
+        Ok(None) => {
             tracing::info!("Tick skipped — another instance holds the lock");
             Ok(None)
         }
-        Err(std::fs::TryLockError::Error(e)) => {
+        Ok(lock) => Ok(lock),
+        Err(e) => {
             tracing::error!("Cron tick could not acquire tick lock: {e}");
             Err(e.into())
         }
@@ -215,34 +216,35 @@ impl<H: CronHooks> Scheduler<H> {
     /// `sync` waits for every dispatched run to finish before returning.
     pub async fn tick(self: &Arc<Self>, sync: bool) -> Result<usize> {
         let me = self.clone();
-        let prepared = tokio::task::spawn_blocking(move || -> Result<Option<(File, Vec<Job>)>> {
-            let store = &me.store;
-            let Some(lock) = acquire_tick_lock(store)? else {
-                return Ok(None);
-            };
-            if !me.hooks.can_dispatch() {
-                tracing::debug!("Cron dispatch paused while gateway drains existing work");
-                store.note_dispatch_held(hermes_core::now());
-                return Ok(Some((lock, Vec::new())));
-            }
-            me.maybe_reap();
-            let mut due = store.get_due_jobs()?;
-            if due.is_empty() {
-                return Ok(Some((lock, due)));
-            }
-            let ids: Vec<String> = due.iter().map(|j| text(j, "id")).collect();
-            match store.advance_next_runs(&ids) {
-                Ok(_) => {}
-                Err(CronError::Io(e)) => {
-                    tracing::warn!("skipped recurring job(s): advance not persisted: {e}");
-                    due.retain(|j| !is_recurring(j));
+        let prepared =
+            tokio::task::spawn_blocking(move || -> Result<Option<(FileLock, Vec<Job>)>> {
+                let store = &me.store;
+                let Some(lock) = acquire_tick_lock(store)? else {
+                    return Ok(None);
+                };
+                if !me.hooks.can_dispatch() {
+                    tracing::debug!("Cron dispatch paused while gateway drains existing work");
+                    store.note_dispatch_held(hermes_core::now());
+                    return Ok(Some((lock, Vec::new())));
                 }
-                Err(e) => return Err(e),
-            }
-            Ok(Some((lock, due)))
-        })
-        .await
-        .expect("cron tick task panicked")?;
+                me.maybe_reap();
+                let mut due = store.get_due_jobs()?;
+                if due.is_empty() {
+                    return Ok(Some((lock, due)));
+                }
+                let ids: Vec<String> = due.iter().map(|j| text(j, "id")).collect();
+                match store.advance_next_runs(&ids) {
+                    Ok(_) => {}
+                    Err(CronError::Io(e)) => {
+                        tracing::warn!("skipped recurring job(s): advance not persisted: {e}");
+                        due.retain(|j| !is_recurring(j));
+                    }
+                    Err(e) => return Err(e),
+                }
+                Ok(Some((lock, due)))
+            })
+            .await
+            .expect("cron tick task panicked")?;
         let Some((lock, due)) = prepared else {
             return Ok(0);
         };
