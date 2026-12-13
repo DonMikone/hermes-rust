@@ -1483,7 +1483,8 @@ mod tests {
     fn watch_pattern_events_and_rate_limit() {
         let d = tempfile::tempdir().unwrap();
         let reg = Arc::new(ProcessRegistry::default());
-        let s = spawn(&reg, "echo READY; echo READY again; sleep 0.2", d.path());
+        // Alive while the matches are fed: an exited session ignores watch patterns.
+        let s = spawn(&reg, "echo READY; echo READY again; sleep 2", d.path());
         s.set_watch_patterns(vec!["READY".into()]);
         // The first chunk may already have been read before the patterns were set: feed directly.
         reg.check_watch_patterns(&s, "x READY\n");

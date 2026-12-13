@@ -96,7 +96,8 @@ impl Conn {
     async fn dispatch(&mut self, t: &str, s: i64, d: Value) {
         self.send(json!({"op": 0, "t": t, "s": s, "d": d})).await;
     }
-    async fn expect_op(&mut self, op: u64) -> Value {
+    /// The next JSON frame from the client.
+    async fn next_json(&mut self) -> Value {
         loop {
             let m = tokio::time::timeout(T, self.ws.next())
                 .await
@@ -104,10 +105,15 @@ impl Conn {
                 .expect("closed")
                 .unwrap();
             if let Message::Text(t) = m {
-                let v: Value = serde_json::from_str(&t).unwrap();
-                if v["op"] == op {
-                    return v;
-                }
+                return serde_json::from_str(&t).unwrap();
+            }
+        }
+    }
+    async fn expect_op(&mut self, op: u64) -> Value {
+        loop {
+            let v = self.next_json().await;
+            if v["op"] == op {
+                return v;
             }
         }
     }
@@ -357,10 +363,19 @@ async fn first_heartbeat_before_any_event_is_null() {
                     return;
                 }
                 c.hello(30).await;
-                c.expect_op(2).await;
-                let hb = c.expect_op(1).await;
-                let _ = tx.send(hb);
-                c.send(json!({"op": 11})).await;
+                // The first beat waits a random jitter of the interval, so it may precede
+                // IDENTIFY; ack every beat at once (an unacked beat makes the client reconnect).
+                let (mut hb, mut identified) = (None, false);
+                while hb.is_none() || !identified {
+                    let v = c.next_json().await;
+                    if v["op"] == 2 {
+                        identified = true;
+                    } else if v["op"] == 1 {
+                        c.send(json!({"op": 11})).await;
+                        hb.get_or_insert(v);
+                    }
+                }
+                let _ = tx.send(hb.unwrap());
                 c.ready(1).await;
                 c.hold().await;
             }
