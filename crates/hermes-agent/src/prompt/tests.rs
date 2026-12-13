@@ -284,8 +284,14 @@ fn timestamp_uses_session_stamp_and_adds_today_line() {
 fn profile_line_names_profile_home() {
     let root = Path::new("/h/.hermes");
     assert!(active_profile_line(root).starts_with("Active Hermes profile: default. Other profiles (if any) live under /h/.hermes/profiles/<name>/."));
-    let p = active_profile_line(&root.join("profiles").join("work"));
-    assert!(p.starts_with("Active Hermes profile: work. This session reads and writes /h/.hermes/profiles/work/. The default profile's data lives at /h/.hermes/skills/"));
+    let work = root.join("profiles").join("work");
+    let p = active_profile_line(&work);
+    let want = format!(
+        "Active Hermes profile: work. This session reads and writes {}/. The default profile's data lives at {}/skills/",
+        work.display(),
+        root.display()
+    );
+    assert!(p.starts_with(&want), "{p}");
 }
 
 #[test]
