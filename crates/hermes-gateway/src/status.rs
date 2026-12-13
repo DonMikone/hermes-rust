@@ -130,6 +130,7 @@ pub fn pid_exists(pid: i64) -> bool {
     }
 }
 
+#[cfg(unix)]
 fn process_is_zombie(pid: i64) -> bool {
     #[cfg(target_os = "linux")]
     {
