@@ -1166,12 +1166,8 @@ fn kill_group(pid: u32) {
 
 #[cfg(not(windows))]
 fn kill_group(pid: u32) {
-    for sig in ["-TERM", "-KILL"] {
-        let _ = Command::new("kill")
-            .args([sig, &format!("-{pid}")])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
+    for force in [false, true] {
+        hermes_core::signal_tree(pid, force);
         std::thread::sleep(Duration::from_millis(200));
     }
 }

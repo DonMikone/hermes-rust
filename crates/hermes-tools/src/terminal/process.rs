@@ -982,26 +982,15 @@ impl ProcessRegistry {
         })
     }
 
-    fn signal_group(pid: u32, sig: &str) {
+    fn signal_group(pid: u32, force: bool) {
         // Windows: upstream's `_kill_process_windows`, already a forced tree kill.
         #[cfg(windows)]
         {
-            let _ = sig;
+            let _ = force;
             super::env::taskkill_tree(pid);
         }
         #[cfg(not(windows))]
-        {
-            let _ = Command::new("kill")
-                .args([sig, &format!("-{pid}")])
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status();
-            let _ = Command::new("kill")
-                .args([sig, &pid.to_string()])
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status();
-        }
+        hermes_core::signal_tree(pid, force);
     }
 
     /// `kill_process`.
@@ -1013,13 +1002,13 @@ impl ProcessRegistry {
             return Self::exit_snapshot(&s, "already_exited");
         }
         if let Some(pid) = s.pid {
-            Self::signal_group(pid, "-TERM");
+            Self::signal_group(pid, false);
             let deadline = Instant::now() + Duration::from_secs(3);
             while !s.exited() && Instant::now() < deadline {
                 std::thread::sleep(Duration::from_millis(50));
             }
             if !s.exited() {
-                Self::signal_group(pid, "-KILL");
+                Self::signal_group(pid, true);
             }
         }
         if let Some(c) = s.child.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {

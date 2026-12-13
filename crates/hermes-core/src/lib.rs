@@ -148,8 +148,46 @@ pub fn windows_process_start_time(pid: i64) -> Option<i64> {
     Some((secs * 100.0).round() as i64)
 }
 
+/// Unix: SIGTERM (or SIGKILL when `force`) to `pid`'s process group and to `pid` itself. The
+/// group is skipped when it is unknown or this process's own (upstream's `pgid == os.getpgrp()`
+/// guard): `killpg` there would end us and everything sharing our group (the owner, a CI runner).
+#[cfg(unix)]
+pub fn signal_tree(pid: u32, force: bool) {
+    let Ok(pid) = libc::pid_t::try_from(pid) else {
+        return;
+    };
+    if pid <= 0 {
+        return;
+    }
+    let sig = if force { libc::SIGKILL } else { libc::SIGTERM };
+    // SAFETY: plain signal syscalls on a positive pid and a group other than our own.
+    unsafe {
+        let pgid = libc::getpgid(pid);
+        if pgid > 0 && pgid != libc::getpgrp() {
+            libc::killpg(pgid, sig);
+        }
+        libc::kill(pid, sig);
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    #[test]
+    fn signal_tree_never_signals_our_own_group() {
+        use std::os::unix::process::ExitStatusExt;
+        // Spawned without its own group: it shares ours, so a group signal would end this test.
+        let mut child = std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
+        // SAFETY: plain getters.
+        let (theirs, ours) = unsafe { (libc::getpgid(child.id() as i32), libc::getpgrp()) };
+        assert_eq!(theirs, ours);
+        super::signal_tree(child.id(), false);
+        assert_eq!(child.wait().unwrap().signal(), Some(libc::SIGTERM));
+    }
+
     #[test]
     fn thousands_grouping() {
         use super::group_thousands;
