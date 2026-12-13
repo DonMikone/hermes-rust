@@ -109,11 +109,16 @@ impl Conn {
             }
         }
     }
+    /// The next frame with `op`. Heartbeats skipped on the way are acked, like a real gateway (an
+    /// unacked beat makes the client drop the connection as a zombie).
     async fn expect_op(&mut self, op: u64) -> Value {
         loop {
             let v = self.next_json().await;
             if v["op"] == op {
                 return v;
+            }
+            if v["op"] == 1 {
+                self.send(json!({"op": 11})).await;
             }
         }
     }
@@ -327,7 +332,8 @@ async fn test_heartbeat_sequence() {
                 if idx != 0 {
                     return;
                 }
-                c.hello(30).await;
+                // Wide enough that a busy runner acks each beat before the next one is due.
+                c.hello(500).await;
                 c.expect_op(2).await;
                 c.ready(1).await;
                 // A heartbeat after the first event carries its sequence number.
@@ -362,7 +368,7 @@ async fn first_heartbeat_before_any_event_is_null() {
                 if idx != 0 {
                     return;
                 }
-                c.hello(30).await;
+                c.hello(500).await;
                 // The first beat waits a random jitter of the interval, so it may precede
                 // IDENTIFY; ack every beat at once (an unacked beat makes the client reconnect).
                 let (mut hb, mut identified) = (None, false);
