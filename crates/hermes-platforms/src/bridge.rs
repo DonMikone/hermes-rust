@@ -1,4 +1,4 @@
-//! `apply_yaml_config_fn` hooks: translate top-level `telegram:` / `discord:` config keys into the
+//! `apply_yaml_config_fn` hooks: translate top-level `telegram:` / `discord:` / `mattermost:` config keys into the
 //! env overlay (`TELEGRAM_*` / `DISCORD_*`) and seeded `extra` (telegram `adapter.py:6575`,
 //! discord `adapter.py:6914`). Env entries are setdefault on the gateway side.
 
@@ -354,11 +354,35 @@ pub fn discord(yaml: &Map<String, Value>, dc: &Map<String, Value>) -> Bridged {
     out
 }
 
+/// Mattermost bridge (`_YAML_BRIDGE` via `apply_yaml_bridge`): `lower` applies when the key is
+/// present, `csv` when it is not null; the original value is seeded into `extra`.
+pub fn mattermost(_yaml: &Map<String, Value>, mm: &Map<String, Value>) -> Bridged {
+    let mut out = Bridged::default();
+    if let Some(v) = mm.get("require_mention") {
+        out.extra.insert("require_mention".into(), v.clone());
+        set_env_str(&mut out, "MATTERMOST_REQUIRE_MENTION", lower(v));
+    }
+    for (k, env) in [
+        (
+            "free_response_channels",
+            "MATTERMOST_FREE_RESPONSE_CHANNELS",
+        ),
+        ("allowed_channels", "MATTERMOST_ALLOWED_CHANNELS"),
+    ] {
+        if let Some(v) = mm.get(k).filter(|v| !v.is_null()) {
+            out.extra.insert(k.into(), v.clone());
+            set_env(&mut out, env, v);
+        }
+    }
+    out
+}
+
 /// Every platform's bridge, for `GatewayConfig::load`.
 pub fn yaml_bridges() -> Vec<(&'static str, YamlBridge)> {
     vec![
         ("telegram", telegram as YamlBridge),
         ("discord", discord as YamlBridge),
+        ("mattermost", mattermost as YamlBridge),
     ]
 }
 
@@ -410,5 +434,24 @@ mod tests {
                 .contains(&("DISCORD_ALLOWED_CHANNELS".into(), "1,2".into()))
         );
         assert_eq!(b.extra["allowed_channels"], json!("1,2"));
+    }
+
+    #[test]
+    fn mattermost_lowers_mention_joins_lists_and_skips_null() {
+        let b = mattermost(
+            &Map::new(),
+            &obj(
+                json!({"require_mention": false, "free_response_channels": ["a", "b"], "allowed_channels": null}),
+            ),
+        );
+        assert_eq!(
+            b.env,
+            vec![
+                ("MATTERMOST_REQUIRE_MENTION".into(), "false".into()),
+                ("MATTERMOST_FREE_RESPONSE_CHANNELS".into(), "a,b".into()),
+            ]
+        );
+        assert_eq!(b.extra["free_response_channels"], json!(["a", "b"]));
+        assert!(!b.extra.contains_key("allowed_channels"));
     }
 }

@@ -2171,7 +2171,11 @@ impl Inner {
             reply_to_message_id,
             reply_to_text,
             reply_to_is_own_message: self.is_reply_to_bot(msg),
-            channel_prompt: channel_prompt(self.s.extra(), source.thread_id.as_deref(), &chat_id),
+            channel_prompt: crate::util::channel_prompt(
+                self.s.extra(),
+                source.thread_id.as_deref(),
+                &chat_id,
+            ),
             edit_revision: edited.then(|| format!("u{update_id}")),
             source,
             ..Default::default()
@@ -2675,27 +2679,6 @@ fn bot_commands(cmds: &[(String, String)]) -> Value {
             .map(|(n, d)| json!({"command": n, "description": truncate_chars(d, BOT_COMMAND_DESCRIPTION_LIMIT)}))
             .collect(),
     )
-}
-
-/// Per-channel/topic ephemeral prompt (`resolve_channel_prompt`): `extra.channel_prompts`.
-fn channel_prompt(
-    extra: &Map<String, Value>,
-    thread_id: Option<&str>,
-    chat_id: &str,
-) -> Option<String> {
-    let prompts = extra.get("channel_prompts")?.as_object()?;
-    let pick = |k: &str| {
-        prompts
-            .get(k)
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(String::from)
-    };
-    match thread_id {
-        Some(t) => pick(t).or_else(|| pick(chat_id)),
-        None => pick(chat_id),
-    }
 }
 
 impl PlatformAdapter for TelegramAdapter {

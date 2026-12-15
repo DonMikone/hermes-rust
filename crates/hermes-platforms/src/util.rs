@@ -9,7 +9,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::future::Future;
 use std::hash::Hash;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::mpsc::UnboundedSender;
 
 /// Sleep used by retry/backoff paths; tests swap in a recorder (the Go port's `Options.Sleep`).
@@ -193,6 +193,81 @@ impl<K: Hash + Eq + Clone + Send + 'static> Lanes<K> {
     }
 }
 
+/// Per-channel/topic ephemeral prompt (`resolve_channel_prompt`): `extra.channel_prompts`.
+pub(crate) fn channel_prompt(
+    extra: &Map<String, Value>,
+    thread_id: Option<&str>,
+    chat_id: &str,
+) -> Option<String> {
+    let prompts = extra.get("channel_prompts")?.as_object()?;
+    let pick = |k: &str| {
+        prompts
+            .get(k)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(String::from)
+    };
+    match thread_id {
+        Some(t) => pick(t).or_else(|| pick(chat_id)),
+        None => pick(chat_id),
+    }
+}
+
+/// TTL message-id dedup (`MessageDeduplicator`): an empty id is never a duplicate; past
+/// `max_size` expired ids go first, then the oldest until `max_size` remain.
+pub struct Dedup {
+    seen: HashMap<String, Instant>,
+    max_size: usize,
+    ttl: Duration,
+}
+
+impl Default for Dedup {
+    fn default() -> Self {
+        Dedup::new(2000, Duration::from_secs(300))
+    }
+}
+
+impl Dedup {
+    pub fn new(max_size: usize, ttl: Duration) -> Self {
+        Dedup {
+            seen: HashMap::new(),
+            max_size,
+            ttl,
+        }
+    }
+
+    /// Whether `id` was seen within the TTL; records it otherwise.
+    pub fn is_duplicate(&mut self, id: &str) -> bool {
+        self.is_duplicate_at(id, Instant::now())
+    }
+
+    fn is_duplicate_at(&mut self, id: &str, now: Instant) -> bool {
+        if id.is_empty() {
+            return false;
+        }
+        if let Some(t) = self.seen.get(id)
+            && now.saturating_duration_since(*t) < self.ttl
+        {
+            return true;
+        }
+        self.seen.insert(id.to_string(), now);
+        if self.seen.len() > self.max_size {
+            let ttl = self.ttl;
+            self.seen
+                .retain(|_, t| now.saturating_duration_since(*t) < ttl);
+            if self.seen.len() > self.max_size {
+                let mut by_age: Vec<_> = self.seen.iter().map(|(k, t)| (*t, k.clone())).collect();
+                by_age.sort();
+                for (_, k) in by_age.into_iter().take(self.seen.len() - self.max_size) {
+                    self.seen.remove(&k);
+                }
+            }
+        }
+        false
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -234,5 +309,23 @@ mod tests {
         );
         let v = Value::String("a, b,,".into());
         assert_eq!(csv_set(Some(&v)).len(), 2);
+    }
+
+    #[test]
+    fn dedup_ttl_and_cap() {
+        let t0 = Instant::now();
+        let mut d = Dedup::new(2, Duration::from_secs(10));
+        assert!(!d.is_duplicate_at("", t0));
+        assert!(!d.is_duplicate_at("", t0));
+        assert!(!d.is_duplicate_at("a", t0));
+        assert!(d.is_duplicate_at("a", t0 + Duration::from_secs(9)));
+        // Expired: new again.
+        assert!(!d.is_duplicate_at("a", t0 + Duration::from_secs(10)));
+        let t1 = t0 + Duration::from_secs(10);
+        assert!(!d.is_duplicate_at("b", t1 + Duration::from_millis(1)));
+        assert!(!d.is_duplicate_at("c", t1 + Duration::from_millis(2)));
+        // All fresh and over cap: the oldest ("a") was evicted, the newest two stay.
+        assert!(!d.is_duplicate_at("a", t1 + Duration::from_millis(3)));
+        assert!(d.is_duplicate_at("c", t1 + Duration::from_millis(4)));
     }
 }

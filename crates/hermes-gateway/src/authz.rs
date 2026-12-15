@@ -193,7 +193,7 @@ pub fn unauthorized_dm_behavior(gw: &GatewayConfig, platform: &str) -> String {
         _ => {}
     }
     let mut keys = vec!["GATEWAY_ALLOWED_USERS".to_string()];
-    if matches!(platform, "telegram" | "discord") {
+    if matches!(platform, "telegram" | "discord" | "mattermost") {
         keys.push(platform_env(platform, "ALLOWED_USERS"));
         keys.extend(group_user_env(platform).map(String::from));
         keys.extend(group_chat_env(platform).map(String::from));
@@ -296,6 +296,10 @@ mod tests {
         assert_eq!(unauthorized_dm_behavior(&gw(&[]), "telegram"), "pair");
         assert_eq!(
             unauthorized_dm_behavior(&gw(&[("TELEGRAM_ALLOWED_USERS", "1")]), "telegram"),
+            "ignore"
+        );
+        assert_eq!(
+            unauthorized_dm_behavior(&gw(&[("MATTERMOST_ALLOWED_USERS", "u1")]), "mattermost"),
             "ignore"
         );
         let mut g = gw(&[("TELEGRAM_ALLOWED_USERS", "1")]);

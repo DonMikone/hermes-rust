@@ -16,6 +16,7 @@ hermes-core.workspace = true
 hermes-cron.workspace = true
 hermes-gateway.workspace = true
 hermes-mcp.workspace = true
+hermes-tools.workspace = true
 hmac = "0.13.0"
 regex.workspace = true
 reqwest = { workspace = true, features = ["multipart"] }

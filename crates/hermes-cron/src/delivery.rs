@@ -33,7 +33,7 @@ pub const HOME_TARGET_PRIORITY: [&str; 16] = [
     "whatsapp_cloud",
 ];
 /// Platforms a cron delivery can address in this port (`webhook` has no home channel).
-pub const DELIVERY_PLATFORMS: [&str; 3] = ["telegram", "discord", "webhook"];
+pub const DELIVERY_PLATFORMS: [&str; 4] = ["telegram", "discord", "mattermost", "webhook"];
 pub const BOT_CHAT_PLATFORM: &str = "bot-chat";
 pub const ROOM_PLATFORM: &str = "room";
 pub const INBOX_PLATFORM: &str = "inbox";
@@ -80,6 +80,7 @@ impl ConfigHomes {
         match platform {
             "telegram" => Some("TELEGRAM_HOME_CHANNEL"),
             "discord" => Some("DISCORD_HOME_CHANNEL"),
+            "mattermost" => Some("MATTERMOST_HOME_CHANNEL"),
             _ => None,
         }
     }
@@ -235,7 +236,8 @@ pub fn resolve_send_target(platform: &str, rest: &str) -> Result<(String, Option
             })
             .unwrap_or_else(|| (rest.to_owned(), None))),
         "discord" => Ok(caps(&NUMERIC_TARGET).unwrap_or_else(|| (rest.to_owned(), None))),
-        "webhook" => Ok((rest.to_owned(), None)),
+        // No target parser upstream: the raw reference goes to the adapter unchanged.
+        "mattermost" | "webhook" => Ok((rest.to_owned(), None)),
         other => Err(format!("Unknown or unregistered plugin platform: {other}")),
     }
 }
@@ -549,6 +551,18 @@ mod tests {
                 "delivery target 'matrix:!room' skipped: Unknown or unregistered plugin platform: matrix"
             ]
         );
+    }
+
+    #[test]
+    fn mattermost_home_and_raw_channel_target() {
+        let homes = Homes(vec![("mattermost", "chanhome", None)]);
+        let mut sk = Vec::new();
+        let j = job(json!({"id": "m", "deliver": "mattermost, mattermost:abc123def"}));
+        let t = resolve_targets(&j, false, &homes, &mut sk);
+        let got: Vec<String> = t.iter().map(|t| py_str(&t["chat_id"])).collect();
+        assert_eq!(got, ["chanhome", "abc123def"]);
+        assert!(t.iter().all(|t| t["thread_id"].is_null()));
+        assert!(sk.is_empty());
     }
 
     #[test]

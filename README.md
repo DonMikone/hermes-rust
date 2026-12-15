@@ -1,6 +1,6 @@
 # hermes-rs: Hermes Agent in Rust
 
-**hermes-rs** is a fast, low-memory Rust port of [Nous Research's Hermes Agent](https://github.com/NousResearch/hermes-agent): a self-improving AI agent with persistent memory, skills, MCP, a Telegram/Discord/webhook gateway, cron jobs and an OpenAI-compatible API server — shipped as a single static binary.
+**hermes-rs** is a fast, low-memory Rust port of [Nous Research's Hermes Agent](https://github.com/NousResearch/hermes-agent): a self-improving AI agent with persistent memory, skills, MCP, a Telegram/Discord/Mattermost/webhook gateway, cron jobs and an OpenAI-compatible API server — shipped as a single static binary.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/donmikone/hermes-rust/main/scripts/install.sh | sh
@@ -28,7 +28,7 @@ curl -fsSL https://raw.githubusercontent.com/donmikone/hermes-rust/main/scripts/
 
 ## About and motivation
 
-[Hermes Agent](https://github.com/NousResearch/hermes-agent) by Nous Research is a self-improving personal AI agent: it keeps memory about you and its environment, writes and reuses skills, talks to you through a terminal, Telegram, Discord or an API, and runs scheduled jobs on its own. It is written in Python and ships as a virtualenv of roughly 230 MB that needs about 300 MB RAM when idle.
+[Hermes Agent](https://github.com/NousResearch/hermes-agent) by Nous Research is a self-improving personal AI agent: it keeps memory about you and its environment, writes and reuses skills, talks to you through a terminal, Telegram, Discord, Mattermost or an API, and runs scheduled jobs on its own. It is written in Python and ships as a virtualenv of roughly 230 MB that needs about 300 MB RAM when idle.
 
 hermes-rs ports the same agent to Rust so it fits where Python is heavy: small VPSes, a Raspberry Pi, containers and always-on home servers. Goals, in order:
 
@@ -47,7 +47,7 @@ Heavy optional parts — the web dashboard and local speech-to-text — are down
 - **Tools**: files (incl. PDF/DOCX/XLSX/PPTX/EPUB extraction), terminal (local and Docker), web search/extract, todo, clarify, session search, skills, cron — with smart command approval.
 - **Memory backends**: upstream `MEMORY.md`/`USER.md`, an OKF Markdown wiki, or SQLite with full-text search.
 - **MCP client**: stdio, streamable HTTP, SSE; sampling, elicitation, OAuth, event tools.
-- **Gateway**: Telegram, Discord and webhooks, pairing, delivery ledger, multi-profile hosting.
+- **Gateway**: Telegram, Discord, Mattermost and webhooks, pairing, delivery ledger, multi-profile hosting.
 - **OpenAI-compatible API**: `/v1/chat/completions`, `/v1/responses`, `/v1/runs`, `/v1/models`.
 - **Interfaces**: REPL, full-screen TUI (`--tui`), optional Svelte web dashboard.
 - **Local speech-to-text** in 14 languages via transcribe.cpp, or cloud STT.
@@ -181,7 +181,7 @@ The image (`linux/amd64`, `linux/arm64`, `linux/arm/v7`, `linux/386`, `linux/ris
 | 4 | Concise mode (default no) | `hermes_rs.agent.concise` |
 | 5 | Web UI (default no), host and port | `hermes_rs.webui.enabled`, `.host`, `.port` |
 | 6 | Local STT: quantization (`Q4_K_M` 335 MB, `Q5_K_M` 386 MB, `Q6_K` 421 MB, **`Q8_0` 528 MB**, `F16`/`BF16` 942 MB), shows the 14 languages, default language; then runs `stt install` | `hermes_rs.stt.quant`, `stt.provider`, `stt.providers.transcribe_cpp`, `stt.language` |
-| 7 | Telegram/Discord (optional): bot token, allowed user IDs | `.env`: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_USERS`, `DISCORD_BOT_TOKEN`, `DISCORD_ALLOWED_USERS`; `platforms.<name>.enabled: true` |
+| 7 | Telegram/Discord/Mattermost (optional): bot token, allowed user IDs (Mattermost also the server URL) | `.env`: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_USERS`, `DISCORD_BOT_TOKEN`, `DISCORD_ALLOWED_USERS`, `MATTERMOST_URL`, `MATTERMOST_TOKEN`, `MATTERMOST_ALLOWED_USERS`; `platforms.<name>.enabled: true` |
 
 ## Usage
 
@@ -414,25 +414,29 @@ hermes-rs cron runs <job_id>
 hermes-rs cron pause <job_id>
 ```
 
-Jobs run inside the gateway (`hermes-rs gateway run`); `hermes-rs cron tick` runs due jobs once. Delivery targets: `origin`, `local`, `telegram`, `discord`, `<platform>:<chat_id>`.
+Jobs run inside the gateway (`hermes-rs gateway run`); `hermes-rs cron tick` runs due jobs once. Delivery targets: `origin`, `local`, `telegram`, `discord`, `mattermost`, `<platform>:<chat_id>`.
 
 ### Messaging gateway
 
 ```sh
 hermes-rs config set TELEGRAM_BOT_TOKEN 123456:ABC...
 hermes-rs config set DISCORD_BOT_TOKEN ...
+hermes-rs config set MATTERMOST_URL https://mm.example.com
+hermes-rs config set MATTERMOST_TOKEN ...
 hermes-rs gateway setup                    # interactive platform setup
 hermes-rs gateway run                      # foreground
 hermes-rs gateway status
 ```
 
-**Pairing**: without `TELEGRAM_ALLOWED_USERS`/`DISCORD_ALLOWED_USERS`, unknown users receive a pairing code:
+**Pairing**: without `TELEGRAM_ALLOWED_USERS`/`DISCORD_ALLOWED_USERS`/`MATTERMOST_ALLOWED_USERS`, unknown users receive a pairing code:
 
 ```sh
 hermes-rs pairing list
 hermes-rs pairing approve telegram ABCD1234
 hermes-rs pairing revoke telegram 123456789
 ```
+
+**Mattermost**: in Mattermost create a bot account (Integrations → Bot Accounts → Add Bot Account) and copy its token. Set `MATTERMOST_URL`, `MATTERMOST_TOKEN` and `MATTERMOST_ALLOWED_USERS` (comma-separated user IDs), then invite the bot to the channels it should serve. In channels the bot answers only when @mentioned (`MATTERMOST_REQUIRE_MENTION=false`, `MATTERMOST_FREE_RESPONSE_CHANNELS` and `MATTERMOST_ALLOWED_CHANNELS` change that); `MATTERMOST_REPLY_MODE=thread` replies in threads. Images, audio and documents sent to the bot reach the agent.
 
 **Webhooks**: enable with `WEBHOOK_ENABLED=true` (port 8644), then add routes:
 

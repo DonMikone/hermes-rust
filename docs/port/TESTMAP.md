@@ -458,8 +458,8 @@ and `/deny [all]` semantics: `// upstream drift`).
 
 ### Not translated (internal / out of scope)
 
-- `tests/gateway/platforms/*` other than Telegram/Discord/Webhook: platforms out of scope.
-- Telegram/Discord/Webhook adapter tests: hermes-platforms testmap.
+- `tests/gateway/platforms/*` other than Telegram/Discord/Mattermost/Webhook: platforms out of scope.
+- Telegram/Discord/Mattermost/Webhook adapter tests: hermes-platforms testmap.
 - Rooms, relay, Desktop hosting, s6/multiplexer supervision, Windows service/legacy migration,
   `migrate-legacy`, Kanban, voice channels, TTS, update/rollback tests: features out of scope
   (see final report / PARITY).
@@ -620,7 +620,7 @@ Upstream @ b071c23b (`tests/tools/test_memory*.py`, `tests/approval/test_threat_
 
 ## hermes-platforms
 
-Upstream @ b071c23b (`tests/gateway/test_{telegram,discord,webhook}_*.py`, `tests/conformance/vectors/{telegram,discord}.json`) and Go `internal/{telegram,discord}/*_test.go` @ 2b8d070e. Rust tests live in `crates/hermes-platforms/tests/` unless a `src/` path is given. Bot APIs are faked in-process: an axum Bot API for Telegram, an axum REST v10 plus a tokio-tungstenite Gateway v10 server for Discord, and real HTTP requests against the webhook listener.
+Upstream @ b071c23b (`tests/gateway/test_{telegram,discord,mattermost,webhook}_*.py`, `tests/conformance/vectors/{telegram,discord}.json`) and Go `internal/{telegram,discord}/*_test.go` @ 2b8d070e. Rust tests live in `crates/hermes-platforms/tests/` unless a `src/` path is given. Bot APIs are faked in-process: an axum Bot API for Telegram, an axum REST v10 plus a tokio-tungstenite Gateway v10 server for Discord, an axum REST v4 plus a tokio-tungstenite WebSocket server for Mattermost, and real HTTP requests against the webhook listener.
 
 Classification: **contract** means platform-visible behaviour or wire/format that the Rust adapter must match. **internal / out** means python-telegram-bot or discord.py plumbing, gateway-runner behaviour owned by `hermes-gateway`, or a feature listed as skipped/out below.
 
@@ -693,6 +693,13 @@ Classification: **contract** means platform-visible behaviour or wire/format tha
 | `test_discord_allow_bots_yaml_config.py`, `test_discord_config_allowlist_multiplex.py` | `src/bridge.rs::tests::discord_gates_read_platform_extra_and_lowercase_bools` |
 | `test_discord_standalone_rate_limit.py` | `src/discord/rest.rs::tests::error_text_matches_discord_py_and_flattens_form_errors` (error text); 429 retry in `rest.rs` |
 | `test_discord_attachment_download.py`, `test_discord_document_handling.py`, `test_discord_audio_delivery.py`, `test_discord_reactions.py`, `test_discord_channel_prompts.py`, `test_discord_channel_skills.py`, `test_discord_channel_context_name_tag.py`, `test_discord_roles_dm_scope.py`, `test_discord_approval_mentions.py`, `test_discord_prompt_content_siblings.py`, `test_discord_turn_prompt_parity.py`, `test_discord_double_dispatch.py`, `test_discord_event_silence.py`, `test_discord_home_link.py`, `test_discord_slash_auth.py` | contract, implemented in `src/discord/mod.rs`; no dedicated Rust test |
+
+### Upstream contract tests: Mattermost
+
+| Upstream test file(s) | Rust location |
+|---|---|
+| `test_mattermost.py`, `test_mattermost_inbound_attachments.py`, `test_mattermost_native_admission.py` | `tests/mattermost.rs` (fake REST v4 + WebSocket server) |
+| `test_mattermost_plugin_setup.py` | `crates/hermes-cli/src/setup.rs::tests::full_answers_to_diff` (own onboarding wizard) and `src/bridge.rs::tests::mattermost_lowers_mention_joins_lists_and_skips_null` |
 
 ### Upstream contract tests: Webhook
 

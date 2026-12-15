@@ -1565,6 +1565,7 @@ dependencies = [
  "hermes-cron",
  "hermes-gateway",
  "hermes-mcp",
+ "hermes-tools",
  "hmac",
  "regex",
  "reqwest",

@@ -25,6 +25,7 @@ import agent.tool_executor as te  # noqa: E402
 import session_rules.turns as turns  # noqa: E402
 import plugins.platforms.telegram.adapter_hint as tgh  # noqa: E402
 import plugins.platforms.discord.adapter_hint as dch  # noqa: E402
+import plugins.platforms.mattermost.adapter as mma  # noqa: E402
 import agent.model_metadata as mm  # noqa: E402
 
 out = {
@@ -47,9 +48,11 @@ out = {
     "STEER_MARKER_CLOSE": turns.STEER_MARKER_CLOSE,
     "DEVELOPER_ROLE_MODELS": list(pb.DEVELOPER_ROLE_MODELS),
     "PLATFORM_HINTS": pb.PLATFORM_HINTS,
-    "PLUGIN_PLATFORM_HINTS": {"telegram": tgh.PLATFORM_HINT, "discord": dch.PLATFORM_HINT},
+    "PLUGIN_PLATFORM_HINTS": {"telegram": tgh.PLATFORM_HINT, "discord": dch.PLATFORM_HINT,
+                              "mattermost": mma._PLATFORM_HINT},
     "PLUGIN_PLATFORM_HINT_TOOL_NOTES": {"telegram": tgh.PLATFORM_HINT_TOOL_NOTES,
-                                        "discord": getattr(dch, "PLATFORM_HINT_TOOL_NOTES", {})},
+                                        "discord": getattr(dch, "PLATFORM_HINT_TOOL_NOTES", {}),
+                                        "mattermost": {}},
     "TELEGRAM_RICH_MESSAGES_HINT": pb.TELEGRAM_RICH_MESSAGES_HINT,
     "WSL_ENVIRONMENT_HINT": pb.WSL_ENVIRONMENT_HINT,
     "WINDOWS_BASH_SHELL_HINT": pb._WINDOWS_BASH_SHELL_HINT,

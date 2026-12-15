@@ -568,11 +568,12 @@ async fn cron_targets(State(st): State<DashState>, Query(q): Q) -> Response {
     for (id, name, var) in [
         ("telegram", "Telegram", "TELEGRAM_HOME_CHANNEL"),
         ("discord", "Discord", "DISCORD_HOME_CHANNEL"),
+        ("mattermost", "Mattermost", "MATTERMOST_HOME_CHANNEL"),
     ] {
-        let token_var = if id == "telegram" {
-            "TELEGRAM_BOT_TOKEN"
-        } else {
-            "DISCORD_BOT_TOKEN"
+        let token_var = match id {
+            "telegram" => "TELEGRAM_BOT_TOKEN",
+            "mattermost" => "MATTERMOST_TOKEN",
+            _ => "DISCORD_BOT_TOKEN",
         };
         let configured = std::env::var(token_var).is_ok()
             || hermes_core::config::get_env_value(&home, token_var).is_some();

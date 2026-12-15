@@ -634,7 +634,7 @@ fn metadata_ip(ip: &IpAddr) -> bool {
 
 /// `_global_allow_private_urls` (url_safety.py:160): explicit env wins either way,
 /// then `security.allow_private_urls`, then legacy `browser.allow_private_urls`.
-fn allow_private_urls(ctx: &ToolCtx) -> bool {
+fn allow_private_urls(config: &hermes_core::Config) -> bool {
     let env = std::env::var("HERMES_ALLOW_PRIVATE_URLS")
         .unwrap_or_default()
         .trim()
@@ -643,7 +643,7 @@ fn allow_private_urls(ctx: &ToolCtx) -> bool {
         "true" | "1" | "yes" => true,
         "false" | "0" | "no" => false,
         _ => ["security", "browser"].iter().any(|s| {
-            ctx.config
+            config
                 .get(&format!("{s}.allow_private_urls"))
                 .is_some_and(hermes_core::config::truthy)
         }),
@@ -653,6 +653,11 @@ fn allow_private_urls(ctx: &ToolCtx) -> bool {
 /// `is_safe_url`: http(s) only, no userinfo, every resolved address public (private allowed with
 /// `security.allow_private_urls`; cloud metadata always blocked). Fails closed.
 pub async fn is_safe_url(ctx: &ToolCtx, url: &str) -> bool {
+    is_safe_url_with(&ctx.config, url).await
+}
+
+/// [`is_safe_url`] against a bare config (callers outside a tool context).
+pub async fn is_safe_url_with(config: &hermes_core::Config, url: &str) -> bool {
     let Ok(u) = reqwest::Url::parse(url) else {
         return false;
     };
@@ -670,7 +675,7 @@ pub async fn is_safe_url(ctx: &ToolCtx, url: &str) -> bool {
     if host.is_empty() || matches!(host.as_str(), "metadata.google.internal" | "metadata.goog") {
         return false;
     }
-    let allow_private = allow_private_urls(ctx);
+    let allow_private = allow_private_urls(config);
     let port = u.port_or_known_default().unwrap_or(80);
     let addrs: Vec<IpAddr> = match host.parse::<IpAddr>() {
         Ok(ip) => vec![ip],

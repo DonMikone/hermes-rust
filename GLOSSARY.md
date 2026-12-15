@@ -79,8 +79,12 @@ The long-running **Owner** mode that serves messaging platforms, cron and the AP
 _Avoid_: bot, server
 
 **Platform Adapter**:
-The connection of the **Gateway** to one messaging service (Telegram, Discord, Webhook).
+The connection of the **Gateway** to one messaging service (Telegram, Discord, Mattermost, Slack, Webhook).
 _Avoid_: channel, integration, connector
+
+**Home Channel**:
+The chat of a **Platform Adapter** where the **Owner** delivers messages that have no explicit target, such as **Cron Job** output.
+_Avoid_: default channel, main channel
 
 **Pairing**:
 The approval step that admits an unknown chat user to talk to the agent through a **Platform Adapter**.

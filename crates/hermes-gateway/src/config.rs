@@ -509,14 +509,14 @@ impl GatewayConfig {
                 v.is_object()
                     && matches!(
                         k.as_str(),
-                        "telegram" | "discord" | "webhook" | "api_server"
+                        "telegram" | "discord" | "mattermost" | "webhook" | "api_server"
                     )
             })
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
         merge(Some(&nested));
         // Shared-key bridge from root-level `<platform>:` blocks.
-        for name in ["telegram", "discord", "webhook", "api_server"] {
+        for name in ["telegram", "discord", "mattermost", "webhook", "api_server"] {
             let Some(section) = yaml.get(name).and_then(Value::as_object) else {
                 continue;
             };
@@ -723,6 +723,17 @@ impl GatewayConfig {
         }
         self.home_from_env("discord", "DISCORD_HOME_CHANNEL");
         self.reply_mode_from_env("discord", "DISCORD_REPLY_TO_MODE");
+        if let Some(tok) = self.env_var("MATTERMOST_TOKEN") {
+            let url = self.env_var("MATTERMOST_URL");
+            if url.is_none() {
+                tracing::warn!("MATTERMOST_TOKEN set but MATTERMOST_URL is missing");
+            }
+            let pc = self.enable_from_env("mattermost");
+            pc.token = Some(tok);
+            pc.extra
+                .insert("url".into(), json!(url.unwrap_or_default()));
+        }
+        self.home_from_env("mattermost", "MATTERMOST_HOME_CHANNEL");
         if let Some(key) = self
             .env_var("API_SERVER_KEY")
             .filter(|k| k.trim().len() >= 16)
@@ -788,6 +799,7 @@ impl GatewayConfig {
         for (name, env) in [
             ("telegram", "TELEGRAM_BOT_TOKEN"),
             ("discord", "DISCORD_BOT_TOKEN"),
+            ("mattermost", "MATTERMOST_TOKEN"),
         ] {
             let Some(pc) = self.platforms.get_mut(name) else {
                 continue;
@@ -968,5 +980,21 @@ mod tests {
                 .extra
                 .contains_key("_enabled_explicit")
         );
+    }
+
+    #[test]
+    fn mattermost_env_enables_with_url_and_home() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(
+            tmp.path().join(".env"),
+            "MATTERMOST_TOKEN=tok-abcd\nMATTERMOST_URL=https://mm.example.com\nMATTERMOST_HOME_CHANNEL=chan1\n",
+        )
+        .unwrap();
+        let gw = GatewayConfig::load(tmp.path(), &cfg(json!({})), &[]);
+        let m = &gw.platforms["mattermost"];
+        assert!(m.enabled);
+        assert_eq!(m.token.as_deref(), Some("tok-abcd"));
+        assert_eq!(m.extra["url"], "https://mm.example.com");
+        assert_eq!(m.home_channel.as_ref().unwrap().chat_id, "chan1");
     }
 }

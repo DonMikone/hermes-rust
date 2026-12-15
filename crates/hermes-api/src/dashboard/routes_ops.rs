@@ -431,7 +431,7 @@ const fn ev(
     }
 }
 
-const CHANNELS: [(&str, &str, &str, &str, &[EnvSpec]); 3] = [
+const CHANNELS: [(&str, &str, &str, &str, &[EnvSpec]); 4] = [
     (
         "telegram",
         "Telegram",
@@ -481,6 +481,35 @@ const CHANNELS: [(&str, &str, &str, &str, &[EnvSpec]); 3] = [
                 "Home channel ID",
                 false,
                 false,
+            ),
+        ],
+    ),
+    (
+        "mattermost",
+        "Mattermost",
+        "Connect Hermes to Mattermost channels and direct messages.",
+        "https://mattermost.com/deploy/",
+        &[
+            ev(
+                "MATTERMOST_URL",
+                true,
+                "Mattermost server URL",
+                false,
+                false,
+            ),
+            ev(
+                "MATTERMOST_TOKEN",
+                true,
+                "Mattermost bot token",
+                true,
+                false,
+            ),
+            ev(
+                "MATTERMOST_ALLOWED_USERS",
+                false,
+                "Allowed users (comma-separated)",
+                false,
+                true,
             ),
         ],
     ),
@@ -662,6 +691,53 @@ async fn platform_test(
                     false,
                     "auth_failed",
                     format!("Discord rejected the token (HTTP {})", r.status().as_u16()),
+                ),
+                Err(e) => (false, "unreachable", util::redact(&e.to_string())),
+            },
+        },
+        "mattermost" => match (
+            env_value(&home, "MATTERMOST_URL"),
+            env_value(&home, "MATTERMOST_TOKEN"),
+        ) {
+            (None, _) => (
+                false,
+                "not_configured",
+                "MATTERMOST_URL is not set".to_string(),
+            ),
+            (_, None) => (
+                false,
+                "not_configured",
+                "MATTERMOST_TOKEN is not set".to_string(),
+            ),
+            (Some(u), Some(t)) => match client
+                .get(format!("{}/api/v4/users/me", u.trim_end_matches('/')))
+                .bearer_auth(t)
+                .send()
+                .await
+            {
+                Ok(r) if r.status().as_u16() == 200 => {
+                    let v: Value = r.json().await.unwrap_or_default();
+                    if v["id"].as_str().is_some_and(|s| !s.is_empty()) {
+                        (
+                            true,
+                            "ok",
+                            format!("Connected as @{}", v["username"].as_str().unwrap_or("?")),
+                        )
+                    } else {
+                        (
+                            false,
+                            "auth_failed",
+                            "Mattermost returned no user id".to_string(),
+                        )
+                    }
+                }
+                Ok(r) => (
+                    false,
+                    "auth_failed",
+                    format!(
+                        "Mattermost rejected the token (HTTP {})",
+                        r.status().as_u16()
+                    ),
                 ),
                 Err(e) => (false, "unreachable", util::redact(&e.to_string())),
             },

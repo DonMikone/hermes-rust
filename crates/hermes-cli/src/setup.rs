@@ -27,6 +27,8 @@ pub(crate) const CUSTOM_KEY_ENV: &str = "HERMES_MODEL_API_KEY";
 pub(crate) struct PlatformAnswer {
     pub(crate) token: String,
     pub(crate) allowed_users: String,
+    /// Server URL (Mattermost only).
+    pub(crate) url: String,
 }
 
 /// Every onboarding answer (`None` = question skipped / keep current).
@@ -48,6 +50,7 @@ pub(crate) struct Answers {
     pub(crate) stt: Option<(String, String)>,
     pub(crate) telegram: Option<PlatformAnswer>,
     pub(crate) discord: Option<PlatformAnswer>,
+    pub(crate) mattermost: Option<PlatformAnswer>,
 }
 
 /// What applying the answers changes.
@@ -161,6 +164,19 @@ pub(crate) fn plan(a: &Answers, current_backend: &str) -> Plan {
             p.config
                 .push((format!("platforms.{name}.enabled"), json!(true)));
         }
+    }
+    if let Some(mm) = a.mattermost.as_ref().filter(|x| !x.token.is_empty()) {
+        let url = mm.url.trim_end_matches('/');
+        if !url.is_empty() {
+            p.env.push(("MATTERMOST_URL".into(), url.into()));
+        }
+        p.env.push(("MATTERMOST_TOKEN".into(), mm.token.clone()));
+        let users = mm.allowed_users.replace(' ', "");
+        if !users.is_empty() {
+            p.env.push(("MATTERMOST_ALLOWED_USERS".into(), users));
+        }
+        p.config
+            .push(("platforms.mattermost.enabled".into(), json!(true)));
     }
     p
 }
@@ -442,8 +458,25 @@ fn q_platforms(a: &mut Answers) {
             *slot = Some(PlatformAnswer {
                 token,
                 allowed_users: users,
+                ..Default::default()
             });
         }
+    }
+    if yes_no("Connect Mattermost?", false) {
+        println!("Works with any self-hosted Mattermost instance.");
+        println!("   1. In Mattermost: Integrations → Bot Accounts → Add Bot Account");
+        println!("   2. Copy the bot token");
+        let url = ask("Mattermost server URL (e.g. https://mm.example.com)", "");
+        let token = ask_secret("Bot token");
+        let users = ask(
+            "Allowed user IDs (comma-separated, leave empty for open access)",
+            "",
+        );
+        a.mattermost = Some(PlatformAnswer {
+            token,
+            allowed_users: users,
+            url,
+        });
     }
 }
 
@@ -577,8 +610,14 @@ mod tests {
             telegram: Some(PlatformAnswer {
                 token: "123:abc".into(),
                 allowed_users: "42".into(),
+                ..Default::default()
             }),
             discord: None,
+            mattermost: Some(PlatformAnswer {
+                token: "mmtok".into(),
+                allowed_users: "u1, u2".into(),
+                url: "https://mm.example.com/".into(),
+            }),
             ..Default::default()
         };
         let p = plan(&a, "builtin");
@@ -601,6 +640,7 @@ mod tests {
                 ("hermes_rs.webui.port", &json!(9119)),
                 ("hermes_rs.stt.quant", &json!("Q8_0")),
                 ("platforms.telegram.enabled", &json!(true)),
+                ("platforms.mattermost.enabled", &json!(true)),
             ]
         );
         assert_eq!(
@@ -609,6 +649,9 @@ mod tests {
                 ("OPENROUTER_API_KEY".to_string(), "sk-or-123".to_string()),
                 ("TELEGRAM_BOT_TOKEN".into(), "123:abc".into()),
                 ("TELEGRAM_ALLOWED_USERS".into(), "42".into()),
+                ("MATTERMOST_URL".into(), "https://mm.example.com".into()),
+                ("MATTERMOST_TOKEN".into(), "mmtok".into()),
+                ("MATTERMOST_ALLOWED_USERS".into(), "u1,u2".into()),
             ]
         );
         assert_eq!(p.memory_backend.as_deref(), Some("okf"));

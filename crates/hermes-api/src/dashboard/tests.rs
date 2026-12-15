@@ -726,7 +726,7 @@ async fn logs_memory_pairing_hooks_webhooks() {
         .iter()
         .map(|p| p["id"].as_str().unwrap())
         .collect();
-    assert_eq!(ids, ["telegram", "discord", "webhook"]);
+    assert_eq!(ids, ["telegram", "discord", "mattermost", "webhook"]);
 }
 
 #[test]
