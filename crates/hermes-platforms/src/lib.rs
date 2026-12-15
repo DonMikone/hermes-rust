@@ -1,4 +1,4 @@
-//! hermes-platforms: the Telegram, Discord, Mattermost and webhook adapters behind
+//! hermes-platforms: the Telegram, Discord, Mattermost, Slack and webhook adapters behind
 //! [`hermes_gateway::platform::PlatformAdapter`].
 
 pub mod approval;
@@ -7,6 +7,7 @@ pub mod discord;
 pub mod format;
 pub mod mattermost;
 mod net;
+pub mod slack;
 pub mod telegram;
 pub mod util;
 pub mod webhook;
@@ -30,8 +31,8 @@ fn language(home: &Path) -> String {
     )
 }
 
-/// Every enabled, configured platform adapter (`telegram`, `discord`, `mattermost`, `webhook`). The webhook
-/// adapter delivers replies through its siblings.
+/// Every enabled, configured platform adapter (`telegram`, `discord`, `mattermost`, `slack`,
+/// `webhook`). The webhook adapter delivers replies through its siblings.
 pub fn build_adapters(home: &Path, gw: &GatewayConfig) -> Vec<Arc<dyn PlatformAdapter>> {
     let lang = language(home);
     let gw = Arc::new(gw.clone());
@@ -50,6 +51,11 @@ pub fn build_adapters(home: &Path, gw: &GatewayConfig) -> Vec<Arc<dyn PlatformAd
     if enabled("mattermost")
         && let Some(a) =
             mattermost::MattermostAdapter::new(home, &lang, gw.clone(), Default::default())
+    {
+        out.push(Arc::new(a));
+    }
+    if enabled("slack")
+        && let Some(a) = slack::SlackAdapter::new(home, &lang, gw.clone(), Default::default())
     {
         out.push(Arc::new(a));
     }

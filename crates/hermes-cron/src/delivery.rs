@@ -33,7 +33,7 @@ pub const HOME_TARGET_PRIORITY: [&str; 16] = [
     "whatsapp_cloud",
 ];
 /// Platforms a cron delivery can address in this port (`webhook` has no home channel).
-pub const DELIVERY_PLATFORMS: [&str; 4] = ["telegram", "discord", "mattermost", "webhook"];
+pub const DELIVERY_PLATFORMS: [&str; 5] = ["telegram", "discord", "mattermost", "slack", "webhook"];
 pub const BOT_CHAT_PLATFORM: &str = "bot-chat";
 pub const ROOM_PLATFORM: &str = "room";
 pub const INBOX_PLATFORM: &str = "inbox";
@@ -81,6 +81,7 @@ impl ConfigHomes {
             "telegram" => Some("TELEGRAM_HOME_CHANNEL"),
             "discord" => Some("DISCORD_HOME_CHANNEL"),
             "mattermost" => Some("MATTERMOST_HOME_CHANNEL"),
+            "slack" => Some("SLACK_HOME_CHANNEL"),
             _ => None,
         }
     }
@@ -218,6 +219,18 @@ static TG_USERNAME: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^@[A-Za-z0-9_]{4,32}$").unwrap());
 static ROOM_TOKEN: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[A-Za-z0-9][A-Za-z0-9._:-]*(?:@[A-Za-z0-9_-]+)?$").unwrap());
+// Slack `send_targets.py`: thread form before bare conversation id; U ids and `<@U…>` mentions
+// become `user:U…` (the adapter opens the DM); `@handle` needs `users.list` (not ported).
+static SLACK_THREAD_TARGET: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^\s*([CGD][A-Z0-9]{8,}):([^\s:]+)\s*$").unwrap());
+static SLACK_TARGET: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^\s*([CGD][A-Z0-9]{8,})\s*$").unwrap());
+static SLACK_USER_ID: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^\s*(U[A-Z0-9]{8,})\s*$").unwrap());
+static SLACK_MENTION: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^\s*<@(U[A-Z0-9]{8,})(?:\|[^>]+)?>\s*$").unwrap());
+static SLACK_USER_NAME: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^\s*@([A-Za-z0-9._-]{1,80})\s*$").unwrap());
 
 /// `resolve_send_target(pass_unresolved_references=True)` for this port's platforms:
 /// `(chat_id, thread_id)` or an error.
@@ -236,6 +249,17 @@ pub fn resolve_send_target(platform: &str, rest: &str) -> Result<(String, Option
             })
             .unwrap_or_else(|| (rest.to_owned(), None))),
         "discord" => Ok(caps(&NUMERIC_TARGET).unwrap_or_else(|| (rest.to_owned(), None))),
+        "slack" if SLACK_USER_NAME.is_match(rest) => Err(
+            "Slack @handle targets are not supported in hermes-rs; use a user or channel ID".into(),
+        ),
+        "slack" => Ok(caps(&SLACK_THREAD_TARGET)
+            .or_else(|| caps(&SLACK_TARGET))
+            .or_else(|| {
+                caps(&SLACK_USER_ID)
+                    .or_else(|| caps(&SLACK_MENTION))
+                    .map(|(u, _)| (format!("user:{u}"), None))
+            })
+            .unwrap_or_else(|| (rest.to_owned(), None))),
         // No target parser upstream: the raw reference goes to the adapter unchanged.
         "mattermost" | "webhook" => Ok((rest.to_owned(), None)),
         other => Err(format!("Unknown or unregistered plugin platform: {other}")),
@@ -563,6 +587,23 @@ mod tests {
         assert_eq!(got, ["chanhome", "abc123def"]);
         assert!(t.iter().all(|t| t["thread_id"].is_null()));
         assert!(sk.is_empty());
+    }
+
+    #[test]
+    fn slack_send_target_forms() {
+        let r = |s| resolve_send_target("slack", s);
+        assert_eq!(r("C0123456789"), Ok(("C0123456789".into(), None)));
+        assert_eq!(
+            r(" C0123456789:1712345678.000100 "),
+            Ok(("C0123456789".into(), Some("1712345678.000100".into())))
+        );
+        assert_eq!(r("U0123456789"), Ok(("user:U0123456789".into(), None)));
+        assert_eq!(
+            r("<@U0123456789|mike>"),
+            Ok(("user:U0123456789".into(), None))
+        );
+        assert!(r("@mike").unwrap_err().contains("@handle"));
+        assert_eq!(r("general"), Ok(("general".into(), None)));
     }
 
     #[test]

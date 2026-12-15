@@ -29,6 +29,8 @@ pub(crate) struct PlatformAnswer {
     pub(crate) allowed_users: String,
     /// Server URL (Mattermost only).
     pub(crate) url: String,
+    /// App-level token `xapp-…` (Slack only).
+    pub(crate) app_token: String,
 }
 
 /// Every onboarding answer (`None` = question skipped / keep current).
@@ -51,6 +53,7 @@ pub(crate) struct Answers {
     pub(crate) telegram: Option<PlatformAnswer>,
     pub(crate) discord: Option<PlatformAnswer>,
     pub(crate) mattermost: Option<PlatformAnswer>,
+    pub(crate) slack: Option<PlatformAnswer>,
 }
 
 /// What applying the answers changes.
@@ -177,6 +180,18 @@ pub(crate) fn plan(a: &Answers, current_backend: &str) -> Plan {
         }
         p.config
             .push(("platforms.mattermost.enabled".into(), json!(true)));
+    }
+    if let Some(sl) = a.slack.as_ref().filter(|x| !x.token.is_empty()) {
+        p.env.push(("SLACK_BOT_TOKEN".into(), sl.token.clone()));
+        if !sl.app_token.is_empty() {
+            p.env.push(("SLACK_APP_TOKEN".into(), sl.app_token.clone()));
+        }
+        let users = sl.allowed_users.replace(' ', "");
+        if !users.is_empty() {
+            p.env.push(("SLACK_ALLOWED_USERS".into(), users));
+        }
+        p.config
+            .push(("platforms.slack.enabled".into(), json!(true)));
     }
     p
 }
@@ -449,7 +464,40 @@ fn q_stt(a: &mut Answers, config: &hermes_core::Config) {
     a.stt = Some((qs[i].name.to_string(), lang));
 }
 
-fn q_platforms(a: &mut Answers) {
+/// Upstream `_write_slack_manifest_and_instruct`: the manifest is written before the token
+/// prompts because the app has to be created from it first. Non-fatal.
+fn write_slack_manifest(home: &Path) {
+    let config = hermes_core::Config::load(home).unwrap_or_default();
+    let env = std::env::var("HERMES_LANGUAGE").ok();
+    let lang = hermes_core::i18n::resolve_language(
+        home,
+        env.as_deref(),
+        config.get_str("display.language"),
+    );
+    let manifest = hermes_platforms::slack::manifest::build_manifest(
+        &hermes_platforms::slack::manifest::ManifestOpts {
+            home: home.to_path_buf(),
+            lang,
+            ..Default::default()
+        },
+    );
+    let target = home.join("slack-manifest.json");
+    let payload = serde_json::to_string_pretty(&manifest).unwrap_or_default() + "\n";
+    match std::fs::create_dir_all(home).and_then(|()| std::fs::write(&target, payload)) {
+        Ok(()) => {
+            println!("✓ Slack app manifest written to: {}", target.display());
+            println!(
+                "   Paste it into https://api.slack.com/apps → your app → Features → App Manifest → Edit, then Save.  Slack will prompt to reinstall if scopes or slash commands changed."
+            );
+            println!(
+                "   Re-run `hermes-rs slack manifest --write` anytime to refresh after Hermes adds new commands."
+            );
+        }
+        Err(e) => println!("⚠ Could not write Slack manifest: {e}"),
+    }
+}
+
+fn q_platforms(home: &Path, a: &mut Answers) {
     println!("\n◆ Messaging (optional)");
     for (name, slot) in [("Telegram", &mut a.telegram), ("Discord", &mut a.discord)] {
         if yes_no(&format!("Connect {name}?"), false) {
@@ -476,7 +524,41 @@ fn q_platforms(a: &mut Answers) {
             token,
             allowed_users: users,
             url,
+            ..Default::default()
         });
+    }
+    if yes_no("Connect Slack?", false) {
+        for line in [
+            "Steps to create a Slack app:",
+            "   1. Go to https://api.slack.com/apps → Create New App",
+            "      Pick 'From an app manifest' — we'll generate one for you below.",
+            "   2. Enable Socket Mode: Settings → Socket Mode → Enable",
+            "      • Create an App-Level Token with 'connections:write' scope",
+            "   3. Install to Workspace: Settings → Install App",
+            "   4. After installing, invite the bot to channels: /invite @YourBot",
+        ] {
+            println!("{line}");
+        }
+        println!();
+        write_slack_manifest(home);
+        println!();
+        let token = ask_secret("Slack Bot Token (xoxb-...)");
+        if !token.is_empty() {
+            let app_token = ask_secret("Slack App Token (xapp-...)");
+            println!(
+                "   To find a Member ID: click a user's name → View full profile → ⋮ → Copy member ID"
+            );
+            let users = ask(
+                "Allowed user IDs (comma-separated, leave empty to deny everyone except paired users)",
+                "",
+            );
+            a.slack = Some(PlatformAnswer {
+                token,
+                allowed_users: users,
+                app_token,
+                ..Default::default()
+            });
+        }
     }
 }
 
@@ -516,7 +598,7 @@ pub(crate) fn run_wizard(home: &Path, o: &WizardOptions) -> i32 {
     q_agent(&mut a, &config);
     q_webui(&mut a, &config);
     q_stt(&mut a, &config);
-    q_platforms(&mut a);
+    q_platforms(home, &mut a);
     finish(home, &a)
 }
 
@@ -565,7 +647,7 @@ pub(crate) fn run_section(home: &Path, section: &str) -> i32 {
         "agent" => q_agent(&mut a, &config),
         "webui" => q_webui(&mut a, &config),
         "stt" => q_stt(&mut a, &config),
-        "gateway" => q_platforms(&mut a),
+        "gateway" => q_platforms(home, &mut a),
         other => {
             eprintln!("Unknown setup section: {other}");
             return 2;
@@ -617,6 +699,13 @@ mod tests {
                 token: "mmtok".into(),
                 allowed_users: "u1, u2".into(),
                 url: "https://mm.example.com/".into(),
+                ..Default::default()
+            }),
+            slack: Some(PlatformAnswer {
+                token: "xoxb-1".into(),
+                allowed_users: "U01, U02".into(),
+                app_token: "xapp-1".into(),
+                ..Default::default()
             }),
             ..Default::default()
         };
@@ -641,6 +730,7 @@ mod tests {
                 ("hermes_rs.stt.quant", &json!("Q8_0")),
                 ("platforms.telegram.enabled", &json!(true)),
                 ("platforms.mattermost.enabled", &json!(true)),
+                ("platforms.slack.enabled", &json!(true)),
             ]
         );
         assert_eq!(
@@ -652,6 +742,9 @@ mod tests {
                 ("MATTERMOST_URL".into(), "https://mm.example.com".into()),
                 ("MATTERMOST_TOKEN".into(), "mmtok".into()),
                 ("MATTERMOST_ALLOWED_USERS".into(), "u1,u2".into()),
+                ("SLACK_BOT_TOKEN".into(), "xoxb-1".into()),
+                ("SLACK_APP_TOKEN".into(), "xapp-1".into()),
+                ("SLACK_ALLOWED_USERS".into(), "U01,U02".into()),
             ]
         );
         assert_eq!(p.memory_backend.as_deref(), Some("okf"));

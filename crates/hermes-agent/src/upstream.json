@@ -252,11 +252,13 @@
  "PLUGIN_PLATFORM_HINTS": {
   "discord": "You are in a Discord server or group chat communicating with your user. Discord renders standard markdown natively (bold, italic, code blocks, links); tables are NOT supported — use bullet lists or labeled lines. You can send media files natively: include MEDIA:/absolute/path/to/file in your response. Images (.png, .jpg, .webp) are sent as photo attachments, audio as file attachments. You can also include image URLs in markdown format ![alt](url) and they will be sent as attachments.",
   "mattermost": "You are in a Mattermost workspace communicating with your user. Mattermost renders standard Markdown — headings, bold, italic, code blocks, and tables all work. You can send media files natively: include MEDIA:/absolute/path/to/file in your response. Images (.jpg, .png, .webp) are uploaded as photo attachments, audio and video as file attachments. Image URLs in markdown format ![alt](url) are rendered as inline previews automatically.",
+  "slack": "You are in a Slack workspace communicating with your user. Standard markdown is auto-converted to Slack formatting (bold, headers, links, code); tables are NOT supported — use bullet lists or labeled lines. You can send media files natively: include MEDIA:/absolute/path/to/file in your response. Images (.png, .jpg, .webp) are uploaded as photo attachments, audio as file attachments. You can also include image URLs in markdown format ![alt](url) and they will be uploaded as attachments.",
   "telegram": "You are on Telegram. Standard Markdown auto-converts: **bold**, *italic*, ~~strikethrough~~, ||spoiler||, `code`, ```blocks```, [links](url), ## headers. Prefer bullets or labeled lines for structured data (no tables). You can send files natively: write MEDIA:/absolute/path/to/file in your response. Images (.png, .jpg, .webp) send as photos, videos (.mp4) play inline; image URLs via ![alt](url) send as photos. Audio: add [[audio_as_voice]] on its own line to send ANY audio file as a native voice bubble (non-Opus transcodes automatically); without it, .mp3/.m4a arrive as audio files, other formats as documents."
  },
  "PLUGIN_PLATFORM_HINT_TOOL_NOTES": {
   "discord": {},
   "mattermost": {},
+  "slack": {},
   "telegram": {
    "clarify": "To offer a small fixed set of choices, call `clarify`: its choices render as tappable buttons that send the answer back to you. Never fake controls with numbered lists or copy-to-clipboard text; those return nothing."
   }

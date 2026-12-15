@@ -458,8 +458,8 @@ and `/deny [all]` semantics: `// upstream drift`).
 
 ### Not translated (internal / out of scope)
 
-- `tests/gateway/platforms/*` other than Telegram/Discord/Mattermost/Webhook: platforms out of scope.
-- Telegram/Discord/Mattermost/Webhook adapter tests: hermes-platforms testmap.
+- `tests/gateway/platforms/*` other than Telegram/Discord/Mattermost/Slack/Webhook: platforms out of scope.
+- Telegram/Discord/Mattermost/Slack/Webhook adapter tests: hermes-platforms testmap.
 - Rooms, relay, Desktop hosting, s6/multiplexer supervision, Windows service/legacy migration,
   `migrate-legacy`, Kanban, voice channels, TTS, update/rollback tests: features out of scope
   (see final report / PARITY).
@@ -620,7 +620,7 @@ Upstream @ b071c23b (`tests/tools/test_memory*.py`, `tests/approval/test_threat_
 
 ## hermes-platforms
 
-Upstream @ b071c23b (`tests/gateway/test_{telegram,discord,mattermost,webhook}_*.py`, `tests/conformance/vectors/{telegram,discord}.json`) and Go `internal/{telegram,discord}/*_test.go` @ 2b8d070e. Rust tests live in `crates/hermes-platforms/tests/` unless a `src/` path is given. Bot APIs are faked in-process: an axum Bot API for Telegram, an axum REST v10 plus a tokio-tungstenite Gateway v10 server for Discord, an axum REST v4 plus a tokio-tungstenite WebSocket server for Mattermost, and real HTTP requests against the webhook listener.
+Upstream @ b071c23b (`tests/gateway/test_{telegram,discord,mattermost,slack,webhook}_*.py`, `tests/hermes_cli/test_slack_cli.py`, `tests/conformance/vectors/{telegram,discord}.json`) and Go `internal/{telegram,discord}/*_test.go` @ 2b8d070e. Rust tests live in `crates/hermes-platforms/tests/` unless a `src/` path is given. Bot APIs are faked in-process: an axum Bot API for Telegram, an axum REST v10 plus a tokio-tungstenite Gateway v10 server for Discord, an axum REST v4 plus a tokio-tungstenite WebSocket server for Mattermost, an axum Web API plus a tokio-tungstenite Socket Mode server for Slack, and real HTTP requests against the webhook listener.
 
 Classification: **contract** means platform-visible behaviour or wire/format that the Rust adapter must match. **internal / out** means python-telegram-bot or discord.py plumbing, gateway-runner behaviour owned by `hermes-gateway`, or a feature listed as skipped/out below.
 
@@ -701,6 +701,20 @@ Classification: **contract** means platform-visible behaviour or wire/format tha
 | `test_mattermost.py`, `test_mattermost_inbound_attachments.py`, `test_mattermost_native_admission.py` | `tests/mattermost.rs` (fake REST v4 + WebSocket server) |
 | `test_mattermost_plugin_setup.py` | `crates/hermes-cli/src/setup.rs::tests::full_answers_to_diff` (own onboarding wizard) and `src/bridge.rs::tests::mattermost_lowers_mention_joins_lists_and_skips_null` |
 
+### Upstream contract tests: Slack
+
+| Upstream test file(s) | Rust location |
+|---|---|
+| `test_slack.py`, `test_slack_mention.py`, `test_slack_dedup_ttl.py`, `test_slack_channel_session_scope.py`, `test_slack_reply_expected.py`, `test_slack_require_mention_channels.py`, `test_slack_thread_require_mention.py`, `test_slack_ignore_other_user_mentions.py`, `test_slack_api_human_senders.py`, `test_slack_bot_auth_bypass.py`, `test_slack_peer_agent_smoke.py`, `test_slack_wake_external_bot_messages.py`, `test_slack_connect_external_users.py`, `test_slack_runner_ignored_channels.py` | `tests/slack.rs` (fake Web API + Socket Mode server): gating, dedup, session threads, admission |
+| `test_slack_socket_reconnect_heal.py`, `test_slack_log_noise.py` | `tests/slack.rs` (connect, `disconnect` envelope, fatal auth, catch-all ack) |
+| `test_slack_approval_buttons.py`, `test_slack_clarify_buttons.py`, `test_slack_relay_parent_command.py`, `test_slack_retired_subcommand.py` | `tests/slack.rs` (Block Kit actions, `/hermes <sub>` mapping, `!cmd` rewrite) |
+| `test_slack_thread_context_allowlist.py`, `test_slack_reaction_context.py`, `test_slack_replay_display_name.py`, `test_slack_mention_humanization.py`, `test_slack_forwarded_messages.py`, `test_slack_unfurl_duplicate_turn.py`, `test_slack_unfurl_nested_blocks_budget.py`, `test_slack_pasted_tables.py` | `tests/slack.rs` (thread hydration, watermark, inbound text extraction) |
+| `test_slack_download_redirects.py`, `test_slack_download_ssrf.py`, `test_slack_oversize_attachment_notice.py`, `test_slack_send_retry.py`, `test_slack_channel_skills.py` | `tests/slack.rs` (downloads, notices, uploads, send retries); channel skills implemented in `src/slack/mod.rs` |
+| `test_slack_block_kit.py` | `tests/format_parity.rs::slack_blocks_match_upstream` |
+| `test_slack_block_kit_adapter.py` | `tests/format_parity.rs::slack_format_matches_upstream`, `tests/slack.rs` (`rich_blocks` / `markdown_blocks` / `feedback_buttons`) |
+| `tests/hermes_cli/test_slack_cli.py` | `src/slack/manifest.rs` tests, `tests/cli_e2e.rs` (`slack manifest` flags) |
+| `test_slack_plugin_setup.py` | `crates/hermes-cli/src/setup.rs::tests::full_answers_to_diff` (own onboarding wizard) and `src/bridge.rs::tests::slack_bridges_every_kind_and_skips_null_or_blank` |
+
 ### Upstream contract tests: Webhook
 
 | Upstream test file | Rust location |
@@ -718,6 +732,17 @@ Classification: **contract** means platform-visible behaviour or wire/format tha
 
 | Upstream test file(s) | Reason |
 |---|---|
+| `test_slack_agent_sessions_api.py` | Slack assistant/agent view lifecycle (`agents.sessions.*`) skipped |
+| `test_slack_native_streaming.py` | Slack native streaming (`chat.startStream`) and task cards skipped; streaming runs over edits |
+| `test_slack_model_picker.py` | Slack model picker skipped |
+| `test_slack_vault_code_modal.py` | Slack vault code skipped |
+| `test_slack_plugin_action_handlers.py` | plugin-registered Block Kit action handlers: no Python plugin system |
+| `test_slack_status_update.py`, `test_slack_cron_continuable_surface.py` | `send_or_update_status` and `cron_continuable_surface` have no gateway counterpart in this port |
+| `test_slack_turn_recipient_identity.py` | multi-workspace / relay connector identity skipped |
+| `test_slack_thread_watermark_off_loop.py` | asyncio event-loop plumbing; the watermark lives in the adapter file |
+| `test_slack_sdk_response.py` | slack_sdk response-object plumbing; the hand-rolled client returns JSON |
+| `test_slack_standalone_media_proxy_secret.py`, `tests/tools/test_slack_send_message_media.py`, `tests/gateway/outbound/test_send_message_slack.py` | standalone cron sender skipped (cron runs in the Owner) |
+| `tests/gateway/relay/test_relay_slack_*.py`, `tests/e2e/core/platforms/test_slack_contract.py` | relay connector and Python e2e harness |
 | `test_telegram_rich_messages.py`, `test_telegram_rich_oversized_parts.py` | out: Bot API 10.1 rich messages are opt-in upstream and skipped (see report) |
 | `test_telegram_dm_threads_shared*.py`, `test_telegram_dm_topic_*.py`, `test_telegram_root_dm_lobby_split.py`, `test_telegram_new_topic_opener.py`, `test_telegram_topic_handoff_*.py`, `test_telegram_topic_profile_*.py`, `test_telegram_topic_session_switch.py`, `test_telegram_prune_stale_topic_binding.py` | out: Hermes DM-topic lanes and topic handoff are skipped |
 | `test_telegram_observe_*.py`, `test_telegram_mention_context.py` | out: observe-unmentioned group context is skipped |

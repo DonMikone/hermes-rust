@@ -726,7 +726,30 @@ async fn logs_memory_pairing_hooks_webhooks() {
         .iter()
         .map(|p| p["id"].as_str().unwrap())
         .collect();
-    assert_eq!(ids, ["telegram", "discord", "mattermost", "webhook"]);
+    assert_eq!(
+        ids,
+        ["telegram", "discord", "mattermost", "slack", "webhook"]
+    );
+    for (body, want) in [
+        (json!({"env": {"SLACK_BOT_TOKEN": "xapp-1"}}), 400),
+        (
+            json!({"env": {"SLACK_BOT_TOKEN": "xoxb-1", "SLACK_ALLOWED_USERS": "nope"}}),
+            400,
+        ),
+        (
+            json!({"env": {"SLACK_BOT_TOKEN": "xoxb-1", "SLACK_ALLOWED_USERS": "U01ABC, *"}}),
+            200,
+        ),
+    ] {
+        let (s, _) = h
+            .json("PUT", "/api/messaging/platforms/slack", Some(body))
+            .await;
+        assert_eq!(s, want);
+    }
+    let (_, v) = h.json("GET", "/api/messaging/platforms", None).await;
+    let slack = &v["platforms"][3]["env_vars"];
+    assert_eq!(slack[0]["is_set"], true, "valid write lands");
+    assert_eq!(slack[2]["value"], "U01ABC, *");
 }
 
 #[test]

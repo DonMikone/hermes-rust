@@ -14,6 +14,7 @@ pub(crate) mod pairing;
 pub(crate) mod profile;
 pub(crate) mod sessions;
 pub(crate) mod skills;
+pub(crate) mod slack;
 pub(crate) mod status;
 pub(crate) mod stt;
 pub(crate) mod tools;

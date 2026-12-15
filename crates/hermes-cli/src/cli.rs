@@ -138,6 +138,8 @@ pub(crate) enum Command {
     Dashboard(DashboardArgs),
     /// Local speech-to-text (transcribe.cpp)
     Stt(SttArgs),
+    /// Slack integration helpers (manifest generation, etc.)
+    Slack(SlackArgs),
 }
 
 #[derive(Args, Debug, Default, Clone)]
@@ -1086,6 +1088,51 @@ pub(crate) enum SttCmd {
     },
     /// List the supported languages
     Languages,
+}
+
+#[derive(Args, Debug)]
+pub(crate) struct SlackArgs {
+    #[command(subcommand)]
+    pub(crate) command: SlackCmd,
+}
+
+#[derive(Subcommand, Debug)]
+pub(crate) enum SlackCmd {
+    /// Print or write a Slack app manifest with every gateway command registered as a native
+    /// slash (/btw, /stop, /model, ...)
+    Manifest(SlackManifestArgs),
+}
+
+#[derive(Args, Debug)]
+pub(crate) struct SlackManifestArgs {
+    /// Write manifest to a file instead of stdout. With no PATH writes to
+    /// $HERMES_HOME/slack-manifest.json.
+    #[arg(long, value_name = "PATH", num_args = 0..=1)]
+    pub(crate) write: Option<Option<std::path::PathBuf>>,
+    /// Bot display name (default: "Hermes")
+    #[arg(long)]
+    pub(crate) name: Option<String>,
+    /// Bot description shown in Slack's app directory.
+    #[arg(long)]
+    pub(crate) description: Option<String>,
+    /// Set Slack's long app description (175-4,000 characters).
+    #[arg(long, value_name = "TEXT", conflicts_with = "long_description_file")]
+    pub(crate) long_description: Option<String>,
+    /// Read Slack's long app description from a UTF-8 text file (175-4,000 characters).
+    #[arg(long, value_name = "PATH")]
+    pub(crate) long_description_file: Option<std::path::PathBuf>,
+    /// Emit only the features.slash_commands array (for merging into an existing manifest
+    /// manually).
+    #[arg(long)]
+    pub(crate) slashes_only: bool,
+    /// Omit Slack AI Assistant mode (assistant_view, assistant:write scope,
+    /// assistant_thread_* events).
+    #[arg(long, conflicts_with = "agent_view")]
+    pub(crate) no_assistant: bool,
+    /// Emit Slack's Agent messaging experience (agent_view, app_home_opened + message.im)
+    /// instead of the legacy assistant_view experience. Cannot be reversed in Slack.
+    #[arg(long)]
+    pub(crate) agent_view: bool,
 }
 
 #[cfg(test)]

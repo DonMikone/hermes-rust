@@ -509,14 +509,21 @@ impl GatewayConfig {
                 v.is_object()
                     && matches!(
                         k.as_str(),
-                        "telegram" | "discord" | "mattermost" | "webhook" | "api_server"
+                        "telegram" | "discord" | "mattermost" | "slack" | "webhook" | "api_server"
                     )
             })
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
         merge(Some(&nested));
         // Shared-key bridge from root-level `<platform>:` blocks.
-        for name in ["telegram", "discord", "mattermost", "webhook", "api_server"] {
+        for name in [
+            "telegram",
+            "discord",
+            "mattermost",
+            "slack",
+            "webhook",
+            "api_server",
+        ] {
             let Some(section) = yaml.get(name).and_then(Value::as_object) else {
                 continue;
             };
@@ -734,6 +741,15 @@ impl GatewayConfig {
                 .insert("url".into(), json!(url.unwrap_or_default()));
         }
         self.home_from_env("mattermost", "MATTERMOST_HOME_CHANNEL");
+        // Slack `gateway_env.py`: only the bot token is bridged (the adapter reads
+        // SLACK_APP_TOKEN itself); SLACK_HOME_CHANNEL creates a disabled entry if needed.
+        if let Some(tok) = self.env_var("SLACK_BOT_TOKEN") {
+            self.enable_from_env("slack").token = Some(tok);
+        }
+        if self.env_var("SLACK_HOME_CHANNEL").is_some() {
+            self.platforms.entry("slack".into()).or_default();
+        }
+        self.home_from_env("slack", "SLACK_HOME_CHANNEL");
         if let Some(key) = self
             .env_var("API_SERVER_KEY")
             .filter(|k| k.trim().len() >= 16)
@@ -800,6 +816,7 @@ impl GatewayConfig {
             ("telegram", "TELEGRAM_BOT_TOKEN"),
             ("discord", "DISCORD_BOT_TOKEN"),
             ("mattermost", "MATTERMOST_TOKEN"),
+            ("slack", "SLACK_BOT_TOKEN"),
         ] {
             let Some(pc) = self.platforms.get_mut(name) else {
                 continue;
@@ -996,5 +1013,33 @@ mod tests {
         assert_eq!(m.token.as_deref(), Some("tok-abcd"));
         assert_eq!(m.extra["url"], "https://mm.example.com");
         assert_eq!(m.home_channel.as_ref().unwrap().chat_id, "chan1");
+    }
+
+    #[test]
+    fn slack_env_enables_bot_token_and_home_thread() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(
+            tmp.path().join(".env"),
+            "SLACK_BOT_TOKEN=xoxb-abcd\nSLACK_APP_TOKEN=xapp-abcd\nSLACK_HOME_CHANNEL=C0123\nSLACK_HOME_CHANNEL_THREAD_ID=171.0001\n",
+        )
+        .unwrap();
+        let gw = GatewayConfig::load(tmp.path(), &cfg(json!({})), &[]);
+        let s = &gw.platforms["slack"];
+        assert!(s.enabled);
+        assert_eq!(s.token.as_deref(), Some("xoxb-abcd"));
+        assert!(!s.extra.contains_key("app_token"));
+        let home = s.home_channel.as_ref().unwrap();
+        assert_eq!(
+            (home.chat_id.as_str(), home.thread_id.as_deref()),
+            ("C0123", Some("171.0001"))
+        );
+
+        // Home channel alone creates a disabled entry (upstream `_home`).
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join(".env"), "SLACK_HOME_CHANNEL=C0123\n").unwrap();
+        let gw = GatewayConfig::load(tmp.path(), &cfg(json!({})), &[]);
+        let s = &gw.platforms["slack"];
+        assert!(!s.enabled);
+        assert_eq!(s.home_channel.as_ref().unwrap().chat_id, "C0123");
     }
 }

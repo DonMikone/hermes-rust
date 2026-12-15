@@ -162,7 +162,7 @@ pub(crate) fn run(home: &Path, a: StatusArgs) -> i32 {
         config.get_str("terminal.backend").unwrap_or("local"),
     );
     section("Messaging Platforms");
-    for p in ["telegram", "discord", "mattermost", "webhook"] {
+    for p in ["telegram", "discord", "mattermost", "slack", "webhook"] {
         let on = plats.iter().any(|x| x == p);
         println!(
             "  {p:<12}  {} {}",

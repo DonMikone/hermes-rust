@@ -1,16 +1,22 @@
 """Dump formatter parity fixtures from upstream hermes-agent @ b071c23b.
 
 Run from the upstream checkout with its venv:
-    cd /tmp/hermes-upstream && /tmp/hermes-py/bin/python \
+    cd /tmp/hermes-upstream-pin && SLACK_APP_TOKEN=xapp-test /tmp/hermes-py-pin/bin/python \
         crates/hermes-platforms/tests/fixtures/dump_upstream.py \
         > crates/hermes-platforms/tests/fixtures/upstream_format.json
 """
 import json
+import os
 
+os.environ.setdefault("SLACK_APP_TOKEN", "xapp-test")
+
+from gateway.config import PlatformConfig
 from gateway.platforms.base import BasePlatformAdapter, utf16_len
 from gateway.platforms.helpers import convert_table_to_bullets
 from plugins.platforms.telegram.telegram_chunking import open_mdv2_entities, split_formatted_mdv2
 from plugins.platforms.telegram.telegram_markdown import to_markdown_v2
+from plugins.platforms.slack.adapter import SlackAdapter
+from plugins.platforms.slack.block_kit import render_blocks
 from plugins.platforms.telegram.telegram_split import _strip_mdv2
 
 vectors = json.load(open("tests/conformance/vectors/telegram.json"))["vectors"]
@@ -52,4 +58,18 @@ for s in split_inputs:
 entities = [{"input": s, "open": open_mdv2_entities(s)} for s in
             ["*a", "*a*", "_x __u", "||s", "`*code*` *b", "**> q||", "[x](y*) *", "\\*a", "~~a~"]]
 
-print(json.dumps({"format": cases, "splits": splits, "open_entities": entities}, ensure_ascii=False, indent=1))
+slack = SlackAdapter(PlatformConfig(enabled=True, token="xoxb-test", extra={}))
+slack_inputs = inputs + [
+    "| 名前 | 値 |\n|:--|--:|\n| 漢字 | 1 |\n| ab | 22 |", "x | y\n--- | ---\nshort", "```\n| a | b |\n|---|---|\n```",
+    "<!here> hi <!channel|ch> <!EVERYONE> <@U123> <#C9|gen> <https://x.y|lbl> a & b < c > d &amp; &lt;",
+    "# **Title**\ntext ~~gone~~ ***both*** **end!**", "```py\ncode\n```\nmid ```js\nx```",
+    "> q1\n> *q2*\n\n---\n\n- a\n  - b\n\n1. one\n\n2. two\n   cont", "***\n# ***\n#   \n~~~\nt\n~~~",
+    "[a](<https://x.y/z>) ![img](https://x/i.png) `a*b*` _u_ __bb__ *i <@U1|n> x*",
+    "| | |\n|---|---|\n| `c` | [l](https://e.x) |", "# " + "h" * 200, ("para line\n" * 400).strip(),
+    "```\n" + ("code line\n" * 400) + "```", "\n\n".join(f"p{i}" for i in range(60)),
+]
+slack_format = [{"input": s, "out": slack.format_message(s)} for s in slack_inputs]
+slack_blocks = [{"input": s, "blocks": render_blocks(s, mrkdwn_fn=slack.format_message)} for s in slack_inputs]
+
+print(json.dumps({"format": cases, "splits": splits, "open_entities": entities,
+                  "slack_format": slack_format, "slack_blocks": slack_blocks}, ensure_ascii=False, indent=1))

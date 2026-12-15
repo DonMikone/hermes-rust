@@ -96,3 +96,34 @@ fn upstream_split_corpus() {
         );
     }
 }
+
+#[test]
+fn slack_format_matches_upstream() {
+    for c in fixture("upstream_format.json")["slack_format"]
+        .as_array()
+        .unwrap()
+    {
+        let input = c["input"].as_str().unwrap();
+        assert_eq!(
+            hermes_platforms::slack::format::format_message(input),
+            c["out"].as_str().unwrap(),
+            "format_message({input:?})"
+        );
+    }
+}
+
+#[test]
+fn slack_blocks_match_upstream() {
+    for c in fixture("upstream_format.json")["slack_blocks"]
+        .as_array()
+        .unwrap()
+    {
+        let input = c["input"].as_str().unwrap();
+        let got = hermes_platforms::slack::blocks::render_blocks(input).map(Value::from);
+        assert_eq!(
+            got.unwrap_or(Value::Null),
+            c["blocks"],
+            "render_blocks({input:?})"
+        );
+    }
+}

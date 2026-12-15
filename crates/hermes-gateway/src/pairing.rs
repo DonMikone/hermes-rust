@@ -35,6 +35,7 @@ pub fn allowlist_env(platform: &str) -> Option<&'static str> {
         "telegram" => Some("TELEGRAM_ALLOWED_USERS"),
         "discord" => Some("DISCORD_ALLOWED_USERS"),
         "mattermost" => Some("MATTERMOST_ALLOWED_USERS"),
+        "slack" => Some("SLACK_ALLOWED_USERS"),
         _ => None,
     }
 }

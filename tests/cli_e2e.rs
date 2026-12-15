@@ -351,3 +351,13 @@ fn memory_reset_clears_article_backends() {
         assert!(stdout(&o).contains("Removed 1 articles"), "{}", stdout(&o));
     }
 }
+
+/// Slack rejects long descriptions outside 175-4000 characters; upstream exits 2 before output.
+#[test]
+fn slack_manifest_short_long_description_exits_2() {
+    let h = Home::new("slack-manifest");
+    let o = h.run(&["slack", "manifest", "--long-description", &"x".repeat(100)]);
+    assert_eq!(o.status.code(), Some(2), "{o:?}");
+    assert!(o.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&o.stderr).contains("at least 175 characters (got 100)"));
+}

@@ -653,5 +653,2868 @@
     "~"
    ]
   }
+ ],
+ "slack_format": [
+  {
+   "input": "Just a plain sentence.",
+   "out": "Just a plain sentence."
+  },
+  {
+   "input": "This is **bold** text.",
+   "out": "This is *bold* text."
+  },
+  {
+   "input": "This is *italic* text.",
+   "out": "This is _italic_ text."
+  },
+  {
+   "input": "Mix of **bold** and *italic* in one line.",
+   "out": "Mix of *bold* and _italic_ in one line."
+  },
+  {
+   "input": "This is ~~struck~~ text.",
+   "out": "This is ~struck~ text."
+  },
+  {
+   "input": "Run `pip install hermes` to start.",
+   "out": "Run `pip install hermes` to start."
+  },
+  {
+   "input": "```\nprint('hello')\n```",
+   "out": "```\nprint('hello')\n```"
+  },
+  {
+   "input": "```python\ndef f(x):\n    return x * 2\n```",
+   "out": "```\ndef f(x):\n    return x * 2\n```"
+  },
+  {
+   "input": "See [the docs](https://example.com/docs) for more.",
+   "out": "See <https://example.com/docs|the docs> for more."
+  },
+  {
+   "input": "See [spec](https://example.com/a_(b)) here.",
+   "out": "See <https://example.com/a_(b)|spec> here."
+  },
+  {
+   "input": "# Big Title\nBody follows.",
+   "out": "*Big Title*\nBody follows."
+  },
+  {
+   "input": "## Section\nBody follows.",
+   "out": "*Section*\nBody follows."
+  },
+  {
+   "input": "### Sub-section\nBody follows.",
+   "out": "*Sub-section*\nBody follows."
+  },
+  {
+   "input": "- first\n- second\n- third",
+   "out": "- first\n- second\n- third"
+  },
+  {
+   "input": "1. first\n2. second\n3. third",
+   "out": "1. first\n2. second\n3. third"
+  },
+  {
+   "input": "- outer\n  - inner one\n  - inner two\n- outer two",
+   "out": "- outer\n  - inner one\n  - inner two\n- outer two"
+  },
+  {
+   "input": "> quoted wisdom\nregular line",
+   "out": "> quoted wisdom\nregular line"
+  },
+  {
+   "input": "above\n\n---\n\nbelow",
+   "out": "above\n\n---\n\nbelow"
+  },
+  {
+   "input": "| name | value |\n|------|-------|\n| a    | 1     |\n| b    | 2     |",
+   "out": "```\n| name | value |\n| ---- | ----- |\n| a    | 1     |\n| b    | 2     |\n```"
+  },
+  {
+   "input": "Done ✅ with 🎉 emoji 👀 test.",
+   "out": "Done ✅ with 🎉 emoji 👀 test."
+  },
+  {
+   "input": "中文测试：**粗体** 和 `代码` 混排。",
+   "out": "中文测试：*粗体* 和 `代码` 混排。"
+  },
+  {
+   "input": "Visit https://example.com/path?q=1&r=2 today.",
+   "out": "Visit https://example.com/path?q=1&amp;r=2 today."
+  },
+  {
+   "input": "## Report\n\nStatus: **green**. Details in `runbook.md`.\n\n- item *one*\n- item **two**\n\n```sh\nmake deploy\n```\n\nSee [dashboard](https://grafana.example.com/d/x).",
+   "out": "*Report*\n\nStatus: *green*. Details in `runbook.md`.\n\n- item _one_\n- item *two*\n\n```\nmake deploy\n```\n\nSee <https://grafana.example.com/d/x|dashboard>."
+  },
+  {
+   "input": "Price is 3.50 (was 4.00) — save ~12%! #deal +tax = win.",
+   "out": "Price is 3.50 (was 4.00) — save ~12%! #deal +tax = win."
+  },
+  {
+   "input": "snake_case_name and file_name.py in prose.",
+   "out": "snake_case_name and file_name.py in prose."
+  },
+  {
+   "input": "Array[0] and dict{key} and (parens) live here.",
+   "out": "Array[0] and dict{key} and (parens) live here."
+  },
+  {
+   "input": "**important** word",
+   "out": "*important* word"
+  },
+  {
+   "input": "[click here](https://example.com)",
+   "out": "<https://example.com|click here>"
+  },
+  {
+   "input": "Hey <!everyone> and <!channel> and <!here>!",
+   "out": "Hey &lt;!everyone&gt; and &lt;!channel&gt; and &lt;!here&gt;!"
+  },
+  {
+   "input": "```text\nliteral first line issue\n```",
+   "out": "```\nliteral first line issue\n```"
+  },
+  {
+   "input": "`C:\\Users\\ben\\file.txt` and ```\npath = \"a\\\\b\"\n```",
+   "out": "`C:\\Users\\ben\\file.txt` and ```\npath = \"a\\\\b\"\n```"
+  },
+  {
+   "input": "```\nuse `inline` inside fence\n```",
+   "out": "```\nuse `inline` inside fence\n```"
+  },
+  {
+   "input": "## The **Real** Deal",
+   "out": "*The Real Deal*"
+  },
+  {
+   "input": "| 名前 | 値 |\n|------|----|\n| 中文 | 42 |\n| b    | 2  |",
+   "out": "```\n| 名前 | 値  |\n| ---- | --- |\n| 中文 | 42  |\n| b    | 2   |\n```"
+  },
+  {
+   "input": "[v2.0 (beta)](https://example.com/v2)",
+   "out": "<https://example.com/v2|v2.0 (beta)>"
+  },
+  {
+   "input": "Here you go\nMEDIA:/tmp/output.png\ndone",
+   "out": "Here you go\nMEDIA:/tmp/output.png\ndone"
+  },
+  {
+   "input": "```python\nprint('never closed')",
+   "out": "```python\nprint('never closed')"
+  },
+  {
+   "input": "**bold *italic ~~struck `code` struck~~ italic* bold**",
+   "out": "*bold *italic ~~struck `code` struck~~ italic* bold*"
+  },
+  {
+   "input": "sneaky \u0000PH0\u0000 token and \u0000SL1\u0000 too",
+   "out": "sneaky \u0000PH0\u0000 token and \u0000SL1\u0000 too"
+  },
+  {
+   "input": "***what is this*** and ____that____",
+   "out": "*_what is this_* and ____that____"
+  },
+  {
+   "input": "",
+   "out": ""
+  },
+  {
+   "input": "   \n\t\n   ",
+   "out": "   \n\t\n   "
+  },
+  {
+   "input": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word ",
+   "out": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word "
+  },
+  {
+   "input": "```\na\n```\nmid\n```\nb\n```\nend ```inline``` tail",
+   "out": "```\na\n```\nmid\n```\nb\n```\nend ```inline``` tail"
+  },
+  {
+   "input": "",
+   "out": ""
+  },
+  {
+   "input": "plain",
+   "out": "plain"
+  },
+  {
+   "input": "a_b_c snake_case",
+   "out": "a_b_c snake_case"
+  },
+  {
+   "input": "**bold** and *it* and ***both***",
+   "out": "*bold* and _it_ and *_both_*"
+  },
+  {
+   "input": "**a *i* b**",
+   "out": "*a *i* b*"
+  },
+  {
+   "input": "***a* b**",
+   "out": "**a* b*"
+  },
+  {
+   "input": "****x****",
+   "out": "*_*x_**"
+  },
+  {
+   "input": "**Use \\*args**",
+   "out": "*Use \\*args*"
+  },
+  {
+   "input": "**2*3 = 6**",
+   "out": "*2*3 = 6*"
+  },
+  {
+   "input": "**rm -rf *.tmp**",
+   "out": "*rm -rf *.tmp*"
+  },
+  {
+   "input": "* bullet\n* list",
+   "out": "* bullet\n* list"
+  },
+  {
+   "input": "- dash item\n- another",
+   "out": "- dash item\n- another"
+  },
+  {
+   "input": "1. one\n2. two",
+   "out": "1. one\n2. two"
+  },
+  {
+   "input": "# H1\n## **H2 bold**\n### h3",
+   "out": "*H1*\n*H2 bold*\n*h3*"
+  },
+  {
+   "input": "Price: $5 (approx) {x}",
+   "out": "Price: $5 (approx) {x}"
+  },
+  {
+   "input": "[link](https://example.com/a_(b)) and [bad](Title) and [mail](mailto:a@b.c)",
+   "out": "<https://example.com/a_(b)|link> and <Title|bad> and <mailto:a@b.c|mail>"
+  },
+  {
+   "input": "see https://example.com/path_with_underscores?a=1&b=2. Next",
+   "out": "see https://example.com/path_with_underscores?a=1&amp;b=2. Next"
+  },
+  {
+   "input": "*Open https://x/a*;b*c now*",
+   "out": "_Open https://x/a_;b_c now_"
+  },
+  {
+   "input": "**https://x/a**,next",
+   "out": "*https://x/a*,next"
+  },
+  {
+   "input": "~~strike~~ ||spoiler|| ~~a https://x/~~ b",
+   "out": "~strike~ ||spoiler|| ~a https://x/~ b"
+  },
+  {
+   "input": "> quote line\n> second\nafter",
+   "out": "> quote line\n> second\nafter"
+  },
+  {
+   "input": "**> expandable quote\n> more||",
+   "out": "**&gt; expandable quote\n> more||"
+  },
+  {
+   "input": "**> no close",
+   "out": "**&gt; no close"
+  },
+  {
+   "input": "```python\nprint('a_b')\n```\nafter `inline_code` and ``dbl ` tick``",
+   "out": "```\nprint('a_b')\n```\nafter `inline_code` and ``dbl ` tick``"
+  },
+  {
+   "input": "Here is code: ```bash\necho \\\\ `x`\n```",
+   "out": "Here is code: ```bash\necho \\\\ `x`\n```"
+  },
+  {
+   "input": "    indented ```\n```\nfence\n```",
+   "out": "    indented ```\n```\nfence\n```"
+  },
+  {
+   "input": "| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |",
+   "out": "```\n| a   | b   |\n| --- | --- |\n| 1   | 2   |\n| 3   | 4   |\n```"
+  },
+  {
+   "input": "| | A | B |\n|---|---|---|\n| x | 1 | 2 |",
+   "out": "```\n|     | A   | B   |\n| --- | --- | --- |\n| x   | 1   | 2   |\n```"
+  },
+  {
+   "input": "A \\rightarrow B and $x \\leq y$ and `\\to code`",
+   "out": "A \\rightarrow B and $x \\leq y$ and `\\to code`"
+  },
+  {
+   "input": "path C:\\in and a/\\to and \\alpha\\beta\\data",
+   "out": "path C:\\in and a/\\to and \\alpha\\beta\\data"
+  },
+  {
+   "input": "$5 \\to $ 10",
+   "out": "$5 \\to $ 10"
+  },
+  {
+   "input": "emoji 😀 **bold 😀** _x_",
+   "out": "emoji 😀 *bold 😀​* _x_"
+  },
+  {
+   "input": "Ünïcödé *kursiv* — dash",
+   "out": "Ünïcödé _kursiv_ — dash"
+  },
+  {
+   "input": "a\\*b\\_c",
+   "out": "a\\*b\\_c"
+  },
+  {
+   "input": "trailing \\",
+   "out": "trailing \\"
+  },
+  {
+   "input": "(paren) [bracket] {brace} #hash +plus -minus =eq |pipe .dot !bang",
+   "out": "(paren) [bracket] {brace} #hash +plus -minus =eq |pipe .dot !bang"
+  },
+  {
+   "input": "**bold\nsame paragraph**",
+   "out": "**bold\nsame paragraph**"
+  },
+  {
+   "input": "**bold\n\nnew paragraph**",
+   "out": "**bold\n\nnew paragraph**"
+  },
+  {
+   "input": "*it\nnewline*",
+   "out": "*it\nnewline*"
+  },
+  {
+   "input": "nested **bold _under_ x**",
+   "out": "nested *bold _under_ x*"
+  },
+  {
+   "input": "URL in code `https://x/*y*`",
+   "out": "URL in code `https://x/*y*`"
+  },
+  {
+   "input": "http://a.b/c)d) e",
+   "out": "http://a.b/c)d) e"
+  },
+  {
+   "input": "`unclosed",
+   "out": "`unclosed"
+  },
+  {
+   "input": "``` unclosed fence\ncode",
+   "out": "``` unclosed fence\ncode"
+  },
+  {
+   "input": "**",
+   "out": "**"
+  },
+  {
+   "input": "*",
+   "out": "*"
+  },
+  {
+   "input": "***",
+   "out": "_*_"
+  },
+  {
+   "input": "a ** b ** c",
+   "out": "a * b ​* c"
+  },
+  {
+   "input": "x * y * z",
+   "out": "x * y * z"
+  },
+  {
+   "input": "| 名前 | 値 |\n|:--|--:|\n| 漢字 | 1 |\n| ab | 22 |",
+   "out": "```\n| 名前 | 値  |\n| ---- | --- |\n| 漢字 | 1   |\n| ab   | 22  |\n```"
+  },
+  {
+   "input": "x | y\n--- | ---\nshort",
+   "out": "```\n| x   | y   |\n| --- | --- |\n```\nshort"
+  },
+  {
+   "input": "```\n| a | b |\n|---|---|\n```",
+   "out": "```\n| a | b |\n|---|---|\n```"
+  },
+  {
+   "input": "<!here> hi <!channel|ch> <!EVERYONE> <@U123> <#C9|gen> <https://x.y|lbl> a & b < c > d &amp; &lt;",
+   "out": "&lt;!here&gt; hi &lt;!channel|ch&gt; &lt;!EVERYONE&gt; <@U123> <#C9|gen> <https://x.y|lbl> a &amp; b &lt; c &gt; d &amp; &lt;"
+  },
+  {
+   "input": "# **Title**\ntext ~~gone~~ ***both*** **end!**",
+   "out": "*Title*\ntext ~gone~ *_both_* *end!​*"
+  },
+  {
+   "input": "```py\ncode\n```\nmid ```js\nx```",
+   "out": "```\ncode\n```\nmid ```js\nx```"
+  },
+  {
+   "input": "> q1\n> *q2*\n\n---\n\n- a\n  - b\n\n1. one\n\n2. two\n   cont",
+   "out": "> q1\n> _q2_\n\n---\n\n- a\n  - b\n\n1. one\n\n2. two\n   cont"
+  },
+  {
+   "input": "***\n# ***\n#   \n~~~\nt\n~~~",
+   "out": "_*_\n*****\n*~~~*\nt\n~~~"
+  },
+  {
+   "input": "[a](<https://x.y/z>) ![img](https://x/i.png) `a*b*` _u_ __bb__ *i <@U1|n> x*",
+   "out": "<https://x.y/z|a> ![img](https://x/i.png) `a*b*` _u_ __bb__ _i <@U1|n> x_"
+  },
+  {
+   "input": "| | |\n|---|---|\n| `c` | [l](https://e.x) |",
+   "out": "```\n|     |                  |\n| --- | ---------------- |\n| `c` | [l](https://e.x) |\n```"
+  },
+  {
+   "input": "# hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh",
+   "out": "*hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh*"
+  },
+  {
+   "input": "para line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line",
+   "out": "para line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line"
+  },
+  {
+   "input": "```\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\n```",
+   "out": "```\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\n```"
+  },
+  {
+   "input": "p0\n\np1\n\np2\n\np3\n\np4\n\np5\n\np6\n\np7\n\np8\n\np9\n\np10\n\np11\n\np12\n\np13\n\np14\n\np15\n\np16\n\np17\n\np18\n\np19\n\np20\n\np21\n\np22\n\np23\n\np24\n\np25\n\np26\n\np27\n\np28\n\np29\n\np30\n\np31\n\np32\n\np33\n\np34\n\np35\n\np36\n\np37\n\np38\n\np39\n\np40\n\np41\n\np42\n\np43\n\np44\n\np45\n\np46\n\np47\n\np48\n\np49\n\np50\n\np51\n\np52\n\np53\n\np54\n\np55\n\np56\n\np57\n\np58\n\np59",
+   "out": "p0\n\np1\n\np2\n\np3\n\np4\n\np5\n\np6\n\np7\n\np8\n\np9\n\np10\n\np11\n\np12\n\np13\n\np14\n\np15\n\np16\n\np17\n\np18\n\np19\n\np20\n\np21\n\np22\n\np23\n\np24\n\np25\n\np26\n\np27\n\np28\n\np29\n\np30\n\np31\n\np32\n\np33\n\np34\n\np35\n\np36\n\np37\n\np38\n\np39\n\np40\n\np41\n\np42\n\np43\n\np44\n\np45\n\np46\n\np47\n\np48\n\np49\n\np50\n\np51\n\np52\n\np53\n\np54\n\np55\n\np56\n\np57\n\np58\n\np59"
+  }
+ ],
+ "slack_blocks": [
+  {
+   "input": "Just a plain sentence.",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "Just a plain sentence."
+     }
+    }
+   ]
+  },
+  {
+   "input": "This is **bold** text.",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "This is *bold* text."
+     }
+    }
+   ]
+  },
+  {
+   "input": "This is *italic* text.",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "This is _italic_ text."
+     }
+    }
+   ]
+  },
+  {
+   "input": "Mix of **bold** and *italic* in one line.",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "Mix of *bold* and _italic_ in one line."
+     }
+    }
+   ]
+  },
+  {
+   "input": "This is ~~struck~~ text.",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "This is ~struck~ text."
+     }
+    }
+   ]
+  },
+  {
+   "input": "Run `pip install hermes` to start.",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "Run `pip install hermes` to start."
+     }
+    }
+   ]
+  },
+  {
+   "input": "```\nprint('hello')\n```",
+   "blocks": [
+    {
+     "type": "rich_text",
+     "elements": [
+      {
+       "type": "rich_text_preformatted",
+       "elements": [
+        {
+         "type": "text",
+         "text": "print('hello')"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "input": "```python\ndef f(x):\n    return x * 2\n```",
+   "blocks": [
+    {
+     "type": "rich_text",
+     "elements": [
+      {
+       "type": "rich_text_preformatted",
+       "elements": [
+        {
+         "type": "text",
+         "text": "def f(x):\n    return x * 2"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "input": "See [the docs](https://example.com/docs) for more.",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "See <https://example.com/docs|the docs> for more."
+     }
+    }
+   ]
+  },
+  {
+   "input": "See [spec](https://example.com/a_(b)) here.",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "See <https://example.com/a_(b)|spec> here."
+     }
+    }
+   ]
+  },
+  {
+   "input": "# Big Title\nBody follows.",
+   "blocks": [
+    {
+     "type": "header",
+     "text": {
+      "type": "plain_text",
+      "text": "Big Title",
+      "emoji": true
+     }
+    },
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "Body follows."
+     }
+    }
+   ]
+  },
+  {
+   "input": "## Section\nBody follows.",
+   "blocks": [
+    {
+     "type": "header",
+     "text": {
+      "type": "plain_text",
+      "text": "Section",
+      "emoji": true
+     }
+    },
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "Body follows."
+     }
+    }
+   ]
+  },
+  {
+   "input": "### Sub-section\nBody follows.",
+   "blocks": [
+    {
+     "type": "header",
+     "text": {
+      "type": "plain_text",
+      "text": "Sub-section",
+      "emoji": true
+     }
+    },
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "Body follows."
+     }
+    }
+   ]
+  },
+  {
+   "input": "- first\n- second\n- third",
+   "blocks": [
+    {
+     "type": "rich_text",
+     "elements": [
+      {
+       "type": "rich_text_list",
+       "style": "bullet",
+       "indent": 0,
+       "elements": [
+        {
+         "type": "rich_text_section",
+         "elements": [
+          {
+           "type": "text",
+           "text": "first"
+          }
+         ]
+        },
+        {
+         "type": "rich_text_section",
+         "elements": [
+          {
+           "type": "text",
+           "text": "second"
+          }
+         ]
+        },
+        {
+         "type": "rich_text_section",
+         "elements": [
+          {
+           "type": "text",
+           "text": "third"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "input": "1. first\n2. second\n3. third",
+   "blocks": [
+    {
+     "type": "rich_text",
+     "elements": [
+      {
+       "type": "rich_text_list",
+       "style": "ordered",
+       "indent": 0,
+       "elements": [
+        {
+         "type": "rich_text_section",
+         "elements": [
+          {
+           "type": "text",
+           "text": "first"
+          }
+         ]
+        },
+        {
+         "type": "rich_text_section",
+         "elements": [
+          {
+           "type": "text",
+           "text": "second"
+          }
+         ]
+        },
+        {
+         "type": "rich_text_section",
+         "elements": [
+          {
+           "type": "text",
+           "text": "third"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "input": "- outer\n  - inner one\n  - inner two\n- outer two",
+   "blocks": [
+    {
+     "type": "rich_text",
+     "elements": [
+      {
+       "type": "rich_text_list",
+       "style": "bullet",
+       "indent": 0,
+       "elements": [
+        {
+         "type": "rich_text_section",
+         "elements": [
+          {
+           "type": "text",
+           "text": "outer"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "rich_text_list",
+       "style": "bullet",
+       "indent": 1,
+       "elements": [
+        {
+         "type": "rich_text_section",
+         "elements": [
+          {
+           "type": "text",
+           "text": "inner one"
+          }
+         ]
+        },
+        {
+         "type": "rich_text_section",
+         "elements": [
+          {
+           "type": "text",
+           "text": "inner two"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "rich_text_list",
+       "style": "bullet",
+       "indent": 0,
+       "elements": [
+        {
+         "type": "rich_text_section",
+         "elements": [
+          {
+           "type": "text",
+           "text": "outer two"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "input": "> quoted wisdom\nregular line",
+   "blocks": [
+    {
+     "type": "rich_text",
+     "elements": [
+      {
+       "type": "rich_text_quote",
+       "elements": [
+        {
+         "type": "text",
+         "text": "quoted wisdom"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "regular line"
+     }
+    }
+   ]
+  },
+  {
+   "input": "above\n\n---\n\nbelow",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "above"
+     }
+    },
+    {
+     "type": "divider"
+    },
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "below"
+     }
+    }
+   ]
+  },
+  {
+   "input": "| name | value |\n|------|-------|\n| a    | 1     |\n| b    | 2     |",
+   "blocks": [
+    {
+     "type": "table",
+     "rows": [
+      [
+       {
+        "type": "rich_text",
+        "elements": [
+         {
+          "type": "rich_text_section",
+          "elements": [
+           {
+            "type": "text",
+            "text": "name"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "rich_text",
+        "elements": [
+         {
+          "type": "rich_text_section",
+          "elements": [
+           {
+            "type": "text",
+            "text": "value"
+           }
+          ]
+         }
+        ]
+       }
+      ],
+      [
+       {
+        "type": "rich_text",
+        "elements": [
+         {
+          "type": "rich_text_section",
+          "elements": [
+           {
+            "type": "text",
+            "text": "a"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "rich_text",
+        "elements": [
+         {
+          "type": "rich_text_section",
+          "elements": [
+           {
+            "type": "text",
+            "text": "1"
+           }
+          ]
+         }
+        ]
+       }
+      ],
+      [
+       {
+        "type": "rich_text",
+        "elements": [
+         {
+          "type": "rich_text_section",
+          "elements": [
+           {
+            "type": "text",
+            "text": "b"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "rich_text",
+        "elements": [
+         {
+          "type": "rich_text_section",
+          "elements": [
+           {
+            "type": "text",
+            "text": "2"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "input": "Done ✅ with 🎉 emoji 👀 test.",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "Done ✅ with 🎉 emoji 👀 test."
+     }
+    }
+   ]
+  },
+  {
+   "input": "中文测试：**粗体** 和 `代码` 混排。",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "中文测试：*粗体* 和 `代码` 混排。"
+     }
+    }
+   ]
+  },
+  {
+   "input": "Visit https://example.com/path?q=1&r=2 today.",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "Visit https://example.com/path?q=1&amp;r=2 today."
+     }
+    }
+   ]
+  },
+  {
+   "input": "## Report\n\nStatus: **green**. Details in `runbook.md`.\n\n- item *one*\n- item **two**\n\n```sh\nmake deploy\n```\n\nSee [dashboard](https://grafana.example.com/d/x).",
+   "blocks": [
+    {
+     "type": "header",
+     "text": {
+      "type": "plain_text",
+      "text": "Report",
+      "emoji": true
+     }
+    },
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "Status: *green*. Details in `runbook.md`."
+     }
+    },
+    {
+     "type": "rich_text",
+     "elements": [
+      {
+       "type": "rich_text_list",
+       "style": "bullet",
+       "indent": 0,
+       "elements": [
+        {
+         "type": "rich_text_section",
+         "elements": [
+          {
+           "type": "text",
+           "text": "item "
+          },
+          {
+           "type": "text",
+           "text": "one",
+           "style": {
+            "italic": true
+           }
+          }
+         ]
+        },
+        {
+         "type": "rich_text_section",
+         "elements": [
+          {
+           "type": "text",
+           "text": "item "
+          },
+          {
+           "type": "text",
+           "text": "two",
+           "style": {
+            "bold": true
+           }
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "rich_text",
+     "elements": [
+      {
+       "type": "rich_text_preformatted",
+       "elements": [
+        {
+         "type": "text",
+         "text": "make deploy"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "See <https://grafana.example.com/d/x|dashboard>."
+     }
+    }
+   ]
+  },
+  {
+   "input": "Price is 3.50 (was 4.00) — save ~12%! #deal +tax = win.",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "Price is 3.50 (was 4.00) — save ~12%! #deal +tax = win."
+     }
+    }
+   ]
+  },
+  {
+   "input": "snake_case_name and file_name.py in prose.",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "snake_case_name and file_name.py in prose."
+     }
+    }
+   ]
+  },
+  {
+   "input": "Array[0] and dict{key} and (parens) live here.",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "Array[0] and dict{key} and (parens) live here."
+     }
+    }
+   ]
+  },
+  {
+   "input": "**important** word",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "*important* word"
+     }
+    }
+   ]
+  },
+  {
+   "input": "[click here](https://example.com)",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "<https://example.com|click here>"
+     }
+    }
+   ]
+  },
+  {
+   "input": "Hey <!everyone> and <!channel> and <!here>!",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "Hey &lt;!everyone&gt; and &lt;!channel&gt; and &lt;!here&gt;!"
+     }
+    }
+   ]
+  },
+  {
+   "input": "```text\nliteral first line issue\n```",
+   "blocks": [
+    {
+     "type": "rich_text",
+     "elements": [
+      {
+       "type": "rich_text_preformatted",
+       "elements": [
+        {
+         "type": "text",
+         "text": "literal first line issue"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "input": "`C:\\Users\\ben\\file.txt` and ```\npath = \"a\\\\b\"\n```",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "`C:\\Users\\ben\\file.txt` and ```\npath = \"a\\\\b\""
+     }
+    },
+    {
+     "type": "rich_text",
+     "elements": [
+      {
+       "type": "rich_text_preformatted",
+       "elements": [
+        {
+         "type": "text",
+         "text": " "
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "input": "```\nuse `inline` inside fence\n```",
+   "blocks": [
+    {
+     "type": "rich_text",
+     "elements": [
+      {
+       "type": "rich_text_preformatted",
+       "elements": [
+        {
+         "type": "text",
+         "text": "use `inline` inside fence"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "input": "## The **Real** Deal",
+   "blocks": [
+    {
+     "type": "header",
+     "text": {
+      "type": "plain_text",
+      "text": "The Real Deal",
+      "emoji": true
+     }
+    }
+   ]
+  },
+  {
+   "input": "| 名前 | 値 |\n|------|----|\n| 中文 | 42 |\n| b    | 2  |",
+   "blocks": [
+    {
+     "type": "table",
+     "rows": [
+      [
+       {
+        "type": "rich_text",
+        "elements": [
+         {
+          "type": "rich_text_section",
+          "elements": [
+           {
+            "type": "text",
+            "text": "名前"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "rich_text",
+        "elements": [
+         {
+          "type": "rich_text_section",
+          "elements": [
+           {
+            "type": "text",
+            "text": "値"
+           }
+          ]
+         }
+        ]
+       }
+      ],
+      [
+       {
+        "type": "rich_text",
+        "elements": [
+         {
+          "type": "rich_text_section",
+          "elements": [
+           {
+            "type": "text",
+            "text": "中文"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "rich_text",
+        "elements": [
+         {
+          "type": "rich_text_section",
+          "elements": [
+           {
+            "type": "text",
+            "text": "42"
+           }
+          ]
+         }
+        ]
+       }
+      ],
+      [
+       {
+        "type": "rich_text",
+        "elements": [
+         {
+          "type": "rich_text_section",
+          "elements": [
+           {
+            "type": "text",
+            "text": "b"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "rich_text",
+        "elements": [
+         {
+          "type": "rich_text_section",
+          "elements": [
+           {
+            "type": "text",
+            "text": "2"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "input": "[v2.0 (beta)](https://example.com/v2)",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "<https://example.com/v2|v2.0 (beta)>"
+     }
+    }
+   ]
+  },
+  {
+   "input": "Here you go\nMEDIA:/tmp/output.png\ndone",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "Here you go\nMEDIA:/tmp/output.png\ndone"
+     }
+    }
+   ]
+  },
+  {
+   "input": "```python\nprint('never closed')",
+   "blocks": [
+    {
+     "type": "rich_text",
+     "elements": [
+      {
+       "type": "rich_text_preformatted",
+       "elements": [
+        {
+         "type": "text",
+         "text": "print('never closed')"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "input": "**bold *italic ~~struck `code` struck~~ italic* bold**",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "*bold *italic ~~struck `code` struck~~ italic* bold*"
+     }
+    }
+   ]
+  },
+  {
+   "input": "sneaky \u0000PH0\u0000 token and \u0000SL1\u0000 too",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "sneaky \u0000PH0\u0000 token and \u0000SL1\u0000 too"
+     }
+    }
+   ]
+  },
+  {
+   "input": "***what is this*** and ____that____",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "*_what is this_* and ____that____"
+     }
+    }
+   ]
+  },
+  {
+   "input": "",
+   "blocks": null
+  },
+  {
+   "input": "   \n\t\n   ",
+   "blocks": null
+  },
+  {
+   "input": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word ",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word"
+     }
+    }
+   ]
+  },
+  {
+   "input": "```\na\n```\nmid\n```\nb\n```\nend ```inline``` tail",
+   "blocks": [
+    {
+     "type": "rich_text",
+     "elements": [
+      {
+       "type": "rich_text_preformatted",
+       "elements": [
+        {
+         "type": "text",
+         "text": "a"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "mid"
+     }
+    },
+    {
+     "type": "rich_text",
+     "elements": [
+      {
+       "type": "rich_text_preformatted",
+       "elements": [
+        {
+         "type": "text",
+         "text": "b"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "end ```inline``` tail"
+     }
+    }
+   ]
+  },
+  {
+   "input": "",
+   "blocks": null
+  },
+  {
+   "input": "plain",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "plain"
+     }
+    }
+   ]
+  },
+  {
+   "input": "a_b_c snake_case",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "a_b_c snake_case"
+     }
+    }
+   ]
+  },
+  {
+   "input": "**bold** and *it* and ***both***",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "*bold* and _it_ and *_both_*"
+     }
+    }
+   ]
+  },
+  {
+   "input": "**a *i* b**",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "*a *i* b*"
+     }
+    }
+   ]
+  },
+  {
+   "input": "***a* b**",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "**a* b*"
+     }
+    }
+   ]
+  },
+  {
+   "input": "****x****",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "*_*x_**"
+     }
+    }
+   ]
+  },
+  {
+   "input": "**Use \\*args**",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "*Use \\*args*"
+     }
+    }
+   ]
+  },
+  {
+   "input": "**2*3 = 6**",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "*2*3 = 6*"
+     }
+    }
+   ]
+  },
+  {
+   "input": "**rm -rf *.tmp**",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "*rm -rf *.tmp*"
+     }
+    }
+   ]
+  },
+  {
+   "input": "* bullet\n* list",
+   "blocks": [
+    {
+     "type": "rich_text",
+     "elements": [
+      {
+       "type": "rich_text_list",
+       "style": "bullet",
+       "indent": 0,
+       "elements": [
+        {
+         "type": "rich_text_section",
+         "elements": [
+          {
+           "type": "text",
+           "text": "bullet"
+          }
+         ]
+        },
+        {
+         "type": "rich_text_section",
+         "elements": [
+          {
+           "type": "text",
+           "text": "list"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "input": "- dash item\n- another",
+   "blocks": [
+    {
+     "type": "rich_text",
+     "elements": [
+      {
+       "type": "rich_text_list",
+       "style": "bullet",
+       "indent": 0,
+       "elements": [
+        {
+         "type": "rich_text_section",
+         "elements": [
+          {
+           "type": "text",
+           "text": "dash item"
+          }
+         ]
+        },
+        {
+         "type": "rich_text_section",
+         "elements": [
+          {
+           "type": "text",
+           "text": "another"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "input": "1. one\n2. two",
+   "blocks": [
+    {
+     "type": "rich_text",
+     "elements": [
+      {
+       "type": "rich_text_list",
+       "style": "ordered",
+       "indent": 0,
+       "elements": [
+        {
+         "type": "rich_text_section",
+         "elements": [
+          {
+           "type": "text",
+           "text": "one"
+          }
+         ]
+        },
+        {
+         "type": "rich_text_section",
+         "elements": [
+          {
+           "type": "text",
+           "text": "two"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "input": "# H1\n## **H2 bold**\n### h3",
+   "blocks": [
+    {
+     "type": "header",
+     "text": {
+      "type": "plain_text",
+      "text": "H1",
+      "emoji": true
+     }
+    },
+    {
+     "type": "header",
+     "text": {
+      "type": "plain_text",
+      "text": "H2 bold",
+      "emoji": true
+     }
+    },
+    {
+     "type": "header",
+     "text": {
+      "type": "plain_text",
+      "text": "h3",
+      "emoji": true
+     }
+    }
+   ]
+  },
+  {
+   "input": "Price: $5 (approx) {x}",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "Price: $5 (approx) {x}"
+     }
+    }
+   ]
+  },
+  {
+   "input": "[link](https://example.com/a_(b)) and [bad](Title) and [mail](mailto:a@b.c)",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "<https://example.com/a_(b)|link> and <Title|bad> and <mailto:a@b.c|mail>"
+     }
+    }
+   ]
+  },
+  {
+   "input": "see https://example.com/path_with_underscores?a=1&b=2. Next",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "see https://example.com/path_with_underscores?a=1&amp;b=2. Next"
+     }
+    }
+   ]
+  },
+  {
+   "input": "*Open https://x/a*;b*c now*",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "_Open https://x/a_;b_c now_"
+     }
+    }
+   ]
+  },
+  {
+   "input": "**https://x/a**,next",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "*https://x/a*,next"
+     }
+    }
+   ]
+  },
+  {
+   "input": "~~strike~~ ||spoiler|| ~~a https://x/~~ b",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "~strike~ ||spoiler|| ~a https://x/~ b"
+     }
+    }
+   ]
+  },
+  {
+   "input": "> quote line\n> second\nafter",
+   "blocks": [
+    {
+     "type": "rich_text",
+     "elements": [
+      {
+       "type": "rich_text_quote",
+       "elements": [
+        {
+         "type": "text",
+         "text": "quote line"
+        },
+        {
+         "type": "text",
+         "text": "\n"
+        },
+        {
+         "type": "text",
+         "text": "second"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "after"
+     }
+    }
+   ]
+  },
+  {
+   "input": "**> expandable quote\n> more||",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "**&gt; expandable quote"
+     }
+    },
+    {
+     "type": "rich_text",
+     "elements": [
+      {
+       "type": "rich_text_quote",
+       "elements": [
+        {
+         "type": "text",
+         "text": "more||"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "input": "**> no close",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "**&gt; no close"
+     }
+    }
+   ]
+  },
+  {
+   "input": "```python\nprint('a_b')\n```\nafter `inline_code` and ``dbl ` tick``",
+   "blocks": [
+    {
+     "type": "rich_text",
+     "elements": [
+      {
+       "type": "rich_text_preformatted",
+       "elements": [
+        {
+         "type": "text",
+         "text": "print('a_b')"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "after `inline_code` and ``dbl ` tick``"
+     }
+    }
+   ]
+  },
+  {
+   "input": "Here is code: ```bash\necho \\\\ `x`\n```",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "Here is code: ```bash\necho \\\\ `x`"
+     }
+    },
+    {
+     "type": "rich_text",
+     "elements": [
+      {
+       "type": "rich_text_preformatted",
+       "elements": [
+        {
+         "type": "text",
+         "text": " "
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "input": "    indented ```\n```\nfence\n```",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "indented ```"
+     }
+    },
+    {
+     "type": "rich_text",
+     "elements": [
+      {
+       "type": "rich_text_preformatted",
+       "elements": [
+        {
+         "type": "text",
+         "text": "fence"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "input": "| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |",
+   "blocks": [
+    {
+     "type": "table",
+     "rows": [
+      [
+       {
+        "type": "rich_text",
+        "elements": [
+         {
+          "type": "rich_text_section",
+          "elements": [
+           {
+            "type": "text",
+            "text": "a"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "rich_text",
+        "elements": [
+         {
+          "type": "rich_text_section",
+          "elements": [
+           {
+            "type": "text",
+            "text": "b"
+           }
+          ]
+         }
+        ]
+       }
+      ],
+      [
+       {
+        "type": "rich_text",
+        "elements": [
+         {
+          "type": "rich_text_section",
+          "elements": [
+           {
+            "type": "text",
+            "text": "1"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "rich_text",
+        "elements": [
+         {
+          "type": "rich_text_section",
+          "elements": [
+           {
+            "type": "text",
+            "text": "2"
+           }
+          ]
+         }
+        ]
+       }
+      ],
+      [
+       {
+        "type": "rich_text",
+        "elements": [
+         {
+          "type": "rich_text_section",
+          "elements": [
+           {
+            "type": "text",
+            "text": "3"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "rich_text",
+        "elements": [
+         {
+          "type": "rich_text_section",
+          "elements": [
+           {
+            "type": "text",
+            "text": "4"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "input": "| | A | B |\n|---|---|---|\n| x | 1 | 2 |",
+   "blocks": [
+    {
+     "type": "table",
+     "rows": [
+      [
+       {
+        "type": "rich_text",
+        "elements": [
+         {
+          "type": "rich_text_section",
+          "elements": [
+           {
+            "type": "text",
+            "text": " "
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "rich_text",
+        "elements": [
+         {
+          "type": "rich_text_section",
+          "elements": [
+           {
+            "type": "text",
+            "text": "A"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "rich_text",
+        "elements": [
+         {
+          "type": "rich_text_section",
+          "elements": [
+           {
+            "type": "text",
+            "text": "B"
+           }
+          ]
+         }
+        ]
+       }
+      ],
+      [
+       {
+        "type": "rich_text",
+        "elements": [
+         {
+          "type": "rich_text_section",
+          "elements": [
+           {
+            "type": "text",
+            "text": "x"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "rich_text",
+        "elements": [
+         {
+          "type": "rich_text_section",
+          "elements": [
+           {
+            "type": "text",
+            "text": "1"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "rich_text",
+        "elements": [
+         {
+          "type": "rich_text_section",
+          "elements": [
+           {
+            "type": "text",
+            "text": "2"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "input": "A \\rightarrow B and $x \\leq y$ and `\\to code`",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "A \\rightarrow B and $x \\leq y$ and `\\to code`"
+     }
+    }
+   ]
+  },
+  {
+   "input": "path C:\\in and a/\\to and \\alpha\\beta\\data",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "path C:\\in and a/\\to and \\alpha\\beta\\data"
+     }
+    }
+   ]
+  },
+  {
+   "input": "$5 \\to $ 10",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "$5 \\to $ 10"
+     }
+    }
+   ]
+  },
+  {
+   "input": "emoji 😀 **bold 😀** _x_",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "emoji 😀 *bold 😀​* _x_"
+     }
+    }
+   ]
+  },
+  {
+   "input": "Ünïcödé *kursiv* — dash",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "Ünïcödé _kursiv_ — dash"
+     }
+    }
+   ]
+  },
+  {
+   "input": "a\\*b\\_c",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "a\\*b\\_c"
+     }
+    }
+   ]
+  },
+  {
+   "input": "trailing \\",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "trailing \\"
+     }
+    }
+   ]
+  },
+  {
+   "input": "(paren) [bracket] {brace} #hash +plus -minus =eq |pipe .dot !bang",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "(paren) [bracket] {brace} #hash +plus -minus =eq |pipe .dot !bang"
+     }
+    }
+   ]
+  },
+  {
+   "input": "**bold\nsame paragraph**",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "**bold\nsame paragraph**"
+     }
+    }
+   ]
+  },
+  {
+   "input": "**bold\n\nnew paragraph**",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "**bold"
+     }
+    },
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "new paragraph**"
+     }
+    }
+   ]
+  },
+  {
+   "input": "*it\nnewline*",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "*it\nnewline*"
+     }
+    }
+   ]
+  },
+  {
+   "input": "nested **bold _under_ x**",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "nested *bold _under_ x*"
+     }
+    }
+   ]
+  },
+  {
+   "input": "URL in code `https://x/*y*`",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "URL in code `https://x/*y*`"
+     }
+    }
+   ]
+  },
+  {
+   "input": "http://a.b/c)d) e",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "http://a.b/c)d) e"
+     }
+    }
+   ]
+  },
+  {
+   "input": "`unclosed",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "`unclosed"
+     }
+    }
+   ]
+  },
+  {
+   "input": "``` unclosed fence\ncode",
+   "blocks": [
+    {
+     "type": "rich_text",
+     "elements": [
+      {
+       "type": "rich_text_preformatted",
+       "elements": [
+        {
+         "type": "text",
+         "text": "code"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "input": "**",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "**"
+     }
+    }
+   ]
+  },
+  {
+   "input": "*",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "*"
+     }
+    }
+   ]
+  },
+  {
+   "input": "***",
+   "blocks": [
+    {
+     "type": "divider"
+    }
+   ]
+  },
+  {
+   "input": "a ** b ** c",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "a * b ​* c"
+     }
+    }
+   ]
+  },
+  {
+   "input": "x * y * z",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "x * y * z"
+     }
+    }
+   ]
+  },
+  {
+   "input": "| 名前 | 値 |\n|:--|--:|\n| 漢字 | 1 |\n| ab | 22 |",
+   "blocks": [
+    {
+     "type": "table",
+     "rows": [
+      [
+       {
+        "type": "rich_text",
+        "elements": [
+         {
+          "type": "rich_text_section",
+          "elements": [
+           {
+            "type": "text",
+            "text": "名前"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "rich_text",
+        "elements": [
+         {
+          "type": "rich_text_section",
+          "elements": [
+           {
+            "type": "text",
+            "text": "値"
+           }
+          ]
+         }
+        ]
+       }
+      ],
+      [
+       {
+        "type": "rich_text",
+        "elements": [
+         {
+          "type": "rich_text_section",
+          "elements": [
+           {
+            "type": "text",
+            "text": "漢字"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "rich_text",
+        "elements": [
+         {
+          "type": "rich_text_section",
+          "elements": [
+           {
+            "type": "text",
+            "text": "1"
+           }
+          ]
+         }
+        ]
+       }
+      ],
+      [
+       {
+        "type": "rich_text",
+        "elements": [
+         {
+          "type": "rich_text_section",
+          "elements": [
+           {
+            "type": "text",
+            "text": "ab"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "rich_text",
+        "elements": [
+         {
+          "type": "rich_text_section",
+          "elements": [
+           {
+            "type": "text",
+            "text": "22"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     ],
+     "column_settings": [
+      {
+       "align": "left"
+      },
+      {
+       "align": "right"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "input": "x | y\n--- | ---\nshort",
+   "blocks": [
+    {
+     "type": "table",
+     "rows": [
+      [
+       {
+        "type": "rich_text",
+        "elements": [
+         {
+          "type": "rich_text_section",
+          "elements": [
+           {
+            "type": "text",
+            "text": "x"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "rich_text",
+        "elements": [
+         {
+          "type": "rich_text_section",
+          "elements": [
+           {
+            "type": "text",
+            "text": "y"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "short"
+     }
+    }
+   ]
+  },
+  {
+   "input": "```\n| a | b |\n|---|---|\n```",
+   "blocks": [
+    {
+     "type": "rich_text",
+     "elements": [
+      {
+       "type": "rich_text_preformatted",
+       "elements": [
+        {
+         "type": "text",
+         "text": "| a | b |\n|---|---|"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "input": "<!here> hi <!channel|ch> <!EVERYONE> <@U123> <#C9|gen> <https://x.y|lbl> a & b < c > d &amp; &lt;",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "&lt;!here&gt; hi &lt;!channel|ch&gt; &lt;!EVERYONE&gt; <@U123> <#C9|gen> <https://x.y|lbl> a &amp; b &lt; c &gt; d &amp; &lt;"
+     }
+    }
+   ]
+  },
+  {
+   "input": "# **Title**\ntext ~~gone~~ ***both*** **end!**",
+   "blocks": [
+    {
+     "type": "header",
+     "text": {
+      "type": "plain_text",
+      "text": "Title",
+      "emoji": true
+     }
+    },
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "text ~gone~ *_both_* *end!​*"
+     }
+    }
+   ]
+  },
+  {
+   "input": "```py\ncode\n```\nmid ```js\nx```",
+   "blocks": [
+    {
+     "type": "rich_text",
+     "elements": [
+      {
+       "type": "rich_text_preformatted",
+       "elements": [
+        {
+         "type": "text",
+         "text": "code"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "mid ```js\nx```"
+     }
+    }
+   ]
+  },
+  {
+   "input": "> q1\n> *q2*\n\n---\n\n- a\n  - b\n\n1. one\n\n2. two\n   cont",
+   "blocks": [
+    {
+     "type": "rich_text",
+     "elements": [
+      {
+       "type": "rich_text_quote",
+       "elements": [
+        {
+         "type": "text",
+         "text": "q1"
+        },
+        {
+         "type": "text",
+         "text": "\n"
+        },
+        {
+         "type": "text",
+         "text": "q2",
+         "style": {
+          "italic": true
+         }
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "divider"
+    },
+    {
+     "type": "rich_text",
+     "elements": [
+      {
+       "type": "rich_text_list",
+       "style": "bullet",
+       "indent": 0,
+       "elements": [
+        {
+         "type": "rich_text_section",
+         "elements": [
+          {
+           "type": "text",
+           "text": "a"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "rich_text_list",
+       "style": "bullet",
+       "indent": 1,
+       "elements": [
+        {
+         "type": "rich_text_section",
+         "elements": [
+          {
+           "type": "text",
+           "text": "b"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "rich_text_list",
+       "style": "ordered",
+       "indent": 0,
+       "elements": [
+        {
+         "type": "rich_text_section",
+         "elements": [
+          {
+           "type": "text",
+           "text": "one"
+          }
+         ]
+        },
+        {
+         "type": "rich_text_section",
+         "elements": [
+          {
+           "type": "text",
+           "text": "two cont"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "input": "***\n# ***\n#   \n~~~\nt\n~~~",
+   "blocks": [
+    {
+     "type": "divider"
+    },
+    {
+     "type": "rich_text",
+     "elements": [
+      {
+       "type": "rich_text_preformatted",
+       "elements": [
+        {
+         "type": "text",
+         "text": "t"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "input": "[a](<https://x.y/z>) ![img](https://x/i.png) `a*b*` _u_ __bb__ *i <@U1|n> x*",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "<https://x.y/z|a> ![img](https://x/i.png) `a*b*` _u_ __bb__ _i <@U1|n> x_"
+     }
+    }
+   ]
+  },
+  {
+   "input": "| | |\n|---|---|\n| `c` | [l](https://e.x) |",
+   "blocks": [
+    {
+     "type": "table",
+     "rows": [
+      [
+       {
+        "type": "rich_text",
+        "elements": [
+         {
+          "type": "rich_text_section",
+          "elements": [
+           {
+            "type": "text",
+            "text": " "
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "rich_text",
+        "elements": [
+         {
+          "type": "rich_text_section",
+          "elements": [
+           {
+            "type": "text",
+            "text": " "
+           }
+          ]
+         }
+        ]
+       }
+      ],
+      [
+       {
+        "type": "rich_text",
+        "elements": [
+         {
+          "type": "rich_text_section",
+          "elements": [
+           {
+            "type": "text",
+            "text": "c",
+            "style": {
+             "code": true
+            }
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "rich_text",
+        "elements": [
+         {
+          "type": "rich_text_section",
+          "elements": [
+           {
+            "type": "link",
+            "url": "https://e.x",
+            "text": "l"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "input": "# hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh",
+   "blocks": [
+    {
+     "type": "header",
+     "text": {
+      "type": "plain_text",
+      "text": "hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh…",
+      "emoji": true
+     }
+    }
+   ]
+  },
+  {
+   "input": "para line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line",
+   "blocks": [
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "para line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line"
+     }
+    },
+    {
+     "type": "section",
+     "text": {
+      "type": "mrkdwn",
+      "text": "para line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line\npara line"
+     }
+    }
+   ]
+  },
+  {
+   "input": "```\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\n```",
+   "blocks": [
+    {
+     "type": "rich_text",
+     "elements": [
+      {
+       "type": "rich_text_preformatted",
+       "elements": [
+        {
+         "type": "text",
+         "text": "code line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line\ncode line"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "input": "p0\n\np1\n\np2\n\np3\n\np4\n\np5\n\np6\n\np7\n\np8\n\np9\n\np10\n\np11\n\np12\n\np13\n\np14\n\np15\n\np16\n\np17\n\np18\n\np19\n\np20\n\np21\n\np22\n\np23\n\np24\n\np25\n\np26\n\np27\n\np28\n\np29\n\np30\n\np31\n\np32\n\np33\n\np34\n\np35\n\np36\n\np37\n\np38\n\np39\n\np40\n\np41\n\np42\n\np43\n\np44\n\np45\n\np46\n\np47\n\np48\n\np49\n\np50\n\np51\n\np52\n\np53\n\np54\n\np55\n\np56\n\np57\n\np58\n\np59",
+   "blocks": null
+  }
  ]
 }

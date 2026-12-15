@@ -569,10 +569,12 @@ async fn cron_targets(State(st): State<DashState>, Query(q): Q) -> Response {
         ("telegram", "Telegram", "TELEGRAM_HOME_CHANNEL"),
         ("discord", "Discord", "DISCORD_HOME_CHANNEL"),
         ("mattermost", "Mattermost", "MATTERMOST_HOME_CHANNEL"),
+        ("slack", "Slack", "SLACK_HOME_CHANNEL"),
     ] {
         let token_var = match id {
             "telegram" => "TELEGRAM_BOT_TOKEN",
             "mattermost" => "MATTERMOST_TOKEN",
+            "slack" => "SLACK_BOT_TOKEN",
             _ => "DISCORD_BOT_TOKEN",
         };
         let configured = std::env::var(token_var).is_ok()

@@ -431,7 +431,7 @@ const fn ev(
     }
 }
 
-const CHANNELS: [(&str, &str, &str, &str, &[EnvSpec]); 4] = [
+const CHANNELS: [(&str, &str, &str, &str, &[EnvSpec]); 5] = [
     (
         "telegram",
         "Telegram",
@@ -514,6 +514,35 @@ const CHANNELS: [(&str, &str, &str, &str, &[EnvSpec]); 4] = [
         ],
     ),
     (
+        "slack",
+        "Slack",
+        "Use Hermes from Slack via Socket Mode. Add allowed Slack member IDs so connected bots can respond.",
+        "https://api.slack.com/apps",
+        &[
+            ev(
+                "SLACK_BOT_TOKEN",
+                true,
+                "Slack Bot Token (xoxb-...)",
+                true,
+                false,
+            ),
+            ev(
+                "SLACK_APP_TOKEN",
+                true,
+                "Slack App Token (xapp-...)",
+                true,
+                false,
+            ),
+            ev(
+                "SLACK_ALLOWED_USERS",
+                false,
+                "Allowed Slack member IDs",
+                false,
+                true,
+            ),
+        ],
+    ),
+    (
         "webhook",
         "Webhook",
         "Receive events over HTTP webhooks.",
@@ -527,6 +556,36 @@ const CHANNELS: [(&str, &str, &str, &str, &[EnvSpec]); 4] = [
         )],
     ),
 ];
+
+/// Slack `dashboard_card.py` `_ENV_VALUE_RULES`: reject credentials pasted into the wrong field.
+fn check_env_value(key: &str, v: &str) -> Result<(), &'static str> {
+    let ok = match key {
+        "SLACK_BOT_TOKEN" => v.starts_with("xoxb-"),
+        "SLACK_APP_TOKEN" => v.starts_with("xapp-"),
+        "SLACK_ALLOWED_USERS" => v.split(',').map(str::trim).all(|u| {
+            u.is_empty()
+                || u == "*"
+                || (u.len() >= 3
+                    && u.starts_with(['U', 'W'])
+                    && u[1..]
+                        .bytes()
+                        .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit()))
+        }),
+        _ => true,
+    };
+    if ok {
+        return Ok(());
+    }
+    Err(match key {
+        "SLACK_BOT_TOKEN" => {
+            "Slack Bot Token must start with xoxb-. Paste the bot token from OAuth & Permissions."
+        }
+        "SLACK_APP_TOKEN" => {
+            "Slack App Token must start with xapp-. Paste the app-level token from Basic Information > App-Level Tokens."
+        }
+        _ => "Slack allowed user IDs must be comma-separated member IDs like U01ABC2DEF3.",
+    })
+}
 
 fn env_value(home: &std::path::Path, k: &str) -> Option<String> {
     std::env::var(k)
@@ -594,10 +653,16 @@ async fn platform_update(
         return detail(404, &format!("Unknown platform: {id}"));
     };
     if let Some(env) = b.get("env").and_then(Value::as_object) {
+        // Validate the whole request before writing anything (upstream `_apply`).
         for (k, v) in env {
             if !envs.iter().any(|e| e.key == k) {
                 return detail(400, &format!("{k} is not a {id} setting"));
             }
+            if let Err(msg) = check_env_value(k, hermes_core::pyjson::py_str(v).trim()) {
+                return detail(400, msg);
+            }
+        }
+        for (k, v) in env {
             if let Err(e) =
                 hermes_core::dotenv::save_env_value(&home, k, &hermes_core::pyjson::py_str(v))
             {
@@ -739,6 +804,47 @@ async fn platform_test(
                         r.status().as_u16()
                     ),
                 ),
+                Err(e) => (false, "unreachable", util::redact(&e.to_string())),
+            },
+        },
+        "slack" => match env_value(&home, "SLACK_BOT_TOKEN") {
+            None => (
+                false,
+                "not_configured",
+                "SLACK_BOT_TOKEN is not set".to_string(),
+            ),
+            Some(t) => match client
+                .post("https://slack.com/api/auth.test")
+                .bearer_auth(t)
+                .send()
+                .await
+            {
+                Ok(r) => {
+                    let status = r.status().as_u16();
+                    let v: Value = r.json().await.unwrap_or_default();
+                    if v["ok"] == json!(true) {
+                        (
+                            true,
+                            "ok",
+                            format!(
+                                "Connected as @{} ({})",
+                                v["user"].as_str().unwrap_or("?"),
+                                v["team"].as_str().unwrap_or("?")
+                            ),
+                        )
+                    } else {
+                        (
+                            false,
+                            "auth_failed",
+                            format!(
+                                "Slack rejected the token ({})",
+                                v["error"]
+                                    .as_str()
+                                    .map_or_else(|| format!("HTTP {status}"), str::to_owned)
+                            ),
+                        )
+                    }
+                }
                 Err(e) => (false, "unreachable", util::redact(&e.to_string())),
             },
         },

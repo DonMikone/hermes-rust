@@ -157,8 +157,9 @@ is a clear bug, the row becomes `skipped: upstream bug <path:line>`.
 | Telegram adapter | partial | `plugins/platforms/telegram/` | `crates/hermes-platforms` | Long polling and webhook mode, media, inline keyboards, topics, command menu, escaping, split. skipped: Bot API rich messages (opt-in upstream), observe-unmentioned group context, inline model/skill pickers, vault codes (`docs/port/TESTMAP.md`). |
 | Discord adapter | partial | `plugins/platforms/discord/` | `crates/hermes-platforms` | Slash commands + sync, components, threads, attachments. Voice channels out. skipped: missed-message backfill, semantic thread renames, username→ID resolution, model picker, vault code modal. |
 | Mattermost adapter | done | `plugins/platforms/mattermost/` | `crates/hermes-platforms` | REST v4 + WebSocket, channel gating, threads, inbound files (image → vision, audio → STT, else document), outbound uploads, bot-loop guard. skipped: multi-image batching (no batch hook in the gateway), standalone cron sender (cron runs in the Owner). |
+| Slack adapter | partial | `plugins/platforms/slack/` | `crates/hermes-platforms` | Socket Mode (hand-rolled), gating, threads + hydration, slash commands, approval/confirm/clarify/feedback buttons, Block Kit, files, lifecycle reactions, manifest generator. skipped: assistant/agent view lifecycle, native streaming and task cards, multi-workspace, reaction triggers, model picker, vault code, @handle send targets, standalone cron sender, display overrides, multi-image batching (no batch hook in the gateway), group-DM scope warning; thread watermark kept in adapter file instead of session metadata; slash-command ephemeral replies are matched by channel + thread (gateway sends carry no user). |
 | Webhook platform | done | `gateway/platforms/webhook.py`, `gateway/platforms/webhook_*.py` | `crates/hermes-platforms` | |
-| Other 20+ platforms | out | `plugins/platforms/` | — | Platforms other than Telegram, Discord, Mattermost and Webhook. |
+| Other 20+ platforms | out | `plugins/platforms/` | — | Platforms other than Telegram, Discord, Mattermost, Slack and Webhook. |
 
 ## Cron
 
@@ -191,10 +192,10 @@ is a clear bug, the row becomes `skipped: upstream bug <path:line>`.
 | Slash commands | partial | `hermes_cli/commands.py` | `crates/hermes-cli` | Full registry with aliases and retired names (`crates/hermes-cli/src/slash/registry.rs`, generated). 18 commands out of scope (see below). Gaps: `/prompt` editor falls back to `vi` instead of `nano` and ignores `#!` headers; `/skin <name>` does not live-recolour or print `colors_updated`; `/review` and `/btw` aux-route fallback simplified; `/goal` judge sees 0 active delegations; legacy `heartbeat:<sid>` loop rows unused; bundle members skip template preprocessing. |
 | `/image` and `/paste` multimodal input | done | `hermes_cli/commands.py`, `hermes_cli/subcommands/clipboard.py` | `crates/hermes-cli` | |
 | Full-screen TUI (`--tui`, `display.interface: tui`) | partial | `tui_gateway/` | `crates/hermes-cli` | ratatui; no Ink binding. Client of the owner. Light/dark skin choice from env vars only (no terminal background probe); no mouse capture; width-budgeted status segments not ported. |
-| clap surface with upstream command names (`chat model tools skills config profile memory gateway cron pairing sessions doctor setup dashboard stt logs status insights hooks mcp webhook`) | done | `hermes_cli/subcommands/` | `crates/hermes-cli` | |
+| clap surface with upstream command names (`chat model tools skills config profile memory gateway cron pairing sessions doctor setup dashboard stt slack logs status insights hooks mcp webhook`) | done | `hermes_cli/subcommands/` | `crates/hermes-cli` | |
 | `--version` / `-V` upstream format | done | `hermes_cli/main.py` | `crates/hermes-cli` | Python/SDK fields replaced by `hermes-rs <ver> (upstream b071c23b, rustc <ver>, <target>)`. |
 | `doctor` | done | `hermes_cli/doctor*.py` | `crates/hermes-cli` | Go: partial (offline only). All in-scope checks in upstream order; `--fix` without migrations. |
-| `setup` wizard | done | `hermes_cli/setup.py` | `crates/hermes-cli` | Go: out. Own onboarding (provider, memory backend, sizes, concise, web UI, STT, Telegram/Discord/Mattermost); not a full upstream port. |
+| `setup` wizard | done | `hermes_cli/setup.py` | `crates/hermes-cli` | Go: out. Own onboarding (provider, memory backend, sizes, concise, web UI, STT, Telegram/Discord/Mattermost/Slack incl. Slack app manifest); not a full upstream port. |
 | Desktop app | out | `apps/desktop/` | — | |
 | ACP | out | `acp_adapter/` | — | |
 
@@ -258,7 +259,7 @@ These print `/<name> is not available in hermes-rs (<reason> is out of scope).` 
 ## Out of scope
 
 - **Desktop app and Webapp**: separate Electron/web products, not part of a CLI/server port.
-- **Platforms other than Telegram, Discord, Mattermost and Webhook**: 20+ adapters with low demand; each is a large surface.
+- **Platforms other than Telegram, Discord, Mattermost, Slack and Webhook**: 20+ adapters with low demand; each is a large surface.
 - **RL, trajectories, `batch`, `toolset_distributions`**: research tooling, not agent runtime.
 - **`execute_code`**: needs a Python sandbox runtime.
 - **ACP**: editor protocol not needed for CLI/gateway use.

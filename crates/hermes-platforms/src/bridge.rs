@@ -1,5 +1,5 @@
-//! `apply_yaml_config_fn` hooks: translate top-level `telegram:` / `discord:` / `mattermost:` config keys into the
-//! env overlay (`TELEGRAM_*` / `DISCORD_*`) and seeded `extra` (telegram `adapter.py:6575`,
+//! `apply_yaml_config_fn` hooks: translate top-level `telegram:` / `discord:` / `mattermost:` /
+//! `slack:` config keys into the env overlay (`TELEGRAM_*` / `DISCORD_*` / …) and seeded `extra` (telegram `adapter.py:6575`,
 //! discord `adapter.py:6914`). Env entries are setdefault on the gateway side.
 
 use hermes_gateway::config::{Bridged, YamlBridge};
@@ -377,12 +377,72 @@ pub fn mattermost(_yaml: &Map<String, Value>, mm: &Map<String, Value>) -> Bridge
     out
 }
 
+/// Slack bridge (`_YAML_BRIDGE` via `apply_yaml_bridge`, `adapter.py:7018`): `lower` applies when
+/// the key is present, `csv` when it is not null, `str` when it is neither null nor empty; the
+/// original value is seeded into `extra`. `reaction_triggers` / `reaction_trigger_target` are
+/// bridged but unused (reaction triggers are not ported).
+pub fn slack(_yaml: &Map<String, Value>, sl: &Map<String, Value>) -> Bridged {
+    const SPEC: [(&str, &str, &str); 14] = [
+        ("require_mention", "SLACK_REQUIRE_MENTION", "lower"),
+        ("strict_mention", "SLACK_STRICT_MENTION", "lower"),
+        (
+            "ignore_other_user_mentions",
+            "SLACK_IGNORE_OTHER_USER_MENTIONS",
+            "lower",
+        ),
+        (
+            "thread_require_mention",
+            "SLACK_THREAD_REQUIRE_MENTION",
+            "lower",
+        ),
+        ("allow_bots", "SLACK_ALLOW_BOTS", "lower"),
+        (
+            "thread_followup_silence",
+            "SLACK_THREAD_FOLLOWUP_SILENCE",
+            "lower",
+        ),
+        ("reactions", "SLACK_REACTIONS", "lower"),
+        ("disable_dms", "SLACK_DISABLE_DMS", "lower"),
+        (
+            "free_response_channels",
+            "SLACK_FREE_RESPONSE_CHANNELS",
+            "csv",
+        ),
+        (
+            "require_mention_channels",
+            "SLACK_REQUIRE_MENTION_CHANNELS",
+            "csv",
+        ),
+        ("reaction_triggers", "SLACK_REACTION_TRIGGERS", "csv"),
+        (
+            "reaction_trigger_target",
+            "SLACK_REACTION_TRIGGER_TARGET",
+            "str",
+        ),
+        ("allowed_channels", "SLACK_ALLOWED_CHANNELS", "csv"),
+        ("ignored_channels", "SLACK_IGNORED_CHANNELS", "csv"),
+    ];
+    let mut out = Bridged::default();
+    for (k, env, kind) in SPEC {
+        let Some(v) = sl.get(k) else { continue };
+        match kind {
+            "lower" => set_env_str(&mut out, env, lower(v)),
+            "str" if v.is_null() || v.as_str() == Some("") => continue,
+            _ if v.is_null() => continue,
+            _ => set_env(&mut out, env, v),
+        }
+        out.extra.insert(k.into(), v.clone());
+    }
+    out
+}
+
 /// Every platform's bridge, for `GatewayConfig::load`.
 pub fn yaml_bridges() -> Vec<(&'static str, YamlBridge)> {
     vec![
         ("telegram", telegram as YamlBridge),
         ("discord", discord as YamlBridge),
         ("mattermost", mattermost as YamlBridge),
+        ("slack", slack as YamlBridge),
     ]
 }
 
@@ -453,5 +513,35 @@ mod tests {
         );
         assert_eq!(b.extra["free_response_channels"], json!(["a", "b"]));
         assert!(!b.extra.contains_key("allowed_channels"));
+    }
+
+    #[test]
+    fn slack_bridges_every_kind_and_skips_null_or_blank() {
+        let b = slack(
+            &Map::new(),
+            &obj(json!({
+                "require_mention": "False",
+                "allow_bots": null,
+                "free_response_channels": ["C1", "C2"],
+                "ignored_channels": "*",
+                "allowed_channels": null,
+                "reaction_trigger_target": "",
+                "reaction_triggers": ["eyes"],
+            })),
+        );
+        assert_eq!(
+            b.env,
+            vec![
+                ("SLACK_REQUIRE_MENTION".into(), "false".into()),
+                ("SLACK_ALLOW_BOTS".into(), "none".into()),
+                ("SLACK_FREE_RESPONSE_CHANNELS".into(), "C1,C2".into()),
+                ("SLACK_REACTION_TRIGGERS".into(), "eyes".into()),
+                ("SLACK_IGNORED_CHANNELS".into(), "*".into()),
+            ]
+        );
+        assert_eq!(b.extra["free_response_channels"], json!(["C1", "C2"]));
+        assert!(b.extra.contains_key("allow_bots"));
+        assert!(!b.extra.contains_key("allowed_channels"));
+        assert!(!b.extra.contains_key("reaction_trigger_target"));
     }
 }
