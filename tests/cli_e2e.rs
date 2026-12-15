@@ -69,7 +69,10 @@ fn version_does_not_touch_home() {
     let o = h.run(&["--version"]);
     assert!(o.status.success());
     assert!(
-        stdout(&o).starts_with("hermes-rs 0.1.0 (upstream b071c23b, rustc "),
+        stdout(&o).starts_with(&format!(
+            "hermes-rs {} (upstream b071c23b, rustc ",
+            env!("CARGO_PKG_VERSION")
+        )),
         "{}",
         stdout(&o)
     );

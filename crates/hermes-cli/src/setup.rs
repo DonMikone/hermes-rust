@@ -395,6 +395,10 @@ fn q_webui(a: &mut Answers, config: &hermes_core::Config) {
 }
 
 fn q_stt(a: &mut Answers, config: &hermes_core::Config) {
+    if let Err(e) = hermes_stt::local::ensure_loadable_platform() {
+        println!("\n◆ Local speech-to-text: {e}");
+        return;
+    }
     println!("\n◆ Local speech-to-text (transcribe.cpp, cohere-transcribe-2.0-nano)");
     if !yes_no("Install local STT?", false) {
         return;

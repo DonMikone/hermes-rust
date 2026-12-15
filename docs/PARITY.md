@@ -214,7 +214,7 @@ is a clear bug, the row becomes `skipped: upstream bug <path:line>`.
 | Cloud STT (openai, groq, mistral, xai, elevenlabs, deepinfra) | done | `speech/transcription/cloud.py`, `speech/transcription/settings.py` | `crates/hermes-stt` | |
 | Command provider | done | `speech/command_provider.py`, `speech/transcription/command.py` | `crates/hermes-stt` | |
 | Silence trim and chunking | done | `speech/transcription/audio.py`, `speech/transcription/chunking.py` | `crates/hermes-stt` | |
-| Local STT via transcribe.cpp (`stt install`, `stt transcribe`) | done | — | `crates/hermes-stt`, `crates/hermes-cli` | Rust-only; configured as upstream command provider. |
+| Local STT via transcribe.cpp (`stt install`, `stt transcribe`) | done | — | `crates/hermes-stt`, `crates/hermes-cli` | Rust-only; configured as upstream command provider. Linux: glibc build only (static musl cannot dlopen). |
 | Local faster-whisper, managed whisper.cpp | out | `speech/transcription/local.py`, `speech/transcription/whisper_cpp.py` | — | |
 | TTS | out | `speech/synthesis/`, `tools/tts_tool.py` | — | |
 

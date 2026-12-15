@@ -117,12 +117,14 @@ Installiert nach `%LOCALAPPDATA%\hermes-rs\bin` und ergänzt den Benutzer-`PATH`
 
 ### Manueller Download
 
-Release-Assets: `hermes-rs_<version>_<os>_<arch>.tar.gz` (Windows: `.zip`), `hermes-rs-webui_<version>.tar.gz` und `checksums.txt`. Die Linux-Builds sind statisch (musl) und laufen auf jeder Distribution.
+Release-Assets: `hermes-rs_<version>_<os>_<arch>.tar.gz` (Windows: `.zip`; Linux-glibc-Builds: `_gnu.tar.gz`), `hermes-rs-webui_<version>.tar.gz` und `checksums.txt`. Die Linux-musl-Builds sind statisch und laufen auf jeder Distribution; die gnu-Builds laden die lokalen STT-Bibliotheken. `install.sh` wählt auf glibc ≥ 2.28 automatisch gnu (überschreiben: `HERMES_RS_LIBC=musl|gnu`).
 
 | OS | `<arch>` | Rust-Target | Typische Hardware |
 |---|---|---|---|
 | `linux` | `amd64` | `x86_64-unknown-linux-musl` | PCs, Server, VPS |
 | `linux` | `arm64` | `aarch64-unknown-linux-musl` | Raspberry Pi 3/4/5 und Zero 2 W (64-Bit-System), ARM-Server |
+| `linux` | `amd64` (gnu) | `x86_64-unknown-linux-gnu` (glibc ≥ 2.28) | Standard auf glibc-Systemen; nötig für lokales STT |
+| `linux` | `arm64` (gnu) | `aarch64-unknown-linux-gnu` (glibc ≥ 2.28) | Standard auf glibc-Systemen; nötig für lokales STT |
 | `linux` | `armv7` | `armv7-unknown-linux-musleabihf` | Raspberry Pi 2/3/4/5 und Zero 2 W mit 32-Bit-Raspberry-Pi-OS, andere ARMv7-Boards |
 | `linux` | `386` | `i686-unknown-linux-musl` | 32-Bit-x86-PCs |
 | `linux` | `riscv64` | `riscv64gc-unknown-linux-musl` | RISC-V-Boards (VisionFive 2, Milk-V) |
@@ -488,7 +490,7 @@ hermes-rs stt languages
 hermes-rs stt transcribe --input notiz.ogg --output notiz.txt --language de
 ```
 
-Lädt die transcribe.cpp-v0.6.0-Laufzeit und `cohere-transcribe-2.0-nano-<QUANT>.gguf` nach `~/.hermes/cache/stt/` (SHA-256 gepinnt) und richtet sie als Upstream-Command-Provider ein, sodass Sprachnachrichten aus Telegram/Discord lokal transkribiert werden. Benötigt `ffmpeg`. Plattformen: Linux x86_64/aarch64, macOS arm64/x86_64, Windows x86_64 (transcribe.cpp liefert keine anderen Builds; anderswo meldet `stt install` die Plattform als nicht unterstützt). Sprachen: en, fr, de, it, es, pt, el, nl, pl, zh, ja, ko, vi, ar (andere → automatische Erkennung).
+Lädt die transcribe.cpp-v0.6.0-Laufzeit und `cohere-transcribe-2.0-nano-<QUANT>.gguf` nach `~/.hermes/cache/stt/` (SHA-256 gepinnt) und richtet sie als Upstream-Command-Provider ein, sodass Sprachnachrichten aus Telegram/Discord lokal transkribiert werden. Benötigt `ffmpeg`. Plattformen: Linux x86_64/aarch64 (nur glibc-Build: der statische musl-Build kann die Bibliotheken nicht laden; `install.sh` wählt auf glibc ≥ 2.28 den glibc-Build), macOS arm64/x86_64, Windows x86_64 (transcribe.cpp liefert keine anderen Builds; anderswo meldet `stt install` die Plattform als nicht unterstützt). Sprachen: en, fr, de, it, es, pt, el, nl, pl, zh, ja, ko, vi, ar (andere → automatische Erkennung).
 
 ### Konfigurationsreferenz `hermes_rs.*`
 

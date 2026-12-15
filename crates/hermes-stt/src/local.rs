@@ -96,6 +96,10 @@ pub enum Error {
     Ffmpeg(String),
     #[error("transcribe.cpp: {0}")]
     Library(String),
+    #[error(
+        "local STT needs the glibc build of hermes-rs: this binary is statically linked (musl) and cannot load libtranscribe. Reinstall with: curl -fsSL https://raw.githubusercontent.com/donmikone/hermes-rust/main/scripts/install.sh | HERMES_RS_LIBC=gnu sh"
+    )]
+    StaticBinary,
     #[error(transparent)]
     Io(#[from] std::io::Error),
 }
@@ -382,6 +386,23 @@ pub(crate) async fn install_from(
     Ok(())
 }
 
+/// Static musl binaries cannot `dlopen` (and libtranscribe is glibc-linked): fail early and clearly.
+pub fn ensure_loadable_platform() -> Result<()> {
+    if cfg!(all(
+        target_os = "linux",
+        target_env = "musl",
+        target_feature = "crt-static"
+    )) {
+        return Err(Error::StaticBinary);
+    }
+    Ok(())
+}
+
+/// Load test: the installed library resolves with every symbol and ABI size this binding needs.
+pub fn verify_library(path: &Path) -> Result<()> {
+    Lib::load(path).map(drop)
+}
+
 /// `hermes-rs stt install`: native package for this platform + the GGUF for `quant`, verified and
 /// placed in `<home>/cache/stt/`; other quants are deleted. Returns the config writes for the caller.
 pub async fn install(
@@ -390,6 +411,7 @@ pub async fn install(
     language: Option<&str>,
     progress: Progress<'_>,
 ) -> Result<Vec<(String, Value)>> {
+    ensure_loadable_platform()?;
     let q = quant(quant_name)?;
     let (pkg, sha) = native_package(std::env::consts::OS, std::env::consts::ARCH)?;
     let src = Sources {
@@ -398,6 +420,7 @@ pub async fn install(
         model_sha: q.sha256.to_owned(),
     };
     install_from(home, q, src, progress).await?;
+    verify_library(&library_path(home))?;
     let exe = std::env::current_exe()?;
     Ok(config_changes(&exe, q, language))
 }
@@ -570,6 +593,7 @@ fn decode_pcm(input: &Path) -> Result<Vec<f32>> {
 
 /// Transcribe `input` with the installed model for `quant_name`; `language` outside the 14 → auto.
 pub fn transcribe(home: &Path, input: &Path, language: &str, quant_name: &str) -> Result<String> {
+    ensure_loadable_platform()?;
     let q = quant(quant_name)?;
     let model = model_path(home, q);
     if !model.exists() {
@@ -663,6 +687,17 @@ pub fn configured_quant(cfg: &hermes_core::Config) -> Result<&'static Quant> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn verify_library_rejects_non_library() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("libtranscribe.so");
+        std::fs::write(&p, b"not a library").unwrap();
+        match verify_library(&p) {
+            Err(Error::Library(msg)) => assert!(msg.contains(&p.display().to_string()), "{msg}"),
+            other => panic!("expected Library error, got {other:?}"),
+        }
+    }
 
     #[test]
     fn platform_package_mapping() {

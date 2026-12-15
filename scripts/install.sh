@@ -9,10 +9,12 @@
 #   HERMES_RS_DOWNLOAD_URL    base URL of the release assets (default: GitHub)
 #   HERMES_RS_NO_MODIFY_PATH  set to 1 to leave shell rc files alone
 #   HERMES_RS_SKIP_SETUP      set to 1 to skip `hermes-rs setup` after install
+#   HERMES_RS_LIBC            gnu|musl (Linux amd64/arm64; default: gnu when glibc >= 2.28 is present)
 #
 # The archive is verified against the release's checksums.txt before
-# anything is installed. Linux builds are static (musl), so glibc and
-# musl distributions (Debian, Alpine, ...) use the same asset.
+# anything is installed. On glibc >= 2.28 (Debian, Ubuntu, Raspberry Pi OS, …)
+# amd64/arm64 get the glibc build, which local speech-to-text needs; other
+# Linux systems get the static musl build.
 set -eu
 
 REPO="donmikone/hermes-rust"
@@ -63,6 +65,17 @@ case "$os/$arch" in
 	linux/* | darwin/amd64 | darwin/arm64) ;;
 	*) die "unsupported platform: $os $(uname -m)" ;;
 esac
+libc=""
+if [ "$os" = linux ] && { [ "$arch" = amd64 ] || [ "$arch" = arm64 ]; }; then
+	case "${HERMES_RS_LIBC:-auto}" in
+		gnu | musl) libc="$HERMES_RS_LIBC" ;;
+		auto)
+			glibc="$(getconf GNU_LIBC_VERSION 2>/dev/null | awk '{print $2}')"
+			if [ -n "$glibc" ] && [ "$(printf '%s\n2.28\n' "$glibc" | sort -V | head -n 1)" = 2.28 ]; then libc=gnu; else libc=musl; fi
+			;;
+		*) die "HERMES_RS_LIBC must be gnu or musl" ;;
+	esac
+fi
 
 version="${HERMES_RS_VERSION:-}"
 if [ -z "$version" ]; then
@@ -72,7 +85,7 @@ if [ -z "$version" ]; then
 fi
 case "$version" in v*) ;; *) version="v$version" ;; esac
 
-archive="hermes-rs_${version#v}_${os}_${arch}.tar.gz"
+archive="hermes-rs_${version#v}_${os}_${arch}$([ "$libc" != gnu ] || echo _gnu).tar.gz"
 tmp="$(mktemp -d)"
 staged="$INSTALL_DIR/.hermes-rs.new"
 trap 'rm -rf "$tmp"; rm -f "$staged"' EXIT

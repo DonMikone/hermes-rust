@@ -461,6 +461,10 @@ impl Messaging {
                 "[The user sent a voice message with no detectable speech; the audio is available at: {path}]"
             )
         } else {
+            tracing::warn!(
+                "STT failed for {path}: {}",
+                res.error.as_deref().unwrap_or("unknown error")
+            );
             format!(
                 "[voice message could not be transcribed automatically; the audio is available at: {path}]"
             )

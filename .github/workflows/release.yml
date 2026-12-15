@@ -18,6 +18,8 @@ jobs:
         include:
           - { target: x86_64-unknown-linux-musl, os: ubuntu-latest, goos: linux, goarch: amd64 }
           - { target: aarch64-unknown-linux-musl, os: ubuntu-latest, goos: linux, goarch: arm64 }
+          - { target: x86_64-unknown-linux-gnu, glibc: "2.28", libc: gnu, os: ubuntu-latest, goos: linux, goarch: amd64 }
+          - { target: aarch64-unknown-linux-gnu, glibc: "2.28", libc: gnu, os: ubuntu-latest, goos: linux, goarch: arm64 }
           - { target: armv7-unknown-linux-musleabihf, os: ubuntu-latest, goos: linux, goarch: armv7 }
           - { target: i686-unknown-linux-musl, os: ubuntu-latest, goos: linux, goarch: "386" }
           - { target: riscv64gc-unknown-linux-musl, os: ubuntu-latest, goos: linux, goarch: riscv64 }
@@ -43,7 +45,7 @@ jobs:
         run: |
           python3 -m pip install --user --break-system-packages ziglang
           cargo install --locked cargo-zigbuild
-          cargo zigbuild --release --locked --target ${{ matrix.target }}
+          cargo zigbuild --release --locked --target ${{ matrix.target }}${{ matrix.glibc && format('.{0}', matrix.glibc) || '' }}
       - name: Build
         if: matrix.goos != 'linux'
         run: cargo build --release --locked --target ${{ matrix.target }}
@@ -53,9 +55,10 @@ jobs:
           TARGET: ${{ matrix.target }}
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
+          LIBC: ${{ matrix.libc }}
         run: |
           ver="${GITHUB_REF_NAME#v}"
-          name="hermes-rs_${ver}_${GOOS}_${GOARCH}"
+          name="hermes-rs_${ver}_${GOOS}_${GOARCH}${LIBC:+_$LIBC}"
           mkdir -p pkg out
           exe=hermes-rs
           [ "$GOOS" = windows ] && exe=hermes-rs.exe
@@ -113,8 +116,8 @@ jobs:
         run: |
           sha256sum -- * > checksums.txt
           cat checksums.txt
-          # 10 binary archives (build matrix) + the webui tarball.
-          [ "$(wc -l < checksums.txt)" -eq 11 ]
+          # 12 binary archives (build matrix) + the webui tarball.
+          [ "$(wc -l < checksums.txt)" -eq 13 ]
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
