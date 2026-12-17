@@ -509,7 +509,13 @@ impl GatewayConfig {
                 v.is_object()
                     && matches!(
                         k.as_str(),
-                        "telegram" | "discord" | "mattermost" | "slack" | "webhook" | "api_server"
+                        "telegram"
+                            | "discord"
+                            | "mattermost"
+                            | "slack"
+                            | "email"
+                            | "webhook"
+                            | "api_server"
                     )
             })
             .map(|(k, v)| (k.clone(), v.clone()))
@@ -521,6 +527,7 @@ impl GatewayConfig {
             "discord",
             "mattermost",
             "slack",
+            "email",
             "webhook",
             "api_server",
         ] {
@@ -750,6 +757,21 @@ impl GatewayConfig {
             self.platforms.entry("slack".into()).or_default();
         }
         self.home_from_env("slack", "SLACK_HOME_CHANNEL");
+        // Email `email_env.py`: enabled only when all four credentials are non-blank.
+        let email = [
+            "EMAIL_ADDRESS",
+            "EMAIL_PASSWORD",
+            "EMAIL_IMAP_HOST",
+            "EMAIL_SMTP_HOST",
+        ]
+        .map(|k| self.env_var(k).filter(|v| !v.trim().is_empty()));
+        if let [Some(addr), Some(_), Some(imap), Some(smtp)] = email {
+            let extra = &mut self.enable_from_env("email").extra;
+            extra.insert("address".into(), json!(addr.trim()));
+            extra.insert("imap_host".into(), json!(imap.trim()));
+            extra.insert("smtp_host".into(), json!(smtp.trim()));
+        }
+        self.home_from_env("email", "EMAIL_HOME_ADDRESS");
         if let Some(key) = self
             .env_var("API_SERVER_KEY")
             .filter(|k| k.trim().len() >= 16)
@@ -1013,6 +1035,29 @@ mod tests {
         assert_eq!(m.token.as_deref(), Some("tok-abcd"));
         assert_eq!(m.extra["url"], "https://mm.example.com");
         assert_eq!(m.home_channel.as_ref().unwrap().chat_id, "chan1");
+    }
+
+    #[test]
+    fn email_env_enables_only_with_all_four_credentials() {
+        let tmp = tempfile::tempdir().unwrap();
+        let env = "EMAIL_ADDRESS=a@x.test\nEMAIL_PASSWORD=pw\nEMAIL_IMAP_HOST=imap.x.test\nEMAIL_HOME_ADDRESS=me@x.test\n";
+        std::fs::write(
+            tmp.path().join(".env"),
+            format!("{env}EMAIL_SMTP_HOST=  \n"),
+        )
+        .unwrap();
+        let gw = GatewayConfig::load(tmp.path(), &cfg(json!({})), &[]);
+        assert!(!gw.platforms.get("email").is_some_and(|p| p.enabled));
+        std::fs::write(
+            tmp.path().join(".env"),
+            format!("{env}EMAIL_SMTP_HOST=smtp.x.test\n"),
+        )
+        .unwrap();
+        let gw = GatewayConfig::load(tmp.path(), &cfg(json!({})), &[]);
+        let e = &gw.platforms["email"];
+        assert!(e.enabled);
+        assert_eq!(e.extra["smtp_host"], "smtp.x.test");
+        assert_eq!(e.home_channel.as_ref().unwrap().chat_id, "me@x.test");
     }
 
     #[test]

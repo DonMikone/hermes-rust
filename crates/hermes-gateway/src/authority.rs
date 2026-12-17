@@ -33,6 +33,20 @@ pub const REASON_NEW_MESSAGE: &str = "user sent a new message";
 /// Frames kept per session for `session.events.since`.
 // ponytail: fixed ring per live session (upstream shares one bounded cache); raise if replays truncate.
 const REPLAY_RING: usize = 4096;
+/// Activity broadcast depth; a slower consumer lags and resyncs from a snapshot.
+const ACTIVITY_CAPACITY: usize = 1024;
+/// Session event types mirrored onto the activity feed (hermes-rs extension).
+const ACTIVITY_EVENT_TYPES: &[&str] = &[
+    "tool.start",
+    "tool.complete",
+    "message.complete",
+    "session.info",
+    "session.title",
+    "approval.request",
+    "approval.settled",
+    "clarify.request",
+    "clarify.settled",
+];
 /// Viewer backlog before its subscription overflows into `session.replay_gap`.
 pub const VIEWER_BACKLOG: usize = 8192;
 /// Display-only token frames (excluded from the durable watermark).
@@ -204,6 +218,10 @@ struct SessState {
     route: Option<String>,
     /// `session.create {checkpoints: true}`: `checkpoints.enabled` forced on for this session.
     checkpoints: bool,
+    /// Tool the running turn is in: `(name, preview, started_at)` (activity API).
+    current_tool: Option<(String, String, f64)>,
+    /// Unix time of the last event published by a turn (activity API).
+    last_event_at: f64,
 }
 
 /// One live session.
@@ -246,6 +264,8 @@ pub struct Authority {
     tools: Arc<hermes_tools::state::ToolState>,
     /// The `/loop` wakeup ticker runs.
     loop_ticker: AtomicBool,
+    /// Activity feed (`/api/activity/stream`): `{type, session_id, payload, ts}`.
+    activity: tokio::sync::broadcast::Sender<Value>,
     /// This profile's shell hooks, shared by every agent and owner-side fire site; kept in step
     /// with `config.yaml` on each session open (`refresh_profile_hooks`).
     pub hooks: hermes_agent::hooks::Hooks,
@@ -359,6 +379,7 @@ impl Authority {
             siblings: Mutex::new(HashMap::new()),
             tools: Arc::default(),
             loop_ticker: AtomicBool::new(false),
+            activity: tokio::sync::broadcast::channel(ACTIVITY_CAPACITY).0,
         })
     }
 
@@ -546,6 +567,8 @@ impl Authority {
                 platform: platform.into(),
                 route,
                 checkpoints: false,
+                current_tool: None,
+                last_event_at: 0.0,
             }),
             agent: tokio::sync::Mutex::new(None),
             built_with: Mutex::new(TurnOverrides::default()),
@@ -582,6 +605,12 @@ impl Authority {
         ev.ring.push_back(params.clone());
         while ev.ring.len() > REPLAY_RING {
             ev.ring.pop_front();
+        }
+        if ACTIVITY_EVENT_TYPES.contains(&event_type) && self.activity.receiver_count() > 0 {
+            let _ = self
+                .activity
+                .send(json!({"type": event_type, "session_id": live.id,
+                "payload": params["payload"], "ts": now()}));
         }
         let frame = json!({"jsonrpc": "2.0", "method": "event", "params": params});
         let (epoch, latest) = (ev.epoch.clone(), ev.seq);
@@ -938,6 +967,21 @@ impl Authority {
 
     /// Run one admission; `(final_response, status)`.
     async fn run_one(&self, live: &Arc<LiveSession>, adm: &Admission) -> (Option<String>, String) {
+        if let Some(state) = hermes_core::estop::state(&self.home) {
+            // Pause (ESTOP): hold every new turn on every surface without calling the model.
+            let lang = hermes_core::i18n::resolve_language(
+                &self.home,
+                std::env::var("HERMES_LANGUAGE").ok().as_deref(),
+                self.config.get_str("display.language"),
+            );
+            let notice = hermes_core::estop::paused_reply(&self.home, &state, &lang);
+            self.publish(
+                live,
+                "message.complete",
+                json!({"text": notice, "status": "complete"}),
+            );
+            return (Some(notice), "complete".into());
+        }
         let mut guard = live.agent.lock().await;
         let wanted = adm.overrides.clone();
         if guard.is_some() && *live.built_with.guard() != wanted {
@@ -996,6 +1040,20 @@ impl Authority {
                     continue;
                 }
                 completed |= ty == "message.complete";
+                {
+                    let mut st = fwd_live.st.guard();
+                    st.last_event_at = now();
+                    match ty.as_str() {
+                        "tool.start" => {
+                            let p = &ev["payload"];
+                            let name = p["name"].as_str().unwrap_or("").to_string();
+                            let preview = p["preview"].as_str().unwrap_or("").to_string();
+                            st.current_tool = Some((name, preview, st.last_event_at));
+                        }
+                        "tool.complete" => st.current_tool = None,
+                        _ => {}
+                    }
+                }
                 if ty == "session.title"
                     && let Some(t) = ev["payload"]["title"].as_str()
                 {
@@ -1017,6 +1075,7 @@ impl Authority {
             })
             .await;
         let completed = forwarder.await.unwrap_or(false);
+        live.st.guard().current_tool = None;
         let sid = agent.session_id();
         drop(guard);
         let rotated = {
@@ -1424,6 +1483,8 @@ impl Authority {
     ) -> Option<String> {
         let (tx, rx) = oneshot::channel();
         let kind = payload["kind"].as_str().unwrap_or("approval").to_string();
+        let mut payload = payload;
+        payload["created_at"] = json!(now());
         live.st.guard().prompts.push((
             prompt_id.to_string(),
             PendingPrompt {
@@ -1493,6 +1554,117 @@ impl Authority {
             .iter()
             .map(|(_, p)| p.payload.clone())
             .collect()
+    }
+
+    // ── activity / approvals API (hermes-rs extension) ──────────────────────────────────
+
+    /// This authority and its linked siblings.
+    fn served(&self) -> Vec<Arc<Authority>> {
+        let mut v = vec![self.this()];
+        v.extend(self.siblings.guard().values().filter_map(Weak::upgrade));
+        v
+    }
+
+    /// Every live session of every served profile, with its owning authority.
+    fn all_sessions(&self) -> Vec<(Arc<Authority>, Arc<LiveSession>)> {
+        self.served()
+            .into_iter()
+            .flat_map(|a| {
+                let sessions: Vec<_> = a.sessions.guard().values().cloned().collect();
+                sessions.into_iter().map(move |l| (a.clone(), l))
+            })
+            .collect()
+    }
+
+    /// Activity feed receivers of this authority and its siblings.
+    pub fn subscribe_activity(&self) -> Vec<tokio::sync::broadcast::Receiver<Value>> {
+        self.served()
+            .iter()
+            .map(|a| a.activity.subscribe())
+            .collect()
+    }
+
+    /// `GET /api/activity`: pause state plus one row per live session.
+    pub fn activity_snapshot(&self) -> Value {
+        let paused = match hermes_core::estop::state(&self.home) {
+            Some(s) => json!({"engaged": true, "reason": s.reason, "engaged_at": s.engaged_at}),
+            None => json!({"engaged": false, "reason": null, "engaged_at": null}),
+        };
+        let sessions: Vec<Value> = self
+            .all_sessions()
+            .iter()
+            .map(|(_, l)| {
+                let st = l.st.guard();
+                let state = if !st.prompts.is_empty() {
+                    "waiting"
+                } else if st.running {
+                    "running"
+                } else {
+                    "idle"
+                };
+                let tool = st.current_tool.as_ref().map(
+                    |(name, preview, at)| json!({"name": name, "preview": preview, "started_at": at}),
+                );
+                json!({"session_id": l.id, "stored_id": st.stored_id, "source": st.source,
+                    "platform": st.platform, "title": st.title, "started_at": st.started_at,
+                    "running": st.running, "execution_state": state, "model": st.model,
+                    "current_tool": tool, "last_event_at": st.last_event_at})
+            })
+            .collect();
+        json!({"object": "hermes.activity", "paused": paused, "sessions": sessions})
+    }
+
+    /// Interrupt running turns (all, or only `session_id`), holding their queues like
+    /// `session.interrupt {hold_queue: true}`; returns the interrupted session ids.
+    pub fn interrupt_running(&self, session_id: Option<&str>) -> Vec<String> {
+        self.all_sessions()
+            .into_iter()
+            .filter(|(_, l)| session_id.is_none_or(|id| id == l.id) && l.st.guard().running)
+            .filter(|(a, l)| a.interrupt(l, None, true, None).is_ok())
+            .map(|(_, l)| l.id.clone())
+            .collect()
+    }
+
+    /// `GET /api/approvals`: every open approval/clarify prompt across served sessions, each
+    /// payload plus `session_id`, `platform`, `source`, `title`.
+    pub fn open_prompts(&self) -> Vec<Value> {
+        let mut out = Vec::new();
+        for (_, l) in self.all_sessions() {
+            let st = l.st.guard();
+            for (_, p) in &st.prompts {
+                let mut v = p.payload.clone();
+                v["session_id"] = json!(l.id);
+                v["platform"] = json!(st.platform);
+                v["source"] = json!(st.source);
+                v["title"] = json!(st.title);
+                out.push(v);
+            }
+        }
+        out.sort_by(|a, b| {
+            let t = |v: &Value| v["created_at"].as_f64().unwrap_or(0.0);
+            t(a).total_cmp(&t(b))
+        });
+        out
+    }
+
+    /// Answer an open prompt by session and prompt id (`kind` taken from the prompt). An
+    /// unknown session is `prompt_not_found`; a prompt no longer open is `already_resolved`;
+    /// a bad choice is `invalid_params`.
+    pub fn respond_by_id(&self, session_id: &str, prompt_id: &str, answer: &str) -> Rpc {
+        let live = self
+            .find_session(session_id)
+            .ok_or_else(|| RpcError::refusal("prompt_not_found"))?;
+        // A prompt that is gone makes `respond` answer `already_resolved` before the kind check.
+        let kind = live
+            .st
+            .guard()
+            .prompts
+            .iter()
+            .find(|(id, _)| id == prompt_id)
+            .and_then(|(_, p)| p.payload["kind"].as_str().map(str::to_string))
+            .unwrap_or_default();
+        self.owner_of(session_id)
+            .respond(&live, prompt_id, &kind, answer)
     }
 
     // ── control ─────────────────────────────────────────────────────────────────────────

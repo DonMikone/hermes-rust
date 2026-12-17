@@ -803,6 +803,13 @@ gateway:
     reason_suffix: " (reason: {reason})"
     already_paused: "⏸️ Hermes is already paused{suffix}. Use `/pause off` to resume."
     paused: "⏸️ Paused{suffix}. New cron/kanban/gateway work is on hold; in-flight work finishes normally. Use `/pause off` to resume."
+    notice: "⏸️ Hermes is paused{suffix}. New work is on hold; run `hermes resume` to pick things back up."
+    notice_reason: " ({reason})"
+  email:
+    inbox_header: "[Email from {from} · Subject: {subject} · Sender verified: {verified}]"
+    verified_yes: "yes"
+    verified_no: "no"
+    verified_unknown: "unknown"
 
   queue:
     usage: "Usage: /queue <prompt>"

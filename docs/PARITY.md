@@ -38,6 +38,7 @@ is a clear bug, the row becomes `skipped: upstream bug <path:line>`.
 | Logging (`logs/`) | done | `hermes_logging.py` | `crates/hermes-core` | |
 | Rust-own settings under `hermes_rs:` | done | — | `crates/hermes-core` | Rust-only root; Python warns "not a recognized config key". |
 | Python-owner refusal (exit 3) | done | `gateway/status.py` | `crates/hermes-core`, `crates/hermes-gateway` | Rust-only behaviour around upstream `gateway.pid`. |
+| Pause / ESTOP (`hermes pause\|resume`, `/pause`) | done | `agent/estop.py`, `hermes_cli/subcommands/pause.py`, `gateway/run_inbound.py`, `cron/scheduler_tick.py` | `crates/hermes-core` (`estop`), `crates/hermes-gateway`, `crates/hermes-cron`, `crates/hermes-cli` | `<home>/ESTOP` sentinel (+ profile root), fail safe on corrupt file. Held: every new owner turn (API, TUI, messaging) answers with the pause notice without a model call; messaging pre-gate lets in-flight turns and open prompts through; cron tick dispatches nothing. CLI command is `hermes-rs pause\|resume`. skipped: kanban dispatch (kanban not ported). |
 
 ## LLM
 
@@ -159,7 +160,8 @@ is a clear bug, the row becomes `skipped: upstream bug <path:line>`.
 | Mattermost adapter | done | `plugins/platforms/mattermost/` | `crates/hermes-platforms` | REST v4 + WebSocket, channel gating, threads, inbound files (image → vision, audio → STT, else document), outbound uploads, bot-loop guard. skipped: multi-image batching (no batch hook in the gateway), standalone cron sender (cron runs in the Owner). |
 | Slack adapter | partial | `plugins/platforms/slack/` | `crates/hermes-platforms` | Socket Mode (hand-rolled), gating, threads + hydration, slash commands, approval/confirm/clarify/feedback buttons, Block Kit, files, lifecycle reactions, manifest generator. skipped: assistant/agent view lifecycle, native streaming and task cards, multi-workspace, reaction triggers, model picker, vault code, @handle send targets, standalone cron sender, display overrides, multi-image batching (no batch hook in the gateway), group-DM scope warning; thread watermark kept in adapter file instead of session metadata; slash-command ephemeral replies are matched by channel + thread (gateway sends carry no user). |
 | Webhook platform | done | `gateway/platforms/webhook.py`, `gateway/platforms/webhook_*.py` | `crates/hermes-platforms` | |
-| Other 20+ platforms | out | `plugins/platforms/` | — | Platforms other than Telegram, Discord, Mattermost, Slack and Webhook. |
+| Email adapter | done | `plugins/platforms/email/` @ b071c23b | `crates/hermes-platforms/src/email/` | IMAP UNSEEN polling (`EMAIL_POLL_INTERVAL`, seen-UID cap 2000), threaded SMTP replies (`Re:`, `In-Reply-To`, `References`), attachments into the media cache, automated-sender filter, `Authentication-Results` sender check pinned to `EMAIL_AUTHSERV_ID` (opt out `EMAIL_TRUST_FROM_HEADER`). skipped: header preflight before RFC822, IMAP `ID`, IPv4 retry, standalone cron sender, multi-image batching. Inbox Mode is a hermes-rs extension (see below). |
+| Other 20+ platforms | out | `plugins/platforms/` | — | Platforms other than Telegram, Discord, Mattermost, Slack, Email and Webhook. |
 
 ## Cron
 
@@ -231,6 +233,18 @@ is a clear bug, the row becomes `skipped: upstream bug <path:line>`.
 | `update` / `uninstall` commands | out | `hermes_cli/subcommands/update.py`, `hermes_cli/subcommands/uninstall.py` | — | Rerun installer instead. |
 | Homebrew, Scoop, signing, SBOM, crates.io publish | out | — | — | |
 
+## hermes-rs extensions
+
+Features with no upstream counterpart, added for headless orchestration (Optigon Orchestra).
+All API routes need the API server key (`Authorization: Bearer`).
+
+| Feature | Status | Upstream @ Pin | Rust-Ort | Notiz |
+|---|---|---|---|---|
+| Activity API: `GET /api/activity`, `GET /api/activity/stream` (SSE), `POST /api/activity/interrupt` | done | — | `crates/hermes-gateway/src/authority.rs`, `crates/hermes-api/src/api/activity.rs` | Snapshot: pause state (`ESTOP`) plus every live session with `execution_state`, `current_tool`, `last_event_at`. Stream: `snapshot` frame, then `tool.start`, `tool.complete`, `message.complete`, `session.info`, `session.title`, `approval.*`, `clarify.*`; a lagging client gets a new `snapshot`; keepalive 10 s. Interrupt holds the session queue. |
+| Approvals API: `GET /api/approvals`, `POST /api/approvals/{prompt_id}` | done | — | `crates/hermes-gateway/src/authority.rs`, `crates/hermes-api/src/api/activity.rs` | Open approval and clarify prompts of all sessions (any platform) with `session_id`, `platform`, `source`, `title`, `created_at`. Body `{session_id, choice\|answer}`; 404 `prompt_not_found`, 400 `invalid_params`. |
+| Email Inbox Mode: `hermes_rs.email.mode: dialog\|inbox`, `hermes_rs.email.inbox_deliver: ""\|telegram\|mattermost\|slack\|discord` | done | — | `crates/hermes-platforms/src/email/mod.rs` | `inbox`: every sender is authorized (only mailer-daemon/postmaster dropped); the sender check becomes the header line `gateway.email.inbox_header` (verified yes/no/unknown); nothing is mailed back — replies and media go to the home channel of the `inbox_deliver` adapter prefixed `📧 <subject>: `, or are dropped. Approval/clarify prompts are not sent (they stay parked for the Approvals API). |
+| Pairing API: `GET /api/pairing`, `POST /api/pairing/{approve,revoke,clear-pending}` | done | `hermes_cli/web_routers/ops.py` (dashboard counterpart) | `crates/hermes-gateway/src/pairing.rs`, `crates/hermes-api/src/api/activity.rs` | Same logic and bodies as the dashboard routes; errors use the API server envelope (`not_found`, `locked_out`, `invalid_params`). |
+
 ## Out-of-scope slash commands
 
 These print `/<name> is not available in hermes-rs (<reason> is out of scope).` (`crates/hermes-cli/src/slash/mod.rs::OUT_OF_SCOPE`).
@@ -259,7 +273,7 @@ These print `/<name> is not available in hermes-rs (<reason> is out of scope).` 
 ## Out of scope
 
 - **Desktop app and Webapp**: separate Electron/web products, not part of a CLI/server port.
-- **Platforms other than Telegram, Discord, Mattermost, Slack and Webhook**: 20+ adapters with low demand; each is a large surface.
+- **Platforms other than Telegram, Discord, Mattermost, Slack, Email and Webhook**: 20+ adapters with low demand; each is a large surface.
 - **RL, trajectories, `batch`, `toolset_distributions`**: research tooling, not agent runtime.
 - **`execute_code`**: needs a Python sandbox runtime.
 - **ACP**: editor protocol not needed for CLI/gateway use.

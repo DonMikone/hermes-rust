@@ -52,6 +52,11 @@ pub const GATEWAY_COMMANDS: &[(&str, &str, &str)] = &[
         "Inject a message after the next tool call",
         "<prompt>",
     ),
+    (
+        "pause",
+        "Pause new work globally (emergency stop); '/pause off' resumes",
+        "[reason|off]",
+    ),
     ("sethome", "Set this chat as the home channel", ""),
     ("help", "Show available commands", ""),
 ];
@@ -332,6 +337,28 @@ impl Messaging {
 
     fn t(&self, key: &str, args: &[(&str, &str)]) -> String {
         hermes_core::i18n::t(&self.home, &self.lang, key, args)
+    }
+
+    /// Pause notice for a new inbound message, or `None` when not paused or the message belongs to
+    /// work already in flight (running turn or an open prompt it answers), like upstream
+    /// `run_inbound.py`.
+    fn paused_notice(&self, key: &str) -> Option<String> {
+        let authority = self.auth_key(key);
+        let state = hermes_core::estop::state(&authority.home)?;
+        let live = self
+            .index(key)
+            .get(key)
+            .and_then(|e| authority.find_session(&e.session_id));
+        if live.is_some_and(|l| {
+            authority.handle_running(&l) || !authority.pending_prompts(&l).is_empty()
+        }) {
+            return None;
+        }
+        Some(hermes_core::estop::paused_reply(
+            &authority.home,
+            &state,
+            &self.lang,
+        ))
     }
 
     /// The adapter for a platform.
@@ -631,6 +658,10 @@ impl Messaging {
                 return;
             }
         }
+        if let Some(notice) = self.paused_notice(&key) {
+            self.say(&ev, &notice).await;
+            return;
+        }
         self.transcribe(&mut ev).await;
         Self::media_notes(&mut ev);
         let text = label_shared_sender(
@@ -900,6 +931,12 @@ impl Messaging {
                     return true;
                 }
                 false
+            }
+            "pause" => {
+                let home = &self.auth_key(key).home;
+                let text = hermes_core::estop::pause_command(home, &self.lang, &args);
+                self.say(ev, &text).await;
+                true
             }
             "sethome" => {
                 let hc = HomeChannel {

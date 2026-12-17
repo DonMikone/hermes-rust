@@ -2,6 +2,7 @@
 //! `/api/sessions*` client resource API and `/api/jobs*`, served by the owner process on top of
 //! its session authority.
 
+pub mod activity;
 pub mod chat;
 pub mod info;
 pub mod jobs;
@@ -522,6 +523,15 @@ fn routes(st: &ApiState) -> Router<ApiState> {
             post(runs::resolve_unknown),
         )
         .route("/v1/runs/{run_id}/stop", post(runs::stop))
+        .route("/api/activity", get(activity::snapshot))
+        .route("/api/activity/stream", get(activity::stream))
+        .route("/api/activity/interrupt", post(activity::interrupt))
+        .route("/api/approvals", get(activity::approvals))
+        .route("/api/approvals/{prompt_id}", post(activity::respond))
+        .route("/api/pairing", get(activity::pairing))
+        .route("/api/pairing/approve", post(activity::pairing_approve))
+        .route("/api/pairing/revoke", post(activity::pairing_revoke))
+        .route("/api/pairing/clear-pending", post(activity::pairing_clear))
         .layer(axum::extract::DefaultBodyLimit::max(
             util::MAX_REQUEST_BYTES,
         ))

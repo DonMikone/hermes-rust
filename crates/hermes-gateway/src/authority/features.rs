@@ -577,7 +577,8 @@ impl Authority {
         let Some(store) = self.store.clone() else {
             return;
         };
-        if status != "complete" {
+        // Pause holds new work: no goal judge, loop tick or continuation while engaged.
+        if status != "complete" || hermes_core::estop::is_engaged(&self.home) {
             return;
         }
         let raw = response.unwrap_or("");

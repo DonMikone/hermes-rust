@@ -16,6 +16,11 @@ pub(crate) fn init(home: &std::path::Path, config: &hermes_core::Config) {
     let _ = LANG.set((home.to_path_buf(), lang));
 }
 
+/// The active language (`en` before [`init`]).
+pub(crate) fn lang() -> &'static str {
+    &LANG.get_or_init(|| (PathBuf::new(), "en".into())).1
+}
+
 /// Translate `key` with `{name}` arguments.
 pub(crate) fn t(key: &str, args: &[(&str, &str)]) -> String {
     let (home, lang) = LANG.get_or_init(|| (PathBuf::new(), "en".into()));

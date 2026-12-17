@@ -11,6 +11,7 @@ pub(crate) mod mcp;
 pub(crate) mod memory;
 pub(crate) mod model;
 pub(crate) mod pairing;
+pub(crate) mod pause;
 pub(crate) mod profile;
 pub(crate) mod sessions;
 pub(crate) mod skills;

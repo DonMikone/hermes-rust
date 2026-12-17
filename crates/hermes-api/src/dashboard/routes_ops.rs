@@ -48,100 +48,33 @@ pub fn router() -> Router<DashState> {
 
 // ── pairing ──────────────────────────────────────────────────────────────────────────────
 
-fn pairing_store(
-    home: &std::path::Path,
-) -> Result<hermes_gateway::pairing::PairingStore, Response> {
-    hermes_gateway::pairing::PairingStore::open(home).map_err(|e| detail(500, &e.to_string()))
+fn pairing_reply(r: Result<Value, hermes_gateway::pairing::HandlerError>) -> Response {
+    match r {
+        Ok(v) => json_response(200, v, &[]),
+        Err((status, msg)) => detail(status, &msg),
+    }
 }
 
 async fn pairing(State(st): State<DashState>, Query(q): Q) -> Response {
     let home = ok_or_return!(scoped(&st, &q, None));
-    let store = ok_or_return!(pairing_store(&home));
-    let pending: Vec<Value> = store
-        .list_pending(None)
-        .unwrap_or_default()
-        .into_iter()
-        .map(|p| json!({"platform": p.platform, "user_id": p.user_id, "user_name": p.user_name, "request_id": p.request_id, "age_minutes": p.age_minutes}))
-        .collect();
-    json_response(
-        200,
-        json!({"pending": pending, "approved": store.list_approved(None)}),
-        &[],
-    )
+    pairing_reply(hermes_gateway::pairing::list_json(&home))
 }
 
 async fn pairing_approve(State(st): State<DashState>, Query(q): Q, body: Bytes) -> Response {
     let b = ok_or_return!(obj(&body));
     let home = ok_or_return!(scoped(&st, &q, Some(&b)));
-    let platform = b
-        .get("platform")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .trim()
-        .to_lowercase();
-    let target = b
-        .get("request_id")
-        .or_else(|| b.get("code"))
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .trim()
-        .to_string();
-    if platform.is_empty() || target.is_empty() {
-        return detail(400, "platform and request_id or code are required");
-    }
-    let store = ok_or_return!(pairing_store(&home));
-    let by_request = b.get("request_id").is_some_and(hermes_core::config::truthy)
-        || hermes_gateway::pairing::PairingStore::looks_like_request_id(&target);
-    let r = if by_request {
-        store.approve_request(&platform, &target)
-    } else {
-        store.approve_code(&platform, &target.to_uppercase())
-    };
-    match r {
-        Ok(Some(user)) => json_response(200, json!({"ok": true, "user": user}), &[]),
-        Ok(None) if !by_request && store.is_locked_out(&platform) => detail(
-            429,
-            &format!("Platform '{platform}' is locked out after too many failed approvals."),
-        ),
-        Ok(None) => detail(
-            404,
-            &format!("Pairing request or code not found or expired for platform '{platform}'."),
-        ),
-        Err(e) => detail(500, &e.to_string()),
-    }
+    pairing_reply(hermes_gateway::pairing::approve(&home, &b))
 }
 
 async fn pairing_revoke(State(st): State<DashState>, Query(q): Q, body: Bytes) -> Response {
     let b = ok_or_return!(obj(&body));
     let home = ok_or_return!(scoped(&st, &q, Some(&b)));
-    let platform = b
-        .get("platform")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .trim()
-        .to_lowercase();
-    let user = b.get("user_id").and_then(Value::as_str).unwrap_or("");
-    if platform.is_empty() || user.is_empty() {
-        return detail(400, "platform and user_id are required");
-    }
-    match pairing_store(&home).map(|s| s.revoke(&platform, user)) {
-        Ok(Ok(true)) => json_response(200, json!({"ok": true}), &[]),
-        Ok(Ok(false)) => detail(
-            404,
-            &format!("User {user} not found in approved list for {platform}."),
-        ),
-        Ok(Err(e)) => detail(500, &e.to_string()),
-        Err(r) => r,
-    }
+    pairing_reply(hermes_gateway::pairing::revoke(&home, &b))
 }
 
 async fn pairing_clear(State(st): State<DashState>, Query(q): Q) -> Response {
     let home = ok_or_return!(scoped(&st, &q, None));
-    match pairing_store(&home).map(|s| s.clear_pending(None)) {
-        Ok(Ok(n)) => json_response(200, json!({"ok": true, "cleared": n}), &[]),
-        Ok(Err(e)) => detail(500, &e.to_string()),
-        Err(r) => r,
-    }
+    pairing_reply(hermes_gateway::pairing::clear_pending(&home))
 }
 
 // ── webhooks (`webhook_subscriptions.json`, same store as `hermes webhook`) ─────────────

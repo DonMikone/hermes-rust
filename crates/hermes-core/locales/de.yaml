@@ -794,6 +794,13 @@ gateway:
     reason_suffix: " (Grund: {reason})"
     already_paused: "⏸️ Hermes ist bereits pausiert{suffix}. Verwenden Sie `/pause off` zum Fortsetzen."
     paused: "⏸️ Pausiert{suffix}. Neue Cron-/Kanban-/Gateway-Arbeit wird zurückgehalten; laufende Arbeit wird normal abgeschlossen. Verwenden Sie `/pause off` zum Fortsetzen."
+    notice: "⏸️ Hermes ist pausiert{suffix}. Neue Arbeit wird zurückgehalten; mit `hermes resume` geht es weiter."
+    notice_reason: " ({reason})"
+  email:
+    inbox_header: "[E-Mail von {from} · Betreff: {subject} · Absender verifiziert: {verified}]"
+    verified_yes: "ja"
+    verified_no: "nein"
+    verified_unknown: "unbekannt"
   queue:
     usage: "Verwendung: /queue <prompt>"
     queued: "Für den nächsten Zug eingereiht."

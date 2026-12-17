@@ -1,6 +1,6 @@
 # hermes-rs: Hermes Agent in Rust
 
-**hermes-rs** is a fast, low-memory Rust port of [Nous Research's Hermes Agent](https://github.com/NousResearch/hermes-agent): a self-improving AI agent with persistent memory, skills, MCP, a Telegram/Discord/Mattermost/Slack/webhook gateway, cron jobs and an OpenAI-compatible API server — shipped as a single static binary.
+**hermes-rs** is a fast, low-memory Rust port of [Nous Research's Hermes Agent](https://github.com/NousResearch/hermes-agent): a self-improving AI agent with persistent memory, skills, MCP, a Telegram/Discord/Mattermost/Slack/email/webhook gateway, cron jobs and an OpenAI-compatible API server — shipped as a single static binary.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/donmikone/hermes-rust/main/scripts/install.sh | sh
@@ -47,7 +47,7 @@ Heavy optional parts — the web dashboard and local speech-to-text — are down
 - **Tools**: files (incl. PDF/DOCX/XLSX/PPTX/EPUB extraction), terminal (local and Docker), web search/extract, todo, clarify, session search, skills, cron — with smart command approval.
 - **Memory backends**: upstream `MEMORY.md`/`USER.md`, an OKF Markdown wiki, or SQLite with full-text search.
 - **MCP client**: stdio, streamable HTTP, SSE; sampling, elicitation, OAuth, event tools.
-- **Gateway**: Telegram, Discord, Mattermost, Slack and webhooks, pairing, delivery ledger, multi-profile hosting.
+- **Gateway**: Telegram, Discord, Mattermost, Slack, email (IMAP/SMTP, with an inbox mode) and webhooks, pairing, delivery ledger, multi-profile hosting.
 - **OpenAI-compatible API**: `/v1/chat/completions`, `/v1/responses`, `/v1/runs`, `/v1/models`.
 - **Interfaces**: REPL, full-screen TUI (`--tui`), optional Svelte web dashboard.
 - **Local speech-to-text** in 14 languages via transcribe.cpp, or cloud STT.
@@ -472,6 +472,19 @@ curl http://127.0.0.1:8642/v1/responses \
 
 Also available: `/v1/runs` (with approvals, clarify, steer and `Idempotency-Key`), `/v1/capabilities`, `/v1/skills`, `/v1/toolsets`, `/health`, `/api/sessions`, `/api/jobs`. The response header `X-Hermes-Session-Id` names the stored session.
 
+hermes-rs extensions for supervising an agent from outside (same Bearer key):
+
+| Route | Purpose |
+|---|---|
+| `GET /api/activity` | Snapshot: pause state, every session with `running`, `execution_state`, `current_tool`, `last_event_at` |
+| `GET /api/activity/stream` | SSE: `snapshot` first, then `tool.start`, `tool.complete`, `message.complete`, `session.info`, `session.title`, `approval.request`/`settled`, `clarify.request`/`settled`; a fresh `snapshot` after lag |
+| `POST /api/activity/interrupt` | Interrupt running turns (`{"session_id"}` optional) → `{"interrupted":[…]}` |
+| `GET /api/approvals` | Open approval and clarify prompts across all sessions |
+| `POST /api/approvals/{prompt_id}` | Answer one: `{"session_id","choice"\|"answer"}` → `resolved` or `already_resolved` |
+| `GET /api/pairing`, `POST /api/pairing/{approve,revoke,clear-pending}` | Pairing of messaging users, same bodies as the dashboard |
+
+`hermes-rs pause [--reason TEXT]` (or `/pause` in chat, or touching `$HERMES_HOME/ESTOP`) holds new turns and cron dispatch while work in flight finishes; `hermes-rs resume` lifts it.
+
 ### Web UI
 
 The dashboard is a separate download (release asset `hermes-rs-webui_<version>.tar.gz`, SHA-256 verified, unpacked to `~/.hermes/cache/webui/<version>/`).
@@ -693,6 +706,8 @@ volumes:
 ```
 
 Mounting the Docker socket lets the agent control the host's Docker daemon; only do it on a dedicated machine.
+
+For API-driven approvals set `HERMES_EXEC_ASK=1` in the container environment (it cannot come from `.env`): runs started over the API then park dangerous commands as `approval.request` (answer via `/v1/runs/{id}/approval` or `/api/approvals`) instead of denying them.
 
 ### Reverse proxy (Caddy)
 

@@ -140,6 +140,14 @@ pub(crate) enum Command {
     Stt(SttArgs),
     /// Slack integration helpers (manifest generation, etc.)
     Slack(SlackArgs),
+    /// Emergency stop: hold cron dispatch and new gateway turns until `resume`
+    Pause {
+        /// Optional reason stored in the sentinel and shown to users
+        #[arg(long)]
+        reason: Option<String>,
+    },
+    /// Lift the emergency stop set by `pause`
+    Resume,
 }
 
 #[derive(Args, Debug, Default, Clone)]

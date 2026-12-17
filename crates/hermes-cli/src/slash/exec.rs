@@ -680,6 +680,11 @@ async fn run(ctx: &mut SlashCtx<'_>, name: &str, args: &str) -> Outcome {
         }
         "version" => Outcome::text(crate::version::long()),
         "cron" => Outcome::text(crate::cmd::cron::list_text(home, false)),
+        "pause" => Outcome::text(hermes_core::estop::pause_command(
+            home,
+            crate::text::lang(),
+            args,
+        )),
         "platforms" => Outcome::text(crate::cmd::gateway::platforms_text(home)),
         "image" => {
             if args.is_empty() {

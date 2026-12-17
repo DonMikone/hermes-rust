@@ -3,6 +3,25 @@
 use hermes_core::i18n;
 use serde_json::Value;
 
+/// Keys hermes-rs adds on top of upstream's catalogs (extensions and ported texts upstream keeps
+/// inline); excluded from the upstream key counts.
+const RUST_ONLY_KEYS: &[&str] = &[
+    "gateway.pause.notice",
+    "gateway.pause.notice_reason",
+    "gateway.email.inbox_header",
+    "gateway.email.verified_yes",
+    "gateway.email.verified_no",
+    "gateway.email.verified_unknown",
+];
+
+fn upstream_key_count(c: &std::collections::HashMap<String, String>) -> u64 {
+    (c.len()
+        - RUST_ONLY_KEYS
+            .iter()
+            .filter(|k| c.contains_key(**k))
+            .count()) as u64
+}
+
 fn fixture() -> Value {
     serde_json::from_str(include_str!("fixtures/i18n.json")).unwrap()
 }
@@ -16,11 +35,11 @@ fn catalogs_resolve_like_upstream() {
     let supported: Vec<String> = serde_json::from_value(fx["supported_languages"].clone()).unwrap();
     assert_eq!(i18n::supported_languages(h), supported);
     assert_eq!(
-        i18n::core_catalog(h, "en").len() as u64,
+        upstream_key_count(&i18n::core_catalog(h, "en")),
         fx["en_key_count"].as_u64().unwrap()
     );
     assert_eq!(
-        i18n::core_catalog(h, "de").len() as u64,
+        upstream_key_count(&i18n::core_catalog(h, "de")),
         fx["de_key_count"].as_u64().unwrap()
     );
     for (input, want) in fx["normalize"].as_object().unwrap() {

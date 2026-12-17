@@ -478,6 +478,102 @@ impl PairingStore {
     }
 }
 
+// ── request handlers shared by the dashboard and the API server ─────────────────────────
+// Errors are `(http_status, message)`; each surface wraps them in its own error envelope.
+
+/// A handler failure: HTTP status and human message.
+pub type HandlerError = (u16, String);
+
+fn open_store(home: &Path) -> Result<PairingStore, HandlerError> {
+    PairingStore::open(home).map_err(|e| (500, e.to_string()))
+}
+
+fn body_str(body: &Map<String, Value>, key: &str) -> String {
+    body.get(key)
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string()
+}
+
+/// `GET /api/pairing`: `{"pending": [...], "approved": [...]}` (codes never listed).
+pub fn list_json(home: &Path) -> Result<Value, HandlerError> {
+    let store = open_store(home)?;
+    let pending: Vec<Value> = store
+        .list_pending(None)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|p| json!({"platform": p.platform, "user_id": p.user_id, "user_name": p.user_name, "request_id": p.request_id, "age_minutes": p.age_minutes}))
+        .collect();
+    Ok(json!({"pending": pending, "approved": store.list_approved(None)}))
+}
+
+/// `POST /api/pairing/approve {platform, code|request_id}` → `{"ok": true, "user": …}`;
+/// 400 on missing fields, 429 while the platform is locked out, 404 for an unknown code.
+pub fn approve(home: &Path, body: &Map<String, Value>) -> Result<Value, HandlerError> {
+    let platform = body_str(body, "platform").to_lowercase();
+    let target = body
+        .get("request_id")
+        .or_else(|| body.get("code"))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if platform.is_empty() || target.is_empty() {
+        return Err((
+            400,
+            "platform and request_id or code are required".to_string(),
+        ));
+    }
+    let store = open_store(home)?;
+    let by_request = body
+        .get("request_id")
+        .is_some_and(hermes_core::config::truthy)
+        || PairingStore::looks_like_request_id(&target);
+    let r = if by_request {
+        store.approve_request(&platform, &target)
+    } else {
+        store.approve_code(&platform, &target.to_uppercase())
+    };
+    match r {
+        Ok(Some(user)) => Ok(json!({"ok": true, "user": user})),
+        Ok(None) if !by_request && store.is_locked_out(&platform) => Err((
+            429,
+            format!("Platform '{platform}' is locked out after too many failed approvals."),
+        )),
+        Ok(None) => Err((
+            404,
+            format!("Pairing request or code not found or expired for platform '{platform}'."),
+        )),
+        Err(e) => Err((500, e.to_string())),
+    }
+}
+
+/// `POST /api/pairing/revoke {platform, user_id}` → `{"ok": true}`; 404 when not approved.
+pub fn revoke(home: &Path, body: &Map<String, Value>) -> Result<Value, HandlerError> {
+    let platform = body_str(body, "platform").to_lowercase();
+    let user = body.get("user_id").and_then(Value::as_str).unwrap_or("");
+    if platform.is_empty() || user.is_empty() {
+        return Err((400, "platform and user_id are required".to_string()));
+    }
+    match open_store(home)?.revoke(&platform, user) {
+        Ok(true) => Ok(json!({"ok": true})),
+        Ok(false) => Err((
+            404,
+            format!("User {user} not found in approved list for {platform}."),
+        )),
+        Err(e) => Err((500, e.to_string())),
+    }
+}
+
+/// `POST /api/pairing/clear-pending` → `{"ok": true, "cleared": n}`.
+pub fn clear_pending(home: &Path) -> Result<Value, HandlerError> {
+    match open_store(home)?.clear_pending(None) {
+        Ok(n) => Ok(json!({"ok": true, "cleared": n})),
+        Err(e) => Err((500, e.to_string())),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

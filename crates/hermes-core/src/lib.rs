@@ -6,6 +6,7 @@ pub mod constants;
 pub mod dotenv;
 pub mod env_policy;
 pub mod env_registry;
+pub mod estop;
 pub mod fnmatch;
 pub mod fsutil;
 pub mod home;

@@ -131,6 +131,8 @@ pub struct Scheduler<H: CronHooks> {
     hooks: Arc<H>,
     pool: Mutex<(Option<usize>, Option<Arc<Semaphore>>)>,
     last_reap: Mutex<Option<Instant>>,
+    /// "cron paused" was logged for the current Pause (re-armed on resume).
+    pause_logged: std::sync::atomic::AtomicBool,
 }
 
 /// `_acquire_tick_lock`: non-blocking flock of `<cron>/.tick.lock`; `None` on contention.
@@ -180,11 +182,33 @@ impl<H: CronHooks> Scheduler<H> {
             hooks,
             pool: Mutex::new((None, None)),
             last_reap: Mutex::new(None),
+            pause_logged: std::sync::atomic::AtomicBool::new(false),
         })
     }
 
     pub fn store(&self) -> &Arc<CronStore> {
         &self.store
+    }
+
+    /// `check_paused("cron")`: true while the home's Pause (ESTOP) is engaged; logs once per
+    /// engagement.
+    fn paused(&self) -> bool {
+        use std::sync::atomic::Ordering;
+        let home = self.store.home();
+        if !hermes_core::estop::is_engaged(home) {
+            self.pause_logged.store(false, Ordering::Relaxed);
+            return false;
+        }
+        if !self.pause_logged.swap(true, Ordering::Relaxed) {
+            let reason = hermes_core::estop::state(home)
+                .and_then(|s| s.reason)
+                .map_or_else(String::new, |r| format!(" (reason: {r})"));
+            tracing::info!(
+                "cron paused by global emergency stop{reason} — remove with `hermes-rs resume` ({})",
+                home.join(hermes_core::estop::SENTINEL_NAME).display()
+            );
+        }
+        true
     }
 
     /// Per-home parallel pool sized by `max_parallel_jobs` (`None` = unbounded).
@@ -222,6 +246,9 @@ impl<H: CronHooks> Scheduler<H> {
                 let Some(lock) = acquire_tick_lock(store)? else {
                     return Ok(None);
                 };
+                if me.paused() {
+                    return Ok(Some((lock, Vec::new())));
+                }
                 if !me.hooks.can_dispatch() {
                     tracing::debug!("Cron dispatch paused while gateway drains existing work");
                     store.note_dispatch_held(hermes_core::now());

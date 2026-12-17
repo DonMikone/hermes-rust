@@ -26,6 +26,10 @@ _Avoid_: master, server, daemon
 Any process (CLI, TUI, dashboard) that attaches to an **Owner** to run turns instead of writing state itself.
 _Avoid_: slave, viewer
 
+**Pause**:
+The engaged state of a **Hermes Home**, marked by its `ESTOP` file, in which new turns and **Cron Job** dispatch are held while work in flight finishes.
+_Avoid_: estop, emergency stop, freeze
+
 ## Conversations
 
 **Session**:
@@ -79,7 +83,7 @@ The long-running **Owner** mode that serves messaging platforms, cron and the AP
 _Avoid_: bot, server
 
 **Platform Adapter**:
-The connection of the **Gateway** to one messaging service (Telegram, Discord, Mattermost, Slack, Webhook).
+The connection of the **Gateway** to one messaging service (Telegram, Discord, Mattermost, Slack, Email, Webhook).
 _Avoid_: channel, integration, connector
 
 **Home Channel**:
@@ -97,6 +101,10 @@ _Avoid_: outbox, queue
 **Cron Job**:
 A scheduled prompt the **Owner** runs on its own and whose output it delivers to a target.
 _Avoid_: task, timer
+
+**Inbox Mode**:
+The behaviour of the email **Platform Adapter** in which mail from any sender is processed and never answered; results go to a **Home Channel** of another adapter or nowhere.
+_Avoid_: catch-all, intake
 
 ## Porting
 

@@ -1,5 +1,6 @@
 //! Test harness: a real session authority over a temp home and `state.db`, driven by a scripted
-//! agent (`echo`, `slow`, `fail`, `tool`, `approve:<cmd>`, `reason`, `spec` = the build spec as JSON).
+//! agent (`echo`, `slow`, `fail`, `tool`, `toolwait` = a tool that runs until interrupted,
+//! `approve:<cmd>`, `reason`, `spec` = the build spec as JSON).
 
 use super::{ApiInner, ApiServerConfig, ApiState};
 use axum::body::Body;
@@ -67,6 +68,19 @@ impl SessionAgent for Scripted {
                 while !self.stop.load(Ordering::SeqCst) {
                     tokio::time::sleep(std::time::Duration::from_millis(10)).await;
                 }
+                (String::new(), "interrupted", None)
+            } else if text == "toolwait" {
+                ev(
+                    "tool.start",
+                    json!({"tool_id": "call_1", "name": "terminal", "args": {"command": "sleep 60"}, "preview": "sleep 60"}),
+                );
+                while !self.stop.load(Ordering::SeqCst) {
+                    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                }
+                ev(
+                    "tool.complete",
+                    json!({"tool_id": "call_1", "name": "terminal", "result": "interrupted"}),
+                );
                 (String::new(), "interrupted", None)
             } else if text == "fail" {
                 (String::new(), "error", Some("boom".to_string()))

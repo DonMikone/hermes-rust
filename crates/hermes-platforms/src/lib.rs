@@ -4,6 +4,7 @@
 pub mod approval;
 pub mod bridge;
 pub mod discord;
+pub mod email;
 pub mod format;
 pub mod mattermost;
 mod net;
@@ -58,6 +59,13 @@ pub fn build_adapters(home: &Path, gw: &GatewayConfig) -> Vec<Arc<dyn PlatformAd
         && let Some(a) = slack::SlackAdapter::new(home, &lang, gw.clone(), Default::default())
     {
         out.push(Arc::new(a));
+    }
+    if enabled("email")
+        && let Some(e) = email::EmailAdapter::new(home, &lang, gw.clone(), Default::default())
+    {
+        let e = Arc::new(e);
+        e.set_siblings(&out);
+        out.push(e);
     }
     if enabled("webhook")
         && let Some(w) = webhook::WebhookAdapter::new(home, gw.clone())

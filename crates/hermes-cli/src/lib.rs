@@ -174,6 +174,8 @@ fn dispatch(args: cli::Cli, home: PathBuf) -> i32 {
         C::Memory(a) => cmd::memory::run(&home, a),
         C::Stt(a) => cmd::stt::run(&home, a),
         C::Slack(a) => cmd::slack::run(&home, a),
+        C::Pause { reason } => cmd::pause::pause(&home, reason.as_deref()),
+        C::Resume => cmd::pause::resume(&home),
         C::Dashboard(a) => cmd::dashboard::run(&home, a),
         C::Gateway(a) => cmd::gateway::run(&home, a),
         C::Setup(a) => setup::run(&home, a),

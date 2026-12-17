@@ -277,6 +277,59 @@ async fn branch_btw_review_bundles_autoprune() {
     );
 }
 
+/// A turn held by Pause (ESTOP) runs no post-turn automation: no judge call, no goal turn spent,
+/// no continuation submitted.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn paused_turn_skips_goal_judge_and_continuation() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().canonicalize().unwrap();
+    std::fs::write(
+        home.join("config.yaml"),
+        "goals:\n  max_turns: 2\nauxiliary:\n  goal_judge:\n    provider: custom\n    base_url: http://127.0.0.1:9/v1\n    api_key: k\n    model: m\n    timeout: 2\n",
+    )
+    .unwrap();
+    let (_rt, mut c) = owner(&home).await;
+    let sid = create(&c, None).await;
+    c.rpc(
+        "command.dispatch",
+        json!({"name": "goal", "arg": "ship it", "session_id": sid}),
+    )
+    .await
+    .unwrap();
+    hermes_core::estop::engage(&home, None).unwrap();
+    c.rpc(
+        "prompt.submit",
+        json!({"session_id": sid, "text": "ship it"}),
+    )
+    .await
+    .unwrap();
+    let ev = event(&mut c, |e| e["type"] == "message.complete").await;
+    assert!(
+        ev["payload"]["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("⏸️ Hermes is paused."),
+        "{ev}"
+    );
+    // The refused judge endpoint answers instantly, so any follow-up would show up well within
+    // this window.
+    let deadline = tokio::time::Instant::now() + Duration::from_millis(1500);
+    while let Ok(Some(ev)) = tokio::time::timeout_at(deadline, c.next_event()).await {
+        assert!(
+            ev["type"] != "message.complete" && !status_of("goal")(&ev),
+            "post-turn automation ran while paused: {ev}"
+        );
+    }
+    let status = c
+        .rpc(
+            "command.dispatch",
+            json!({"name": "goal", "arg": "status", "session_id": sid}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(status["output"], "⊙ Goal (active, 0/2 turns): ship it");
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn goal_judges_after_each_turn_and_loop_wakes_up() {
     let tmp = tempfile::tempdir().unwrap();
