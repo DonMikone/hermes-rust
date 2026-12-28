@@ -762,7 +762,7 @@ fn progress_line(p: &Value) -> String {
     let pct = p.get("percent").and_then(Value::as_i64).or_else(|| {
         let total = p.get("total").and_then(Value::as_f64)?;
         let prog = p.get("progress").and_then(Value::as_f64)?;
-        (total > 0.0).then(|| (prog / total * 100.0) as i64)
+        (total > 0.0).then_some((prog / total * 100.0) as i64)
     });
     match (msg.is_empty(), pct) {
         (false, Some(n)) => format!("{msg} ({n}%)"),
