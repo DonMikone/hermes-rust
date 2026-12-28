@@ -14,6 +14,9 @@ const RUST_ONLY_KEYS: &[&str] = &[
     "gateway.email.verified_yes",
     "gateway.email.verified_no",
     "gateway.email.verified_unknown",
+    "gateway.clarify.batch_question",
+    "gateway.clarify.batch_hint",
+    "platform.mattermost.tap_approval",
 ];
 
 fn upstream_key_count(c: &std::collections::HashMap<String, String>) -> u64 {
