@@ -1068,6 +1068,14 @@ pub async fn check_all_command_guards(
     }
     let mode = cx::approval_mode(ctx);
     let unread = with_env(&denv, || hardline_scan_incomplete(command));
+    if mode == "deny" {
+        let findings = with_env(&denv, || command_findings(command));
+        return match pending_findings(&findings, |_| false) {
+            Some((keys, description)) => mode_denied(&keys[0], &description),
+            None if unread => mode_denied(SCAN_INCOMPLETE_DESCRIPTION, SCAN_INCOMPLETE_DESCRIPTION),
+            None => approved(),
+        };
+    }
     if yolo_active(ctx) || mode == "off" {
         return if unread {
             scan_incomplete_block(NO_REVIEWER_BYPASS)
