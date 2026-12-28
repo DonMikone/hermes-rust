@@ -64,6 +64,94 @@ fn contents(req: &Value) -> Vec<String> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn context_messages_limits_what_the_model_sees() {
+    let home = tempfile::tempdir().unwrap();
+    let file = home.path().join("one.txt");
+    std::fs::write(&file, "alpha contents").unwrap();
+    let read = || {
+        Reply::Tools(vec![(
+            "read_file".into(),
+            json!({"path": file.display().to_string()}),
+        )])
+    };
+    let mock = start(vec![
+        Reply::Text("a1".into()),
+        read(),
+        Reply::Text("a2".into()),
+        Reply::Text("a3".into()),
+        read(),
+        read(),
+        Reply::Text("a4".into()),
+        Reply::Text("a5".into()),
+    ])
+    .await;
+    let cfg = || {
+        config(
+            &mock.url,
+            json!({"hermes_rs": {"agent": {"context_messages": 4}}}),
+        )
+    };
+    let mut a = agent(home.path(), cfg()).await;
+    for q in ["q1", "q2", "q3", "q4"] {
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        assert!(a.run_turn(q.to_string().into(), tx).await.completed);
+    }
+    // q3: the fourth message from the end is a1, which comes with its question; tool steps do not
+    // count and stay between question and answer.
+    let q3 = mock.request(3);
+    assert_eq!(
+        roles(&q3),
+        [
+            "system",
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+            "tool",
+            "assistant",
+            "user"
+        ]
+    );
+    assert_eq!(contents(&q3)[0], "q1");
+    // q4: q1 is gone, and the window does not move while the agent works.
+    for n in 4..=6 {
+        let c = contents(&mock.request(n));
+        assert_eq!(c[0], "q2", "request {n}: {c:?}");
+        assert!(c.contains(&"q4".to_string()), "request {n}: {c:?}");
+    }
+
+    // A resumed session has the whole chat, the request again only the window.
+    let sid = a.session_id().to_string();
+    drop(a);
+    let mut o = AgentOptions::new(home.path(), Arc::new(cfg()), "cli", home.path());
+    o.enabled_toolsets = Some(vec!["file".into()]);
+    o.session_id = Some(sid);
+    let mut a = Agent::new(o).await.unwrap();
+    assert!(a.messages().iter().any(|m| m.text() == "q1"));
+    let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+    assert!(a.run_turn("q5".to_string().into(), tx).await.completed);
+    assert_eq!(contents(&mock.request(7))[0], "q3");
+    assert!(a.messages().iter().any(|m| m.text() == "q1"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn without_context_messages_everything_is_sent() {
+    for extra in [
+        json!({}),
+        json!({"hermes_rs": {"agent": {"context_messages": 0}}}),
+    ] {
+        let mock = start((0..4).map(|i| Reply::Text(format!("a{i}"))).collect()).await;
+        let home = tempfile::tempdir().unwrap();
+        let mut a = agent(home.path(), config(&mock.url, extra)).await;
+        for i in 0..4 {
+            let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+            a.run_turn(format!("q{i}").into(), tx).await;
+        }
+        assert_eq!(contents(&mock.request(3)).len(), 7);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn parallel_tool_batch_keeps_call_order() {
     let home = tempfile::tempdir().unwrap();
     let f1 = home.path().join("one.txt");
