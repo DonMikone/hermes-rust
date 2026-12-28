@@ -8,6 +8,7 @@ use crate::Guard;
 use crate::agent::AgentFactory;
 use crate::authority::{Authority, LiveSession, Viewer};
 use crate::authz;
+use crate::clarify_text;
 use crate::config::{GatewayConfig, HomeChannel};
 use crate::ledger::{self, DeliveryLedger};
 use crate::media;
@@ -204,6 +205,20 @@ struct Route {
     meta: Metadata,
 }
 
+/// A clarify question that a typed message may answer.
+struct TypedQuestion {
+    prompt_id: String,
+    question: String,
+    choices: Vec<String>,
+    /// The platform shows it already.
+    shown: bool,
+}
+
+struct AwaitingClarify {
+    session_id: String,
+    questions: Vec<TypedQuestion>,
+}
+
 /// The messaging core shared by inbound handling and delivery tasks.
 pub struct Messaging {
     pub home: PathBuf,
@@ -215,7 +230,7 @@ pub struct Messaging {
     routes: Mutex<HashMap<String, Route>>,
     watchers: Mutex<HashMap<String, Arc<Viewer>>>,
     busy_acks: Mutex<HashMap<String, Instant>>,
-    awaiting_clarify: Mutex<HashMap<String, (String, String)>>,
+    awaiting_clarify: Mutex<HashMap<String, AwaitingClarify>>,
     lang: String,
     pub busy_mode: String,
     /// Multiplexed profiles other than the launch one: routing index per profile.
@@ -604,6 +619,43 @@ impl Messaging {
         self.routes.guard().get(sid).cloned()
     }
 
+    /// Takes `text` as the answer to the open clarify questions of a chat. Text that does not
+    /// split into one answer per question answers all of them, so that no question stays open
+    /// and the model sorts it out. `false` when nothing was open any more.
+    fn answer_clarify(&self, key: &str, text: &str) -> bool {
+        let Some(awaiting) = self.awaiting_clarify.guard().remove(key) else {
+            return false;
+        };
+        let Some(live) = self.authority.find_session(&awaiting.session_id) else {
+            return false;
+        };
+        let pending = self.authority.pending_prompts(&live);
+        let all: Vec<&TypedQuestion> = awaiting.questions.iter().collect();
+        let open: Vec<&TypedQuestion> = all
+            .iter()
+            .copied()
+            .filter(|q| pending.iter().any(|p| p["prompt_id"] == q.prompt_id))
+            .collect();
+        let text = text.trim();
+        let (asked, answers) = if let Some(a) = clarify_text::split(text, open.len()) {
+            (open, a)
+        } else if let Some(a) = clarify_text::split(text, all.len()) {
+            (all, a)
+        } else {
+            let n = open.len();
+            (open, vec![text; n])
+        };
+        let mut resolved = false;
+        for (q, a) in asked.iter().zip(answers) {
+            let answer = clarify_text::resolve(a, &q.choices);
+            resolved |= self
+                .authority
+                .respond(&live, &q.prompt_id, "clarify", &answer)
+                .is_ok_and(|r| r["status"] == "resolved");
+        }
+        resolved
+    }
+
     async fn handle_message(self: &Arc<Self>, mut ev: MessageEvent) {
         if ev.text.trim().is_empty() && ev.media_urls.is_empty() {
             return;
@@ -639,18 +691,6 @@ impl Messaging {
         }
         let key = self.session_key(&ev);
         self.key_profile.guard().insert(key.clone(), profile);
-        // A typed answer to an "Other…" clarify choice.
-        if ev.command().is_none() {
-            let pending = self.awaiting_clarify.guard().remove(&key);
-            if let Some((sid, prompt_id)) = pending
-                && let Some(live) = self.authority.find_session(&sid)
-            {
-                let _ = self
-                    .authority
-                    .respond(&live, &prompt_id, "clarify", ev.text.trim());
-                return;
-            }
-        }
         if let Some(alias) = ev.command() {
             let cmd = canonical_command(&alias);
             self.fire_pre_command(cmd, &alias, &ev, &key);
@@ -664,6 +704,9 @@ impl Messaging {
         }
         self.transcribe(&mut ev).await;
         Self::media_notes(&mut ev);
+        if ev.command().is_none() && self.answer_clarify(&key, &ev.text) {
+            return;
+        }
         let text = label_shared_sender(
             &ev.source,
             &ev.text,
@@ -1135,7 +1178,15 @@ impl Messaging {
                             if let Some(route) = self.route(&live.id) {
                                 self.awaiting_clarify.guard().insert(
                                     route.session_key,
-                                    (live.id.clone(), clarify_id.clone()),
+                                    AwaitingClarify {
+                                        session_id: live.id.clone(),
+                                        questions: vec![TypedQuestion {
+                                            prompt_id: clarify_id.clone(),
+                                            question: String::new(),
+                                            choices: Vec::new(),
+                                            shown: true,
+                                        }],
+                                    },
                                 );
                             }
                             return InteractionReply {
@@ -1251,12 +1302,20 @@ impl Messaging {
                         s.segment_break().await;
                     }
                     self.send_approval(&route, payload).await;
+                    route.adapter.on_working(&route.event, false).await;
                 }
                 "clarify.request" => {
                     if let Some(s) = stream.as_mut() {
                         s.segment_break().await;
                     }
                     self.send_clarify(&route, payload).await;
+                    route.adapter.on_working(&route.event, false).await;
+                }
+                "approval.settled" | "clarify.settled" => {
+                    let live = self.authority.find_session(&sid);
+                    if live.is_some_and(|l| self.authority.pending_prompts(&l).is_empty()) {
+                        route.adapter.on_working(&route.event, true).await;
+                    }
                 }
                 "message.complete" => {
                     self.deliver_final(&route, payload, stream.take()).await;
@@ -1349,6 +1408,11 @@ impl Messaging {
         let question = p["question"].as_str().unwrap_or("").to_string();
         let choices = str_list(&p["choices"]);
         let id = p["prompt_id"].as_str().unwrap_or("").to_string();
+        let index = p["batch_index"].as_u64().unwrap_or(0);
+        let last = index + 1 >= p["batch_size"].as_u64().unwrap_or(1);
+        if index == 0 {
+            self.awaiting_clarify.guard().remove(&route.session_key);
+        }
         let r = route
             .adapter
             .send_clarify(
@@ -1360,25 +1424,75 @@ impl Messaging {
                 &route.meta,
             )
             .await;
-        if !r.success {
-            let mut text = format!("❓ {question}");
-            for (i, c) in choices.iter().enumerate() {
-                text.push_str(&format!("\n{}. {c}", i + 1));
-            }
+        if (!r.success || route.adapter.clarify_takes_text())
+            && let Some(session_id) = self
+                .index(&route.session_key)
+                .get(&route.session_key)
+                .map(|e| e.session_id)
+        {
+            self.awaiting_clarify
+                .guard()
+                .entry(route.session_key.clone())
+                .or_insert_with(|| AwaitingClarify {
+                    session_id,
+                    questions: Vec::new(),
+                })
+                .questions
+                .push(TypedQuestion {
+                    prompt_id: id,
+                    question,
+                    choices,
+                    shown: r.success,
+                });
+        }
+        if !last {
+            return;
+        }
+        let text = self
+            .awaiting_clarify
+            .guard()
+            .get(&route.session_key)
+            .and_then(|a| self.clarify_message(&a.questions));
+        if let Some(text) = text {
             let _ = route
                 .adapter
                 .send(&route.event.source.chat_id, &text, None, &route.meta)
                 .await;
-            if let Some(live) = self
-                .index(&route.session_key)
-                .get(&route.session_key)
-                .map(|e| e.session_id)
-            {
-                self.awaiting_clarify
-                    .guard()
-                    .insert(route.session_key.clone(), (live, id));
-            }
         }
+    }
+
+    /// One message with every question the platform does not show yet.
+    fn clarify_message(&self, questions: &[TypedQuestion]) -> Option<String> {
+        let ask: Vec<&TypedQuestion> = questions.iter().filter(|q| !q.shown).collect();
+        let total = ask.len().to_string();
+        let mut parts: Vec<String> = ask
+            .iter()
+            .enumerate()
+            .map(|(i, q)| {
+                let mut text = if ask.len() == 1 {
+                    format!("❓ {}", q.question)
+                } else {
+                    self.t(
+                        "gateway.clarify.batch_question",
+                        &[
+                            ("index", &(i + 1).to_string()),
+                            ("total", &total),
+                            ("question", &q.question),
+                        ],
+                    )
+                };
+                for (i, c) in q.choices.iter().enumerate() {
+                    text.push_str(&format!("\n{}. {c}", i + 1));
+                }
+                text
+            })
+            .collect();
+        match parts.len() {
+            0 => return None,
+            1 => {}
+            _ => parts.push(self.t("gateway.clarify.batch_hint", &[])),
+        }
+        Some(parts.join("\n\n"))
     }
 
     async fn deliver_final(&self, route: &Route, p: &Value, stream: Option<StreamConsumer>) {

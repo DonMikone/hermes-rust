@@ -3,6 +3,12 @@
 //! flat fallback, inbound files (image → vision, audio → STT, else document), bot-loop guard,
 //! chunked sends with mentions disabled, edits, typing and file/URL media.
 //!
+//! Rust-only: replies in a thread the bot wrote in need no mention
+//! (`thread_require_mention: true` turns that off), and clarify questions and approvals can be
+//! answered by tapping an emoji the bot puts below them. Reactions come over the WebSocket;
+//! real buttons would need a public callback URL. While a turn runs, the message has 👀 and the
+//! thread shows the bot typing.
+//!
 //! ponytail: not ported (upgrade path = port the named upstream piece): multi-image batching
 //! (`send_multiple_images`; the gateway has no batch hook, images go one by one through
 //! `send_media`), `_standalone_send` (cron runs in the Owner), `get_chat_info`, interactive setup.
@@ -14,8 +20,9 @@ use crate::util::{Dedup, Settings, SleepFn, Stop, csv_set, tokio_sleep};
 use futures::{SinkExt, StreamExt};
 use hermes_gateway::config::GatewayConfig;
 use hermes_gateway::platform::{
-    BoxFut, Inbound, InboundSink, MediaKind, MessageEvent, MessageType, Metadata, PlatformAdapter,
-    SendResult, SessionSource, truncate_message,
+    BoxFut, ExecApprovalPrompt, Inbound, InboundSink, Interaction, InteractionReply, MediaKind,
+    MessageEvent, MessageType, Metadata, PlatformAdapter, ProcessingOutcome, SendResult,
+    SessionSource, truncate_message,
 };
 use rest::{MmError, Rest};
 use serde_json::{Value, json};
@@ -35,6 +42,30 @@ const USER_BOT_CACHE_TTL: Duration = Duration::from_secs(60);
 const USER_BOT_LOOKUP_TIMEOUT: Duration = Duration::from_secs(1);
 const USER_BOT_FAILURE_TTL: Duration = Duration::from_secs(10);
 const USER_BOT_CACHE_SIZE: usize = 4096;
+/// Bound of the thread and card maps. ponytail: a full map is emptied (threads are looked up
+/// again, taps on old cards do nothing); evict by age if that ever shows.
+const MAP_SIZE: usize = 4096;
+const INTERACTION_TIMEOUT: Duration = Duration::from_secs(10);
+/// Emoji names for the options 1 to 10.
+const NUMBERS: [&str; 10] = [
+    "one",
+    "two",
+    "three",
+    "four",
+    "five",
+    "six",
+    "seven",
+    "eight",
+    "nine",
+    "keycap_ten",
+];
+const WORKING: &str = "eyes";
+/// Clients hide "is typing" after 5 seconds.
+const TYPING_INTERVAL: Duration = Duration::from_secs(4);
+/// Ends the typing of a turn whose end never arrives (one hour).
+const TYPING_MAX: u32 = 900;
+const APPROVE: &str = "white_check_mark";
+const DENY: &str = "x";
 const POST_WITH_FILE_ERROR: &str = "Failed to post with file";
 const THREAD_FALLBACK_WARNING: &str =
     "⚠️ Mattermost thread delivery failed; posting final reply in channel.\n\n";
@@ -64,7 +95,55 @@ struct State {
     /// user id → (expiry, is_bot); `bot_order` keeps insertion order for eviction.
     bot_cache: HashMap<String, (Instant, bool)>,
     bot_order: VecDeque<String>,
+    /// Root post id → the bot wrote in this thread.
+    threads: HashMap<String, bool>,
+    /// Post id → prompt that is answered by a reaction.
+    cards: HashMap<String, Card>,
+    /// Running turns by channel and thread.
+    working: HashMap<(String, Option<String>), Working>,
     fatal: Option<String>,
+}
+
+#[derive(Default)]
+struct Working {
+    /// The message with [`WORKING`] below it.
+    post_id: Option<String>,
+    typing: Option<JoinHandle<()>>,
+}
+
+impl Drop for Working {
+    fn drop(&mut self) {
+        if let Some(t) = &self.typing {
+            t.abort();
+        }
+    }
+}
+
+#[derive(Clone)]
+struct Card {
+    text: String,
+    prompt: CardPrompt,
+}
+
+#[derive(Clone)]
+enum CardPrompt {
+    Clarify {
+        id: String,
+        choices: Vec<String>,
+    },
+    Approval {
+        id: Option<String>,
+        session_key: String,
+        choices: Vec<String>,
+    },
+}
+
+/// Inserts into a map of at most [`MAP_SIZE`] entries.
+fn remember<V>(map: &mut HashMap<String, V>, key: String, value: V) {
+    if map.len() >= MAP_SIZE && !map.contains_key(&key) {
+        map.clear();
+    }
+    map.insert(key, value);
 }
 
 pub struct MattermostAdapter {
@@ -73,6 +152,7 @@ pub struct MattermostAdapter {
 
 struct Inner {
     home: PathBuf,
+    lang: String,
     s: Settings,
     config: hermes_core::Config,
     token: String,
@@ -184,7 +264,7 @@ impl MattermostAdapter {
     /// (`validate_mattermost_config`).
     pub fn new(
         home: &Path,
-        _lang: &str,
+        lang: &str,
         gw: Arc<GatewayConfig>,
         opts: MattermostOptions,
     ) -> Option<Self> {
@@ -224,6 +304,7 @@ impl MattermostAdapter {
         Some(MattermostAdapter {
             inner: Arc::new(Inner {
                 home: home.to_path_buf(),
+                lang: lang.to_string(),
                 config: hermes_core::Config::load(home).unwrap_or_default(),
                 rest: Rest::new(&url, &token),
                 http: no_redirect_client(),
@@ -296,6 +377,10 @@ impl Inner {
     }
 
     async fn disconnect(&self) {
+        let running: Vec<_> = self.st.lock().unwrap().working.keys().cloned().collect();
+        for key in running {
+            self.stop_working(&key).await;
+        }
         self.stop.fire();
         let tasks: Vec<_> = std::mem::take(&mut *self.tasks.lock().unwrap());
         for t in tasks {
@@ -406,8 +491,56 @@ impl Inner {
 
     // ---- inbound ------------------------------------------------------------------------------
 
+    fn t(&self, key: &str, args: &[(&str, &str)]) -> String {
+        hermes_core::i18n::t(&self.home, &self.lang, key, args)
+    }
+
+    /// Whether a post without a mention continues a conversation with the bot: a reply in a
+    /// thread it wrote in, unless the text starts by addressing somebody else.
+    async fn follows_thread(&self, root_id: &str, text: &str) -> bool {
+        let gated = self
+            .s
+            .raw(
+                "thread_require_mention",
+                "MATTERMOST_THREAD_REQUIRE_MENTION",
+            )
+            .map(|v| hermes_core::pyjson::py_str(&v).to_lowercase());
+        if root_id.is_empty()
+            || text.trim_start().starts_with('@')
+            || matches!(gated.as_deref(), Some("true" | "1" | "yes" | "on"))
+        {
+            return false;
+        }
+        let known = self.st.lock().unwrap().threads.get(root_id).copied();
+        if let Some(wrote) = known {
+            return wrote;
+        }
+        let Ok(thread) = self.rest.get(&format!("posts/{root_id}/thread")).await else {
+            return false;
+        };
+        let (bot_id, _) = self.bot();
+        let wrote = thread
+            .get("posts")
+            .and_then(Value::as_object)
+            .is_some_and(|posts| {
+                posts
+                    .values()
+                    .any(|p| p.get("user_id").and_then(Value::as_str) == Some(bot_id.as_str()))
+            });
+        let mut st = self.st.lock().unwrap();
+        // The bot may have written while the thread was read.
+        let wrote = wrote || st.threads.get(root_id).copied().unwrap_or(false);
+        remember(&mut st.threads, root_id.to_string(), wrote);
+        wrote
+    }
+
     /// `_apply_channel_gating`: the cleaned text, or `None` to ignore the post.
-    fn apply_channel_gating(&self, channel_id: &str, text: &str) -> Option<String> {
+    async fn apply_channel_gating(
+        &self,
+        channel_id: &str,
+        root_id: &str,
+        text: &str,
+    ) -> Option<String> {
         let allowed = csv_set(
             self.s
                 .raw("allowed_channels", "MATTERMOST_ALLOWED_CHANNELS")
@@ -436,7 +569,11 @@ impl Inner {
         let patterns = [format!("@{username}"), format!("@{id}")];
         let lower = text.to_lowercase();
         let has_mention = patterns.iter().any(|p| lower.contains(&p.to_lowercase()));
-        if require_mention && !free.contains(channel_id) && !has_mention {
+        if require_mention
+            && !free.contains(channel_id)
+            && !has_mention
+            && !self.follows_thread(root_id, text).await
+        {
             debug!("Mattermost: skipping non-DM message without @mention (channel={channel_id})");
             return None;
         }
@@ -559,10 +696,227 @@ impl Inner {
         (urls, types)
     }
 
+    /// "is typing", below `root` or in the channel.
+    async fn typing(&self, channel_id: &str, root: Option<&str>) {
+        let (bot, _) = self.bot();
+        let mut body = json!({"channel_id": channel_id});
+        if let Some(root) = root.filter(|r| !r.is_empty() && self.reply_mode == "thread") {
+            body["parent_id"] = json!(root);
+        }
+        let _ = self.rest.post(&format!("users/{bot}/typing"), &body).await;
+    }
+
+    /// Starts or stops the typing of the running turn of a conversation.
+    fn set_typing(self: &Arc<Self>, source: &SessionSource, on: bool) {
+        let key = (source.chat_id.clone(), source.thread_id.clone());
+        let mut st = self.st.lock().unwrap();
+        let Some(w) = st.working.get_mut(&key) else {
+            return;
+        };
+        if let Some(t) = w.typing.take() {
+            t.abort();
+        }
+        if on {
+            let me = self.clone();
+            w.typing = Some(tokio::spawn(async move {
+                for _ in 0..TYPING_MAX {
+                    me.typing(&key.0, key.1.as_deref()).await;
+                    tokio::time::sleep(TYPING_INTERVAL).await;
+                }
+            }));
+        }
+    }
+
+    async fn start_working(self: &Arc<Self>, ev: &MessageEvent) {
+        let key = (ev.source.chat_id.clone(), ev.source.thread_id.clone());
+        let marked = self
+            .st
+            .lock()
+            .unwrap()
+            .working
+            .get(&key)
+            .map(|w| w.post_id == ev.message_id);
+        match marked {
+            Some(true) => return, // reported again during the turn
+            Some(false) => self.stop_working(&key).await,
+            None => {}
+        }
+        self.st.lock().unwrap().working.insert(
+            key,
+            Working {
+                post_id: ev.message_id.clone(),
+                typing: None,
+            },
+        );
+        self.set_typing(&ev.source, true);
+        if let Some(post_id) = &ev.message_id {
+            let (bot_id, _) = self.bot();
+            let body = json!({"user_id": bot_id, "post_id": post_id, "emoji_name": WORKING});
+            let _ = self.rest.post("reactions", &body).await;
+        }
+    }
+
+    /// The turn may have started with an earlier message than the latest one of the source.
+    async fn stop_working(&self, key: &(String, Option<String>)) {
+        let working = self.st.lock().unwrap().working.remove(key);
+        if let Some(post_id) = working.and_then(|mut w| w.post_id.take()) {
+            let (bot_id, _) = self.bot();
+            let path = format!("users/{bot_id}/posts/{post_id}/reactions/{WORKING}");
+            let _ = self.rest.delete(&path).await;
+        }
+    }
+
+    /// Posts a prompt and puts one emoji per answer below it. The card is known before the
+    /// emojis appear, so an early tap counts. Without the emojis it still takes typed answers.
+    async fn send_card(
+        &self,
+        chat_id: &str,
+        card: Card,
+        emojis: &[&str],
+        meta: &Metadata,
+    ) -> SendResult {
+        let text = format_message(&card.text);
+        if text.chars().count() > MAX_POST_LENGTH {
+            return SendResult::unsupported(); // sent as plain text in several posts
+        }
+        let sent = post_result(
+            self.post_message(chat_id, &text, None, meta, None).await,
+            "Failed to create post",
+        );
+        let Some(post_id) = sent.message_id.clone().filter(|_| sent.success) else {
+            return sent;
+        };
+        remember(
+            &mut self.st.lock().unwrap().cards,
+            post_id.clone(),
+            Card { text, ..card },
+        );
+        let (bot_id, _) = self.bot();
+        for emoji in emojis {
+            let body = json!({"user_id": bot_id, "post_id": post_id, "emoji_name": emoji});
+            if let Err(e) = self.rest.post("reactions", &body).await {
+                warn!("Mattermost: adding reaction {emoji} failed: {}", e.body);
+                break;
+            }
+        }
+        sent
+    }
+
+    /// `reaction_added`: a tap on a card of [`Self::send_card`].
+    async fn handle_reaction(&self, event: &Value) {
+        let Some(reaction) = event
+            .pointer("/data/reaction")
+            .and_then(Value::as_str)
+            .and_then(|r| serde_json::from_str::<Value>(r).ok())
+        else {
+            return;
+        };
+        let get = |k: &str| reaction.get(k).and_then(Value::as_str).unwrap_or_default();
+        let (user, post_id, emoji) = (get("user_id"), get("post_id"), get("emoji_name"));
+        let (bot_id, _) = self.bot();
+        if user.is_empty() || user == bot_id {
+            return;
+        }
+        let Some(card) = self.st.lock().unwrap().cards.get(post_id).cloned() else {
+            return;
+        };
+        let channel_id = event
+            .pointer("/broadcast/channel_id")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let mut source = SessionSource::new("mattermost", channel_id, "channel");
+        source.user_id = Some(user.to_string());
+        if !self.authorized(&source) {
+            return;
+        }
+        let (interaction, done, expired) = match card.prompt {
+            CardPrompt::Clarify { id, choices } => {
+                let Some(index) = NUMBERS.iter().position(|n| *n == emoji) else {
+                    return;
+                };
+                let Some(choice) = choices.get(index) else {
+                    return;
+                };
+                (
+                    Interaction::Clarify {
+                        clarify_id: id,
+                        response: Some(choice.clone()),
+                        index: Some(index),
+                        actor_id: user.to_string(),
+                        user_name: user.to_string(),
+                    },
+                    self.t("gateway.clarify.answered", &[("response", choice)]),
+                    self.t("gateway.clarify.expired", &[]),
+                )
+            }
+            CardPrompt::Approval {
+                id,
+                session_key,
+                choices,
+            } => {
+                let (choice, done) = match emoji {
+                    APPROVE => ("once", "platform.whatsapp.approved"),
+                    DENY => ("deny", "platform.whatsapp.denied"),
+                    _ => return,
+                };
+                if !choices.iter().any(|c| c == choice) {
+                    return;
+                }
+                (
+                    Interaction::Approval {
+                        request_id: id,
+                        session_key,
+                        choice: choice.into(),
+                        actor_id: user.to_string(),
+                        user_name: user.to_string(),
+                    },
+                    self.t(done, &[]),
+                    self.t("platform.whatsapp.approval_expired", &[]),
+                )
+            }
+        };
+        let (tx, rx) = tokio::sync::oneshot::channel::<InteractionReply>();
+        let sent = self
+            .sink
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|s| s.send(Inbound::Interaction(interaction, tx)).is_ok());
+        if !sent {
+            return;
+        }
+        let Ok(Ok(reply)) = tokio::time::timeout(INTERACTION_TIMEOUT, rx).await else {
+            return;
+        };
+        // The outcome goes into the post itself; a refused tap leaves the prompt open.
+        let (note, settled) = match reply.refusal {
+            Some(refusal) => (refusal, false),
+            None if reply.resolved > 0 => (done, true),
+            None => (expired, true),
+        };
+        if settled {
+            self.st.lock().unwrap().cards.remove(post_id);
+        }
+        let message = format!("{}\n\n{note}", card.text);
+        let payload = with_mentions_disabled(json!({"message": message}));
+        if let Err(e) = self
+            .rest
+            .put(&format!("posts/{post_id}/patch"), &payload)
+            .await
+        {
+            warn!("Mattermost: updating an answered prompt failed: {}", e.body);
+        }
+    }
+
     /// `_handle_ws_event`: one `posted` event, end to end (serial receive loop).
     async fn handle_ws_event(&self, event: Value) {
-        if event.get("event").and_then(Value::as_str) != Some("posted") {
-            return;
+        match event.get("event").and_then(Value::as_str) {
+            Some("posted") => {}
+            Some("reaction_added") => {
+                self.handle_reaction(&event).await;
+                return;
+            }
+            _ => return,
         }
         let data = event.get("data").cloned().unwrap_or(Value::Null);
         let Some(post) = data
@@ -595,7 +949,10 @@ impl Inner {
         let is_dm = channel_type == "D";
         let mut text = get(&post, "message");
         if !is_dm {
-            match self.apply_channel_gating(&channel_id, &text) {
+            match self
+                .apply_channel_gating(&channel_id, &get(&post, "root_id"), &text)
+                .await
+            {
                 Some(t) => text = t,
                 None => return,
             }
@@ -728,7 +1085,13 @@ impl Inner {
             }
         }
         let res = self.rest.post("posts", &payload).await;
-        let Err(e) = &res else { return res };
+        let Err(e) = &res else {
+            if let Some(root) = payload.get("root_id").and_then(Value::as_str) {
+                let mut st = self.st.lock().unwrap();
+                remember(&mut st.threads, root.to_string(), true);
+            }
+            return res;
+        };
         if payload.get("root_id").is_none()
             || !truthy(meta.get("notify"))
             || !is_broken_thread_root(e)
@@ -968,17 +1331,78 @@ impl PlatformAdapter for MattermostAdapter {
             )
         })
     }
-    fn send_typing<'a>(&'a self, chat_id: &'a str, _meta: &'a Metadata) -> BoxFut<'a, ()> {
+    fn send_exec_approval_prompt<'a>(
+        &'a self,
+        p: &'a ExecApprovalPrompt,
+    ) -> BoxFut<'a, SendResult> {
         Box::pin(async move {
-            let (bot, _) = self.inner.bot();
-            let _ = self
-                .inner
-                .rest
-                .post(
-                    &format!("users/{bot}/typing"),
-                    &json!({"channel_id": chat_id}),
-                )
-                .await;
+            let choices = p.choices();
+            let emojis: Vec<&str> = [(APPROVE, "once"), (DENY, "deny")]
+                .into_iter()
+                .filter(|(_, c)| choices.iter().any(|x| x == c))
+                .map(|(e, _)| e)
+                .collect();
+            let hint = self.inner.t("platform.mattermost.tap_approval", &[]);
+            let card = Card {
+                text: format!("{}\n\n{hint}", p.text.trim_end()),
+                prompt: CardPrompt::Approval {
+                    id: p.request_id.clone(),
+                    session_key: p.session_key.clone(),
+                    choices,
+                },
+            };
+            self.inner
+                .send_card(&p.chat_id, card, &emojis, &p.metadata)
+                .await
+        })
+    }
+    fn clarify_takes_text(&self) -> bool {
+        true
+    }
+    fn send_clarify<'a>(
+        &'a self,
+        chat_id: &'a str,
+        question: &'a str,
+        choices: &'a [String],
+        clarify_id: &'a str,
+        _session_key: &'a str,
+        meta: &'a Metadata,
+    ) -> BoxFut<'a, SendResult> {
+        Box::pin(async move {
+            let mut text = format!("❓ {question}");
+            for (i, c) in choices.iter().enumerate() {
+                text.push_str(&format!("\n{}. {c}", i + 1));
+            }
+            let card = Card {
+                text,
+                prompt: CardPrompt::Clarify {
+                    id: clarify_id.to_string(),
+                    choices: choices.to_vec(),
+                },
+            };
+            let emojis = &NUMBERS[..choices.len().min(NUMBERS.len())];
+            self.inner.send_card(chat_id, card, emojis, meta).await
+        })
+    }
+    fn send_typing<'a>(&'a self, chat_id: &'a str, meta: &'a Metadata) -> BoxFut<'a, ()> {
+        let root = meta.get("thread_id").and_then(Value::as_str);
+        Box::pin(self.inner.typing(chat_id, root))
+    }
+    fn on_processing_start<'a>(&'a self, ev: &'a MessageEvent) -> BoxFut<'a, ()> {
+        Box::pin(self.inner.start_working(ev))
+    }
+    fn on_working<'a>(&'a self, ev: &'a MessageEvent, working: bool) -> BoxFut<'a, ()> {
+        self.inner.set_typing(&ev.source, working);
+        Box::pin(async {})
+    }
+    fn on_processing_complete<'a>(
+        &'a self,
+        ev: &'a MessageEvent,
+        _outcome: ProcessingOutcome,
+    ) -> BoxFut<'a, ()> {
+        Box::pin(async move {
+            let key = (ev.source.chat_id.clone(), ev.source.thread_id.clone());
+            self.inner.stop_working(&key).await
         })
     }
 }

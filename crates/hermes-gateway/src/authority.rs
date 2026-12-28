@@ -1450,10 +1450,12 @@ impl Authority {
                     .get_i64("clarify.timeout")
                     .filter(|n| *n > 0)
                     .map_or(600, |n| n as u64);
-                let waits = questions.iter().map(|q| {
+                let size = questions.len();
+                let waits = questions.iter().enumerate().map(|(index, q)| {
                     let id = uuid::Uuid::new_v4().simple().to_string()[..12].to_string();
                     let payload = json!({"kind": "clarify", "prompt_id": id, "execution_generation": generation,
-                        "question": q.question, "choices": q.choices, "multi_select": false, "timeout_s": timeout});
+                        "question": q.question, "choices": q.choices, "multi_select": false, "timeout_s": timeout,
+                        "batch_index": index, "batch_size": size});
                     let me = me.clone();
                     let live = live.clone();
                     async move { me.park_prompt(&live, &id, payload, Duration::from_secs(timeout)).await }

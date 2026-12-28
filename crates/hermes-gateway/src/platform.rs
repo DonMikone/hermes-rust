@@ -384,6 +384,10 @@ pub trait PlatformAdapter: Send + Sync + 'static {
     ) -> BoxFut<'a, SendResult> {
         Box::pin(async { SendResult::unsupported() })
     }
+    /// Clarify cards of this platform can also be answered by a typed message.
+    fn clarify_takes_text(&self) -> bool {
+        false
+    }
     #[allow(clippy::too_many_arguments)]
     fn send_clarify<'a>(
         &'a self,
@@ -423,6 +427,10 @@ pub trait PlatformAdapter: Send + Sync + 'static {
         Box::pin(async { Ok(()) })
     }
     fn on_processing_start<'a>(&'a self, _ev: &'a MessageEvent) -> BoxFut<'a, ()> {
+        Box::pin(async {})
+    }
+    /// A turn stops to wait for an answer to a prompt (`false`) or goes on (`true`).
+    fn on_working<'a>(&'a self, _ev: &'a MessageEvent, _working: bool) -> BoxFut<'a, ()> {
         Box::pin(async {})
     }
     fn on_processing_complete<'a>(

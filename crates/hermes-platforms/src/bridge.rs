@@ -362,6 +362,10 @@ pub fn mattermost(_yaml: &Map<String, Value>, mm: &Map<String, Value>) -> Bridge
         out.extra.insert("require_mention".into(), v.clone());
         set_env_str(&mut out, "MATTERMOST_REQUIRE_MENTION", lower(v));
     }
+    if let Some(v) = mm.get("thread_require_mention") {
+        out.extra.insert("thread_require_mention".into(), v.clone());
+        set_env_str(&mut out, "MATTERMOST_THREAD_REQUIRE_MENTION", lower(v));
+    }
     for (k, env) in [
         (
             "free_response_channels",

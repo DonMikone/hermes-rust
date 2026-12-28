@@ -8,7 +8,10 @@ use axum::extract::ws::{Message as AxMsg, WebSocket, WebSocketUpgrade};
 use axum::http::{HeaderMap, Method, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use common::{expect_none, gateway, recording_sleep, recv};
-use hermes_gateway::platform::{Inbound, MessageEvent, MessageType, Metadata, PlatformAdapter};
+use hermes_gateway::platform::{
+    ExecApprovalPrompt, Inbound, Interaction, InteractionReply, MessageEvent, MessageType,
+    Metadata, PlatformAdapter, ProcessingOutcome, SessionSource,
+};
 use hermes_platforms::mattermost::{MattermostAdapter, MattermostOptions};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -72,6 +75,15 @@ async fn rest(
         ("GET", ["users", "me"]) => json!({"id": "bot1", "username": "hermes"}),
         ("GET", ["users", id]) => json!({"id": id, "is_bot": true}),
         ("GET", ["posts", "reply-1"]) => json!({"id": "reply-1", "root_id": "root-1"}),
+        ("GET", ["posts", id, "thread"]) => {
+            let author = if id.starts_with("bot-") {
+                "bot1"
+            } else {
+                "carol"
+            };
+            json!({"order": [id, "x"], "posts": {
+                *id: {"id": id, "user_id": "alice"}, "x": {"id": "x", "user_id": author}}})
+        }
         ("GET", ["posts", id]) => json!({"id": id, "root_id": ""}),
         ("GET", ["files", id, "info"]) => match fake.files.lock().unwrap().get(*id) {
             Some((name, mime, _)) => json!({"name": name, "mime_type": mime}),
@@ -287,6 +299,258 @@ async fn channel_gating_mentions_free_and_allowed_channels() {
     post(&mut h, "O", p("d", "c1", "alice", "@hermes hi")).await;
     expect_none(&mut h.events).await;
     h.adapter.disconnect().await;
+}
+
+fn reply(id: &str, root: &str, msg: &str) -> Value {
+    let mut v = p(id, "c1", "alice", msg);
+    v["root_id"] = json!(root);
+    v
+}
+
+#[tokio::test]
+async fn threads_with_the_bot_need_no_mention() {
+    let mut h = setup(json!({"reply_mode": "thread"}), &[]).await;
+    post(&mut h, "O", reply("a", "bot-1", "1 2 1 1")).await;
+    let m = message(&mut h).await;
+    assert_eq!(
+        (m.text.as_str(), m.source.thread_id.as_deref()),
+        ("1 2 1 1", Some("bot-1"))
+    );
+    post(&mut h, "O", reply("b", "bot-1", "more")).await;
+    assert_eq!(message(&mut h).await.text, "more");
+    assert_eq!(h.fake.calls("GET", "posts/bot-1/thread").len(), 1);
+    // Somebody else is addressed, or the bot is not part of the thread.
+    post(&mut h, "O", reply("c", "bot-1", "@carol was meinst du?")).await;
+    post(&mut h, "O", reply("d", "other", "hi")).await;
+    post(&mut h, "O", reply("e", "other", "hi again")).await;
+    expect_none(&mut h.events).await;
+    assert_eq!(h.fake.calls("GET", "posts/other/thread").len(), 1);
+    // Once the bot has written there, it is.
+    let meta: Metadata = [("thread_id".to_string(), json!("other"))]
+        .into_iter()
+        .collect();
+    assert!(h.adapter.send("c1", "hello", None, &meta).await.success);
+    post(&mut h, "O", reply("f", "other", "thanks")).await;
+    assert_eq!(message(&mut h).await.text, "thanks");
+    h.adapter.disconnect().await;
+
+    let mut h = setup(json!({"thread_require_mention": true}), &[]).await;
+    post(&mut h, "O", reply("g", "bot-1", "hi")).await;
+    expect_none(&mut h.events).await;
+    h.adapter.disconnect().await;
+}
+
+async fn tap(h: &mut H, user: &str, post_id: &str, emoji: &str) {
+    let r = json!({"user_id": user, "post_id": post_id, "emoji_name": emoji});
+    let ev = json!({"event": "reaction_added", "data": {"reaction": r.to_string()},
+        "broadcast": {"channel_id": "c1"}});
+    h.ws.as_mut()
+        .unwrap()
+        .send(AxMsg::Text(ev.to_string().into()))
+        .await
+        .unwrap();
+}
+
+/// The next tap that reached the gateway, answered with `reply`.
+async fn interaction(h: &mut H, reply: InteractionReply) -> Interaction {
+    match recv(&mut h.events).await {
+        Inbound::Interaction(i, tx) => {
+            tx.send(reply).unwrap();
+            i
+        }
+        other => panic!("unexpected {other:?}"),
+    }
+}
+
+/// The text of the `n`th change of a post.
+async fn patched(h: &H, n: usize) -> String {
+    for _ in 0..200 {
+        let c = h.fake.calls("PUT", "posts/");
+        if c.len() > n {
+            return c[n].1["message"].as_str().unwrap().to_string();
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("no change of a post");
+}
+
+fn accepted() -> InteractionReply {
+    InteractionReply {
+        resolved: 1,
+        ..Default::default()
+    }
+}
+
+fn emojis(h: &H) -> Vec<String> {
+    h.fake
+        .calls("POST", "reactions")
+        .iter()
+        .map(|c| {
+            assert_eq!(c.1["user_id"], "bot1");
+            c.1["emoji_name"].as_str().unwrap().to_string()
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn clarify_is_answered_by_a_tap() {
+    let mut h = setup(json!({"reply_mode": "thread"}), &[]).await;
+    let choices = ["Leads".to_string(), "Recruiting".to_string()];
+    let meta = Metadata::default();
+    let sent = h
+        .adapter
+        .send_clarify("c1", "Ziel?", &choices, "cl-1", "sk", &meta)
+        .await;
+    assert!(sent.success && h.adapter.clarify_takes_text());
+    let id = sent.message_id.unwrap();
+    assert_eq!(
+        h.fake.calls("POST", "posts")[0].1["message"],
+        "❓ Ziel?\n1. Leads\n2. Recruiting"
+    );
+    assert_eq!(emojis(&h), ["one", "two"]);
+
+    // The bot's own emojis, strangers, other emojis, options and posts do nothing.
+    for (user, post_id, emoji) in [
+        ("bot1", id.as_str(), "one"),
+        ("mallory", &id, "one"),
+        ("alice", &id, "three"),
+        ("alice", &id, "tada"),
+        ("alice", "p-unknown", "one"),
+    ] {
+        tap(&mut h, user, post_id, emoji).await;
+    }
+    expect_none(&mut h.events).await;
+
+    tap(&mut h, "alice", &id, "two").await;
+    match interaction(&mut h, accepted()).await {
+        Interaction::Clarify {
+            clarify_id,
+            response,
+            actor_id,
+            ..
+        } => assert_eq!(
+            (clarify_id.as_str(), response.as_deref(), actor_id.as_str()),
+            ("cl-1", Some("Recruiting"), "alice")
+        ),
+        other => panic!("unexpected {other:?}"),
+    }
+    let text = patched(&h, 0).await;
+    assert!(text.starts_with("❓ Ziel?") && text.ends_with("✅ answered: Recruiting"));
+    // Answered once.
+    tap(&mut h, "alice", &id, "one").await;
+    expect_none(&mut h.events).await;
+    h.adapter.disconnect().await;
+}
+
+#[tokio::test]
+async fn approval_is_answered_by_a_tap() {
+    let mut h = setup(json!({}), &[]).await;
+    let action = |c: &str| (c.to_string(), c.to_string(), String::new());
+    let prompt = ExecApprovalPrompt {
+        chat_id: "c1".into(),
+        session_key: "agent:main:mattermost:channel:c1".into(),
+        text: "rm -rf x".into(),
+        actions: vec![action("once"), action("session"), action("deny")],
+        command: "rm -rf x".into(),
+        description: String::new(),
+        smart_denied: false,
+        request_id: Some("r1".into()),
+        timeout_secs: 300,
+        metadata: Metadata::default(),
+    };
+    let sent = h.adapter.send_exec_approval_prompt(&prompt).await;
+    let id = sent.message_id.unwrap();
+    assert_eq!(emojis(&h), ["white_check_mark", "x"]);
+
+    // A refused tap says why and leaves the prompt open for somebody else.
+    tap(&mut h, "alice", &id, "white_check_mark").await;
+    let refused = InteractionReply {
+        refusal: Some("not you".into()),
+        ..Default::default()
+    };
+    interaction(&mut h, refused).await;
+    assert!(patched(&h, 0).await.ends_with("not you"));
+
+    tap(&mut h, "alice", &id, "x").await;
+    match interaction(&mut h, accepted()).await {
+        Interaction::Approval {
+            request_id,
+            session_key,
+            choice,
+            actor_id,
+            ..
+        } => assert_eq!(
+            (
+                request_id.as_deref(),
+                session_key,
+                choice.as_str(),
+                actor_id.as_str()
+            ),
+            (Some("r1"), prompt.session_key.clone(), "deny", "alice")
+        ),
+        other => panic!("unexpected {other:?}"),
+    }
+    let text = patched(&h, 1).await;
+    assert!(text.starts_with("rm -rf x") && !text.contains("not you"));
+    h.adapter.disconnect().await;
+}
+
+#[tokio::test]
+async fn a_running_turn_is_visible() {
+    let h = setup(json!({"reply_mode": "thread"}), &[]).await;
+    let mut source = SessionSource::new("mattermost", "c1", "channel");
+    source.thread_id = Some("root-1".into());
+    let mut ev = MessageEvent {
+        source,
+        message_id: Some("m1".into()),
+        ..Default::default()
+    };
+    let typing = |h: &H| h.fake.calls("POST", "users/bot1/typing");
+    let removed = |h: &H| -> Vec<String> {
+        let calls = h.fake.calls("DELETE", "users/bot1/posts/");
+        calls.into_iter().map(|c| c.0).collect()
+    };
+    let pause = || tokio::time::sleep(Duration::from_millis(100));
+
+    // Nothing runs yet.
+    h.adapter.on_working(&ev, true).await;
+    pause().await;
+    assert!(typing(&h).is_empty());
+
+    h.adapter.on_processing_start(&ev).await;
+    h.adapter.on_processing_start(&ev).await; // reported twice
+    pause().await;
+    assert_eq!(emojis(&h), ["eyes"]);
+    assert_eq!(
+        typing(&h)[0].1,
+        json!({"channel_id": "c1", "parent_id": "root-1"})
+    );
+    // Waits for an answer, then goes on.
+    h.adapter.on_working(&ev, false).await;
+    let n = typing(&h).len();
+    pause().await;
+    assert_eq!(typing(&h).len(), n);
+    h.adapter.on_working(&ev, true).await;
+    pause().await;
+    assert_eq!(typing(&h).len(), n + 1);
+
+    // A later message became the latest one: the mark goes from the message that has it.
+    ev.message_id = Some("m2".into());
+    h.adapter
+        .on_processing_complete(&ev, ProcessingOutcome::Success)
+        .await;
+    assert_eq!(removed(&h), ["users/bot1/posts/m1/reactions/eyes"]);
+    h.adapter.on_working(&ev, true).await;
+    pause().await;
+    assert_eq!(typing(&h).len(), n + 1);
+
+    // No mark stays behind when the gateway stops during a turn.
+    h.adapter.on_processing_start(&ev).await;
+    h.adapter.disconnect().await;
+    assert_eq!(
+        removed(&h).last().unwrap(),
+        "users/bot1/posts/m2/reactions/eyes"
+    );
 }
 
 #[tokio::test]

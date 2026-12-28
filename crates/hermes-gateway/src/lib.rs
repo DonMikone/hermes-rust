@@ -9,6 +9,7 @@ pub mod agent_bridge;
 pub mod authority;
 pub mod authz;
 pub mod chunking;
+pub mod clarify_text;
 pub mod client;
 pub mod commands;
 pub mod config;

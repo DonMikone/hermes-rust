@@ -3,7 +3,7 @@
 #![cfg(unix)]
 
 use hermes_gateway::agent::{
-    AgentControl, AgentFactory, AgentSpec, SessionAgent, TurnOutcome, TurnRequest,
+    AgentControl, AgentFactory, AgentSpec, ClarifyQuestion, SessionAgent, TurnOutcome, TurnRequest,
 };
 use hermes_gateway::platform::{
     BoxFut, Inbound, InboundSink, MediaKind, MessageEvent, Metadata, PlatformAdapter, SendResult,
@@ -38,6 +38,22 @@ impl SessionAgent for Scripted {
                 let choice =
                     approval(json!({"command": req.text, "description": "delete files"})).await;
                 (format!("approval={choice}"), "complete", None)
+            } else if let Some(n) = req.text.strip_prefix("ask ") {
+                let clarify = self.0.clarify.clone().expect("clarify hook");
+                let questions = (1..=n.parse().unwrap())
+                    .map(|i| ClarifyQuestion {
+                        qid: format!("q{i}"),
+                        question: format!("Q{i}?"),
+                        choices: vec![format!("a{i}"), format!("b{i}")],
+                    })
+                    .collect();
+                let r = clarify(questions).await;
+                let answers: Vec<String> = r
+                    .answers
+                    .into_iter()
+                    .map(Option::unwrap_or_default)
+                    .collect();
+                (format!("answers={}", answers.join("|")), "complete", None)
             } else if req.text == "fail" {
                 (String::new(), "error", Some("boom".to_string()))
             } else {
@@ -573,6 +589,38 @@ async fn only_listed_operators_may_approve_pause_and_sethome() {
     fake.wait_for("g", "Paused").await;
     assert!(home.join("ESTOP").exists());
 
+    stop_tx.send(()).unwrap();
+    let _ = tokio::time::timeout(Duration::from_secs(10), run).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn one_message_answers_all_clarify_questions() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().canonicalize().unwrap();
+    let (fake, stop_tx, run) = start_with_operators(&home, "{}").await;
+    fake.inject_shared("1", "ask 3");
+    let i = fake
+        .wait_for("g", "Question 1 of 3:** Q1?\n1. a1\n2. b1")
+        .await;
+    let text = fake.sent.lock().unwrap()[i].1.clone();
+    assert!(text.contains("Question 3 of 3:** Q3?"), "{text}");
+    assert!(text.contains("one line per question"), "{text}");
+    fake.inject_shared("1", "Answers:\n2\nmine\n1");
+    fake.wait_for("g", "answers=b1|mine|a3").await;
+
+    // Text that does not fit answers every question instead of leaving some open.
+    fake.inject_shared("1", "ask 2");
+    fake.wait_for("g", "Question 2 of 2").await;
+    fake.inject_shared("1", "you decide");
+    fake.wait_for("g", "answers=you decide|you decide").await;
+
+    fake.inject_shared("1", "ask 1");
+    fake.wait_for("g", "❓ Q1?\n1. a1\n2. b1").await;
+    fake.inject_shared("1", "2");
+    fake.wait_count("answers=b1", 2).await;
+    // Nothing is open any more: an ordinary message.
+    fake.inject_shared("1", "1");
+    fake.wait_for("g", "echo: ").await;
     stop_tx.send(()).unwrap();
     let _ = tokio::time::timeout(Duration::from_secs(10), run).await;
 }

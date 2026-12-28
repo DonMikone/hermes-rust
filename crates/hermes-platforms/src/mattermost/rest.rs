@@ -97,6 +97,9 @@ impl Rest {
     pub async fn post(&self, path: &str, body: &Value) -> Result<Value, MmError> {
         self.api(Method::POST, path, Some(body)).await
     }
+    pub async fn delete(&self, path: &str) -> Result<Value, MmError> {
+        self.api(Method::DELETE, path, None).await
+    }
     pub async fn put(&self, path: &str, body: &Value) -> Result<Value, MmError> {
         self.api(Method::PUT, path, Some(body)).await
     }
