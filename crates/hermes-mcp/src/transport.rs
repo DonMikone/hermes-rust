@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use futures::StreamExt;
+use reqwest::header::{ACCEPT, CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin};
@@ -720,6 +721,19 @@ async fn read_capped(resp: reqwest::Response, url: &str) -> Result<Vec<u8>, McpE
     Ok(out)
 }
 
+/// Set `name`, replacing an earlier value (header names compare case-insensitively).
+fn set_header(headers: &mut HeaderMap, name: &str, value: &str) -> Result<(), McpError> {
+    let parsed = (
+        name.parse::<HeaderName>(),
+        HeaderValue::from_str(value).ok(),
+    );
+    let (Ok(name), Some(value)) = parsed else {
+        return Err(McpError::Other(format!("Invalid HTTP header '{name}'")));
+    };
+    headers.insert(name, value);
+    Ok(())
+}
+
 pub(crate) fn transport_err(e: &reqwest::Error) -> McpError {
     if e.is_timeout() {
         McpError::Timeout(format!("timed out: {e}"))
@@ -913,30 +927,38 @@ impl HttpTransport {
         })
     }
 
+    /// Every header name once, later sources winning: configured, OAuth, session id, negotiated
+    /// protocol version, `extra`. Strict servers (Go SDK) refuse a repeated header.
     async fn base_request(
         &self,
         method: reqwest::Method,
+        accept: &'static str,
         extra: &[(String, String)],
     ) -> Result<reqwest::RequestBuilder, McpError> {
-        let mut rb = self.settings.client.request(method, &self.settings.url);
+        let mut headers = HeaderMap::new();
         for (k, v) in &self.settings.headers {
-            rb = rb.header(k, v);
+            set_header(&mut headers, k, v)?;
         }
         if let Some(p) = &self.settings.oauth
             && let Some(token) = p.bearer().await?
         {
-            rb = rb.header("Authorization", format!("Bearer {token}"));
+            set_header(&mut headers, "authorization", &format!("Bearer {token}"))?;
         }
-        if let Some(sid) = self.session_id.lock().expect("sid").clone() {
-            rb = rb.header("mcp-session-id", sid);
+        if let Some(sid) = self.session_id.lock().expect("sid").as_deref() {
+            set_header(&mut headers, "mcp-session-id", sid)?;
         }
-        if let Some(v) = self.protocol_header.lock().expect("proto").clone() {
-            rb = rb.header("mcp-protocol-version", v);
+        if let Some(v) = self.protocol_header.lock().expect("proto").as_deref() {
+            set_header(&mut headers, "mcp-protocol-version", v)?;
         }
         for (k, v) in extra {
-            rb = rb.header(k, v);
+            set_header(&mut headers, k, v)?;
         }
-        Ok(rb)
+        headers.insert(ACCEPT, HeaderValue::from_static(accept));
+        Ok(self
+            .settings
+            .client
+            .request(method, &self.settings.url)
+            .headers(headers))
     }
 
     pub fn send(self: Arc<Self>, msg: Value, headers: Vec<(String, String)>) {
@@ -1081,13 +1103,20 @@ impl HttpTransport {
         msg: &Value,
         extra: &[(String, String)],
     ) -> Result<reqwest::Response, McpError> {
-        let rb = self
-            .base_request(reqwest::Method::POST, extra)
-            .await?
-            .header("accept", "application/json, text/event-stream")
-            .header("content-type", "application/json")
-            .body(msg.to_string());
-        rb.send().await.map_err(|e| transport_err(&e))
+        self.base_request(
+            reqwest::Method::POST,
+            "application/json, text/event-stream",
+            extra,
+        )
+        .await?
+        .headers(HeaderMap::from_iter([(
+            CONTENT_TYPE,
+            HeaderValue::from_static("application/json"),
+        )])) // replaces a configured one
+        .body(msg.to_string())
+        .send()
+        .await
+        .map_err(|e| transport_err(&e))
     }
 
     /// Forward every SSE `message` event; a request stream that ends without its response fails it.
@@ -1156,10 +1185,13 @@ impl HttpTransport {
                 if me.closed.load(Ordering::SeqCst) {
                     return;
                 }
-                let Ok(rb) = me.base_request(reqwest::Method::GET, &[]).await else {
+                let Ok(rb) = me
+                    .base_request(reqwest::Method::GET, "text/event-stream", &[])
+                    .await
+                else {
                     return;
                 };
-                match rb.header("accept", "text/event-stream").send().await {
+                match rb.send().await {
                     Ok(resp)
                         if resp.status().is_success()
                             && content_type(&resp) == "text/event-stream" =>
@@ -1192,7 +1224,7 @@ impl HttpTransport {
             t.abort();
         }
         if self.session_id.lock().expect("sid").is_some()
-            && let Ok(rb) = self.base_request(reqwest::Method::DELETE, &[]).await
+            && let Ok(rb) = self.base_request(reqwest::Method::DELETE, "*/*", &[]).await
         {
             let _ = rb.timeout(Duration::from_secs(5)).send().await;
         }

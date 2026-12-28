@@ -16,7 +16,7 @@ use hermes_state::{NewSession, Store};
 use hermes_tools::spec::{ApprovalPromptFn, AuxFn, ClarifyFn, JsonHook, MemoryHandle};
 use hermes_tools::state::ToolState;
 use hermes_tools::todo::TodoStore;
-use hermes_tools::{Registry, ToolCtx};
+use hermes_tools::{Registry, ToolCtx, toolsets};
 use serde_json::Value;
 use std::collections::{BTreeSet, HashSet};
 use std::path::PathBuf;
@@ -275,6 +275,42 @@ fn u64_at(config: &Config, path: &str, default: u64) -> u64 {
     }
 }
 
+/// `_resolve_turn_toolsets`: `platform_toolsets.<platform>` is the allowlist of a session without
+/// its own toolsets, and `agent.disabled_toolsets` is subtracted from every session. Children and
+/// forks clone the parent's options, so they never gain a tool the parent lacks.
+fn apply_configured_toolsets(opts: &mut AgentOptions, registry: &Registry) {
+    let config = &opts.config;
+    let platform = match opts.platform.as_str() {
+        "local" | "tui" | "desktop" | "tool" | "oneshot" => "cli",
+        p => p,
+    };
+    // ponytail: without an explicit allowlist the session keeps every toolset; upstream narrows to
+    // the platform's default bundle.
+    if opts.enabled_toolsets.is_none()
+        && config
+            .get("platform_toolsets")
+            .and_then(|p| p.get(platform))
+            .is_some_and(|v| !v.is_null())
+    {
+        opts.enabled_toolsets = Some(
+            toolsets::get_platform_tools(registry, &config.tree, &opts.home, platform, true)
+                .into_iter()
+                .collect(),
+        );
+    }
+    let configured = config
+        .get("agent.disabled_toolsets")
+        .map(toolsets::parse_config_string_list)
+        .unwrap_or_default();
+    let disabled = opts.disabled_toolsets.get_or_insert_default();
+    for name in configured {
+        let name = name.trim();
+        if !name.is_empty() && !disabled.iter().any(|d| d == name) {
+            disabled.push(name.to_owned());
+        }
+    }
+}
+
 impl Agent {
     /// Build an agent (and resume `opts.session_id` when the store has it).
     pub async fn new(mut opts: AgentOptions) -> Result<Agent, AgentError> {
@@ -324,6 +360,7 @@ impl Agent {
         if let Some(mcp) = &opts.mcp {
             crate::mcp::register_tools(&registry, mcp);
         }
+        apply_configured_toolsets(&mut opts, &registry);
         let memory_cfg = MemoryConfig::from_config(&config).map_err(AgentError::Memory)?;
         let session_id = opts.session_id.clone().unwrap_or_else(new_session_id);
         let max_iterations = opts
@@ -493,7 +530,9 @@ impl Agent {
                 "memory" => schema.is_some(),
                 "delegate_task" => !no_delegate,
                 _ => true,
-            } && !self.opts.blocked_tools.iter().any(|b| b == name);
+            } && !self.opts.blocked_tools.iter().any(|b| b == name)
+                // a denylist entry may also name a single tool (`web_search`)
+                && !self.opts.disabled_toolsets.iter().flatten().any(|d| d == name);
             if keep && name == "memory" {
                 d["function"] = schema.clone().unwrap_or_default();
             }

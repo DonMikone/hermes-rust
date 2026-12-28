@@ -420,6 +420,38 @@ async fn http_connect_negotiation_and_legacy_fallback() {
     }
 }
 
+/// The Go SDK answers 400 to a repeated header; the fake does the same. A configured header never
+/// doubles one the client sets itself.
+#[tokio::test(flavor = "multi_thread")]
+async fn http_sends_every_header_once() {
+    let user = json!({"Authorization": "Bearer abc", "ACCEPT": "text/plain", "Content-Type": "text/plain", "MCP-Protocol-Version": "2024-11-05"});
+    for (protocol, modern) in [("auto", true), ("auto", false), ("legacy", false)] {
+        for headers in [json!({}), user.clone()] {
+            let srv = HttpServer::start(HttpState {
+                modern,
+                ..HttpState::default()
+            })
+            .await;
+            let home = tempfile::tempdir().unwrap();
+            let m = McpManager::new(options(home.path(), &Waits::new()));
+            let entry = json!({"url": srv.url, "protocol": protocol, "headers": headers});
+            m.discover(&config(json!({"h": entry}))).await;
+            assert_eq!(
+                call(&m, "mcp__h__echo", json!({"text": "n"})).await,
+                Ok(r#"{"result": "echo: n"}"#.to_owned()),
+                "{protocol}, modern {modern}, {headers}"
+            );
+            let methods = srv.with(|s| s.methods_seen.clone());
+            assert_eq!(methods.contains(&"initialize".to_owned()), !modern);
+            // the negotiated version wins over the configured one
+            let last = srv.with(|s| s.header_versions_seen.last().cloned());
+            let want = if modern { "2026-07-28" } else { "2025-11-25" };
+            assert_eq!(last.as_deref(), Some(want), "{protocol}, {headers}");
+            m.shutdown(None).await;
+        }
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn http_errors_trip_circuit_breaker() {
     let srv = HttpServer::start(HttpState {

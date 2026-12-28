@@ -355,6 +355,8 @@ pub struct HttpState {
     pub auth_seen: Vec<String>,
     pub custom_headers_seen: Vec<String>,
     pub protocol_versions_seen: Vec<String>,
+    /// `Mcp-Protocol-Version` header of every POST that carried one.
+    pub header_versions_seen: Vec<String>,
     pub methods_seen: Vec<String>,
     pub events_seen: Vec<(String, Value)>,
     pub sse: HashMap<String, mpsc::UnboundedSender<Value>>,
@@ -525,6 +527,17 @@ fn handle_http(st: &mut HttpState, msg: &Value) -> Result<Reply, StatusCode> {
 const HTML: &str = "<!doctype html><html><body>landing</body></html>";
 
 async fn mcp_post(State(state): State<Shared>, headers: HeaderMap, body: Bytes) -> Response {
+    // like the Go SDK
+    if let Some(name) = headers
+        .keys()
+        .find(|k| headers.get_all(*k).iter().count() > 1)
+    {
+        return (
+            StatusCode::BAD_REQUEST,
+            format!("{name} header must not be repeated"),
+        )
+            .into_response();
+    }
     let mut st = state.lock().expect("state");
     let auth = headers
         .get("authorization")
@@ -532,6 +545,12 @@ async fn mcp_post(State(state): State<Shared>, headers: HeaderMap, body: Bytes) 
         .unwrap_or("")
         .to_owned();
     st.auth_seen.push(auth.clone());
+    if let Some(v) = headers
+        .get("mcp-protocol-version")
+        .and_then(|v| v.to_str().ok())
+    {
+        st.header_versions_seen.push(v.into());
+    }
     if let Some(v) = headers.get("x-custom").and_then(|v| v.to_str().ok()) {
         st.custom_headers_seen.push(v.into());
     }

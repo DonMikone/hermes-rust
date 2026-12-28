@@ -2,6 +2,7 @@
 
 Every deliberate simplification marked `ponytail:` in the code: location and the comment (limit, upgrade path). Generated with `grep -rnE '(#|//) ?ponytail:'`.
 
+- `crates/hermes-agent/src/agent.rs:287`: without an explicit allowlist the session keeps every toolset; upstream narrows to
 - `crates/hermes-agent/src/compaction.rs:21`: no live `/models` / models.dev / local-server probes and no relay-slug version
 - `crates/hermes-agent/src/compress/mod.rs:685`: synchronous single-row SQLite reads/writes (sub-millisecond); move behind spawn_blocking
 - `crates/hermes-agent/src/compress/mod.rs:1836`: the route model is the configured `auxiliary.compression.model`; an `auto` route that

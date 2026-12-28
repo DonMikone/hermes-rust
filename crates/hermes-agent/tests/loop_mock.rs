@@ -3,8 +3,9 @@
 mod common;
 
 use common::{Reply, agent, config, roles, start};
-use hermes_agent::Event;
-use serde_json::json;
+use hermes_agent::{Agent, AgentOptions, Event};
+use serde_json::{Value, json};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -354,4 +355,105 @@ async fn pre_tool_call_block_stops_dispatch_in_the_loop() {
     let fired = std::fs::read_to_string(&log).unwrap_or_default();
     assert!(fired.contains("on_session_start"), "{fired}");
     assert!(fired.contains("on_session_end"), "{fired}");
+}
+
+/// Tool names a recorded request offers.
+fn offered(req: &Value) -> Vec<String> {
+    req["tools"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|t| t["function"]["name"].as_str().unwrap().to_string())
+        .collect()
+}
+
+/// `agent.disabled_toolsets` (upstream `_resolve_turn_toolsets`, `_resolve_child_toolsets`): the
+/// session and its subagents lose the toolset, and a hallucinated call is not dispatched.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn disabled_toolsets_bind_the_session_and_its_children() {
+    let home = tempfile::tempdir().unwrap();
+    let mock = start(vec![
+        Reply::Tools(vec![("session_search".into(), json!({"query": "x"}))]),
+        Reply::Tools(vec![(
+            "delegate_task".into(),
+            json!({"goal": "look around"}),
+        )]),
+    ])
+    .await;
+    // a toolset name, and a tool name of another toolset
+    let cfg = config(
+        &mock.url,
+        json!({"agent": {"disabled_toolsets": ["session_search", " write_file "]}}),
+    );
+    let o = AgentOptions::new(home.path(), Arc::new(cfg), "api_server", home.path());
+    let mut a = Agent::new(o).await.unwrap();
+    let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+    a.run_turn("go".to_string().into(), tx).await;
+    // the child runs in the background: three requests of the session, one of the child
+    for _ in 0..200 {
+        if mock.count() >= 4 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert_eq!(mock.count(), 4);
+    let mut children = 0;
+    for n in 0..4 {
+        let req = mock.request(n);
+        let tools = offered(&req);
+        assert!(tools.contains(&"read_file".to_string()), "{n}: {tools:?}");
+        for gone in ["session_search", "write_file"] {
+            assert!(!tools.contains(&gone.to_string()), "{n}: {tools:?}");
+        }
+        children += usize::from(!tools.contains(&"delegate_task".to_string()));
+    }
+    assert_eq!(children, 1);
+    let refused = mock.request(1)["messages"].to_string();
+    assert!(refused.contains("Tool 'session_search' does not exist in this session"));
+}
+
+/// `platform_toolsets.<platform>` narrows sessions of that platform only; neither it nor the
+/// session's own toolsets widen past `agent.disabled_toolsets`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn platform_toolsets_are_the_session_allowlist() {
+    let home = tempfile::tempdir().unwrap();
+    let mock = start(vec![]).await;
+    let extra = json!({
+        "agent": {"disabled_toolsets": "session_search"},
+        "platform_toolsets": {"telegram": ["file", "session_search"], "cli": ["todo"], "cron": []},
+    });
+    let file = ["patch", "read_file", "search_files", "write_file"].as_slice();
+    type Case<'a> = (&'a str, Option<Vec<String>>, Option<&'a [&'a str]>);
+    let cases: [Case; 6] = [
+        ("telegram", None, Some(file)),
+        ("tui", None, Some(&["todo_list"])),
+        ("cron", None, Some(&[])),
+        (
+            "telegram",
+            Some(vec!["todo".into(), "session_search".into()]),
+            Some(&["todo_list"]),
+        ),
+        ("api_server", None, None),
+        ("mattermost", None, None),
+    ];
+    for (i, (platform, toolsets, want)) in cases.into_iter().enumerate() {
+        let cfg = Arc::new(config(&mock.url, extra.clone()));
+        let mut o = AgentOptions::new(home.path(), cfg, platform, home.path());
+        o.enabled_toolsets = toolsets;
+        let mut a = Agent::new(o).await.unwrap();
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        a.run_turn("go".to_string().into(), tx).await;
+        let mut tools = offered(&mock.request(i));
+        tools.sort();
+        match want {
+            Some(want) => assert_eq!(tools, want, "{platform}"),
+            None => {
+                assert!(
+                    tools.contains(&"terminal".to_string()),
+                    "{platform}: {tools:?}"
+                );
+                assert!(!tools.contains(&"session_search".to_string()), "{platform}");
+            }
+        }
+    }
 }
