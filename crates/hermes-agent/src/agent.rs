@@ -243,6 +243,11 @@ pub struct Agent {
     pub(crate) messages: Vec<Message>,
     /// `messages[..flushed]` are durable in the store.
     pub(crate) flushed: usize,
+    /// `hermes_rs.agent.context_messages`.
+    pub(crate) context_messages: Option<usize>,
+    /// Requests carry `messages[window_start..]`; set at the start of a turn, so the prompt cache
+    /// holds during it.
+    pub(crate) window_start: usize,
     pub(crate) system_prompt: Option<String>,
     pub(crate) system_static: Option<String>,
     pub(crate) tool_defs: Vec<Value>,
@@ -390,6 +395,8 @@ impl Agent {
             user_turn_count: 0,
             turns_since_memory: 0,
             iters_since_skill: 0,
+            context_messages: config.context_messages(),
+            window_start: 0,
             memory_nudge_interval: u64_at(&config, "memory.nudge_interval", 10),
             skill_nudge_interval: u64_at(&config, "skills.creation_nudge_interval", 10),
             usage: SessionUsage::default(),

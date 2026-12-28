@@ -260,6 +260,9 @@ pub fn spawn(agent: &Agent, review_memory: bool, review_skills: bool) {
                 return;
             }
         };
+        // It must see everything since the last review: a question and an answer per turn.
+        let reviewed = 2 * fork.memory_nudge_interval as usize + 2;
+        fork.context_messages = fork.context_messages.map(|n| n.max(reviewed));
         fork.messages = history;
         fork.flushed = fork.messages.len();
         fork.system_prompt = system_prompt;

@@ -136,6 +136,13 @@ impl Config {
         self.get_bool("hermes_rs.agent.concise").unwrap_or(false)
     }
 
+    /// `hermes_rs.agent.context_messages`: how many messages of people and answers of the agent a
+    /// model request carries (tool steps between them do not count). `None` = all.
+    pub fn context_messages(&self) -> Option<usize> {
+        let n = self.get_i64("hermes_rs.agent.context_messages")?;
+        usize::try_from(n).ok().filter(|n| *n > 0)
+    }
+
     /// `hermes_rs.gateway.operators.<platform>`: whether `user_id` may approve commands, pause and
     /// set the home channel there. A platform without an entry admits everyone; a value that is
     /// not a list admits nobody.

@@ -107,6 +107,18 @@ impl Agent {
         })
     }
 
+    /// The part of the transcript the model sees.
+    pub(crate) fn window(&self) -> &[Message] {
+        self.messages.get(self.window_start..).unwrap_or_default()
+    }
+
+    /// Start the window for a turn whose user message was just pushed.
+    pub(crate) fn move_window(&mut self) {
+        self.window_start = self
+            .context_messages
+            .map_or(0, |n| window_start(&self.messages, n));
+    }
+
     /// Re-point the turn's user index after a compaction rebuilt the list.
     pub(crate) fn reanchor_user(&self, user_text: &str) -> usize {
         self.messages
@@ -136,14 +148,14 @@ impl Agent {
         });
         self.flush().await;
         let system = self.system_prompt.clone().unwrap_or_default();
-        let mut input: Vec<Message> = Vec::with_capacity(self.messages.len() + 1);
+        let mut input: Vec<Message> = Vec::with_capacity(self.window().len() + 1);
         input.push(Message {
             role: "system".into(),
             content: Some(Value::String(system.clone())),
             ..Default::default()
         });
-        input.extend(self.messages.iter().cloned());
-        let before = compress::estimate_request_tokens(&system, &self.messages, &self.tool_defs);
+        input.extend(self.window().iter().cloned());
+        let before = compress::estimate_request_tokens(&system, self.window(), &self.tool_defs);
         let summarizer = self.summarizer();
         let today = chrono::Local::now().format("%Y-%m-%d").to_string();
         let req = compress::Request {
@@ -188,7 +200,7 @@ impl Agent {
             let commit = compress::store::Commit {
                 store,
                 session_id: self.session_id.clone(),
-                original_tokens: compress::estimate_messages_tokens(&self.messages),
+                original_tokens: compress::estimate_messages_tokens(self.window()),
                 in_place,
                 lock_holder: None,
                 watermark: None,
@@ -232,6 +244,7 @@ impl Agent {
             kind = "in_place";
         }
         self.flushed = self.messages.len();
+        self.window_start = 0; // only the window was compacted
         if let Some(c) = self.compressor.as_mut() {
             c.record_completed_compaction(outcome.used_fallback, outcome.feasibility_skip);
             if let Some(store) = self.store.clone() {
@@ -265,7 +278,7 @@ impl Agent {
     pub(crate) async fn preflight_compress_tokens(&mut self) -> bool {
         let est = compress::estimate_request_tokens(
             self.system_prompt.as_deref().unwrap_or(""),
-            &self.messages,
+            self.window(),
             &self.tool_defs,
         );
         let due = self
@@ -279,4 +292,28 @@ impl Agent {
     pub async fn compress(&mut self, focus: Option<&str>) -> bool {
         self.compress_now(focus, "manual").await
     }
+}
+
+/// Where the last `limit` chat messages begin. An answer never comes without its question, so the
+/// window always starts with a user message and tool calls keep their results.
+fn window_start(messages: &[Message], limit: usize) -> usize {
+    let chat = |m: &Message| {
+        m.role == "user"
+            || (m.role == "assistant"
+                && m.tool_calls.as_ref().is_none_or(|c| c.is_empty())
+                && !m.text().trim().is_empty())
+    };
+    let Some((start, _)) = messages
+        .iter()
+        .enumerate()
+        .rev()
+        .filter(|(_, m)| chat(m))
+        .nth(limit.max(1) - 1)
+    else {
+        return 0;
+    };
+    messages[..=start]
+        .iter()
+        .rposition(|m| m.role == "user")
+        .unwrap_or(0)
 }

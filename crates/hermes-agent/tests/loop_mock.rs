@@ -56,6 +56,13 @@ async fn text_turn_streams_and_persists() {
     assert_eq!(sessions, 1);
 }
 
+fn contents(req: &Value) -> Vec<String> {
+    req["messages"].as_array().unwrap()[1..]
+        .iter()
+        .map(|m| m["content"].as_str().unwrap_or("").to_string())
+        .collect()
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn parallel_tool_batch_keeps_call_order() {
     let home = tempfile::tempdir().unwrap();

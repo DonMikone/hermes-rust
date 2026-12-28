@@ -314,7 +314,7 @@ pub fn zai_coding_overload_retry_ceiling() -> u32 {
 
 /// `_parse_absolute_timestamp`: epoch seconds / epoch ms / ISO-8601 → epoch seconds.
 pub fn parse_absolute_timestamp(v: &Value) -> Option<f64> {
-    let from_num = |n: f64| (n > 0.0).then(|| if n > 1e12 { n / 1000.0 } else { n });
+    let from_num = |n: f64| (n > 0.0).then_some(if n > 1e12 { n / 1000.0 } else { n });
     match v {
         Value::Number(n) => from_num(n.as_f64()?),
         Value::String(s) => {

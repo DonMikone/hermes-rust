@@ -65,6 +65,7 @@ is a clear bug, the row becomes `skipped: upstream bug <path:line>`.
 |---|---|---|---|---|
 | System prompt builder (3 tiers, SOUL.md, context files) | done | `agent/system_prompt.py`, `agent/prompt_builder.py` | `crates/hermes-agent` | Go: done. Add context-file caps, platform hints, memory block per backend. |
 | Concise mode block after SOUL section (`hermes_rs.agent.concise`) | done | — | `crates/hermes-agent` | Rust-only. |
+| Context window in messages (`hermes_rs.agent.context_messages`) | done | — | `crates/hermes-agent/src/compaction.rs` | Rust-only; absent or 0 = everything. A request carries the last N messages of people and answers of the agent with the tool steps between them; the first answer keeps its question. The store keeps the whole chat, compression only looks at the window, and the memory review sees every turn since the last one. |
 | Agent loop: iterations, retries, interrupt, steer | done | `agent/conversation_loop.py`, `agent/interrupt_control.py` | `crates/hermes-agent` | Go: done. Add grace call, budget warnings, run budget, auto-recovery cycles, `redirect`. |
 | Tool batch planner (`_MAX_TOOL_WORKERS = 8`, path-scoped admission) | done | `agent/tool_dispatch_helpers.py`, `agent/tool_executor.py` | `crates/hermes-agent` | |
 | Observable tool-call event stream | done | `agent/stream_delivery.py`, `agent/tool_executor.py` | `crates/hermes-agent` | Go: done. Events map 1:1 to `tui_gateway/contracts/events.py`. |

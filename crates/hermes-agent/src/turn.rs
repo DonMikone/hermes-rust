@@ -406,6 +406,7 @@ impl Agent {
             .unwrap_or_else(|| text_of(&input.content));
         self.messages.push(user_msg);
         st.user_idx = self.messages.len() - 1;
+        self.move_window();
         self.user_turn_count += 1;
         let should_review_memory = self.tick_memory_nudge();
 
@@ -791,7 +792,7 @@ impl Agent {
             Some(e) => format!("{system}\n\n{e}"),
             None => system.clone(),
         };
-        let mut msgs = Vec::with_capacity(self.messages.len() + 1);
+        let mut msgs = Vec::with_capacity(self.window().len() + 1);
         if !api_system.is_empty() {
             msgs.push(Message {
                 role: "system".into(),
@@ -799,7 +800,7 @@ impl Agent {
                 ..Default::default()
             });
         }
-        msgs.extend(self.messages.iter().map(api_row));
+        msgs.extend(self.window().iter().map(api_row));
         if let Some(hint) = st.empty_hint
             && let Some(last) = msgs
                 .last_mut()
@@ -954,7 +955,7 @@ impl Agent {
     }
 
     fn classify(&self, err: &LlmError) -> ClassifiedError {
-        let approx = crate::compress::estimate_messages_tokens(&self.messages) as u64;
+        let approx = crate::compress::estimate_messages_tokens(self.window()) as u64;
         classify_llm(
             err,
             &ClassifyCtx {
@@ -963,7 +964,7 @@ impl Agent {
                 base_url: self.provider.base_url(),
                 approx_tokens: approx,
                 context_length: self.context_length.unwrap_or(200_000),
-                num_messages: self.messages.len(),
+                num_messages: self.window().len(),
             },
         )
     }
@@ -1639,7 +1640,7 @@ impl Agent {
         if self.compressor.is_some() {
             let est = crate::compress::estimate_request_tokens(
                 self.system_prompt.as_deref().unwrap_or(""),
-                &self.messages,
+                self.window(),
                 &self.tool_defs,
             );
             let est = est.max(self.usage.last_prompt_tokens as usize);
