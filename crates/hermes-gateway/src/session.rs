@@ -162,6 +162,19 @@ impl SessionSource {
         self.chat_type == "dm" || self.chat_type.is_empty()
     }
 
+    /// A Mattermost DM (Rust-only): replies come as threads, but it is one conversation with one
+    /// person. The thread only says where to post.
+    fn is_mattermost_dm(&self) -> bool {
+        self.platform == "mattermost" && self.is_dm()
+    }
+
+    /// The thread that separates this conversation from others in the same chat.
+    pub fn conversation_thread(&self) -> Option<&str> {
+        self.thread_id
+            .as_deref()
+            .filter(|t| !t.is_empty() && !self.is_mattermost_dm())
+    }
+
     fn participant(&self) -> Option<&str> {
         self.user_id_alt
             .as_deref()
@@ -188,18 +201,14 @@ pub fn build_session_key(
 ) -> String {
     let is_dm = source.is_dm();
     let chat_id = &source.chat_id;
-    let thread_id = source
-        .thread_id
-        .as_deref()
-        .filter(|s| !s.is_empty())
-        .or(if is_dm {
-            None
-        } else {
-            source
-                .prospective_thread_id
-                .as_deref()
-                .filter(|s| !s.is_empty())
-        });
+    let thread_id = source.conversation_thread().or(if is_dm {
+        None
+    } else {
+        source
+            .prospective_thread_id
+            .as_deref()
+            .filter(|s| !s.is_empty())
+    });
     let chat_type_slot =
         if thread_id.is_some() && source.thread_id.as_deref().is_none_or(str::is_empty) {
             "thread"
@@ -291,7 +300,8 @@ pub fn tag_safe_display_name(name: &str) -> String {
     cleaned.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// `[Name] text` in a shared session (`label_shared_sender`).
+/// `[Name] text` in a shared session (`label_shared_sender`). Rust-only: also in Mattermost DMs,
+/// where nothing else tells the agent who writes.
 pub fn label_shared_sender(
     source: &SessionSource,
     text: &str,
@@ -301,7 +311,9 @@ pub fn label_shared_sender(
     let Some(name) = source.user_name.as_deref().filter(|n| !n.is_empty()) else {
         return text.to_string();
     };
-    if !is_shared_multi_user_session(source, group_sessions_per_user, thread_sessions_per_user) {
+    if !source.is_mattermost_dm()
+        && !is_shared_multi_user_session(source, group_sessions_per_user, thread_sessions_per_user)
+    {
         return text.to_string();
     }
     let mut name = tag_safe_display_name(name);
@@ -575,6 +587,29 @@ mod tests {
             build_session_key(&s, true, false, None),
             "agent:main:discord:thread:55:66"
         );
+    }
+
+    #[test]
+    fn mattermost_dm_is_one_conversation_with_a_known_person() {
+        let key = |ty: &str, thread| {
+            build_session_key(
+                &src("mattermost", "c", ty, Some("u"), thread),
+                true,
+                false,
+                None,
+            )
+        };
+        assert_eq!(key("dm", None), "agent:main:mattermost:dm:c");
+        assert_eq!(key("dm", Some("t1")), key("dm", None));
+        assert_eq!(
+            key("channel", Some("t1")),
+            "agent:main:mattermost:channel:c:t1"
+        );
+        let mut s = src("mattermost", "c", "dm", Some("u"), Some("t1"));
+        s.user_name = Some("mike".into());
+        assert_eq!(label_shared_sender(&s, "hi", true, false), "[mike] hi");
+        s.platform = "telegram".into();
+        assert_eq!(label_shared_sender(&s, "hi", true, false), "hi");
     }
 
     #[test]

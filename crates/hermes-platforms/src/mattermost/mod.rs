@@ -99,9 +99,17 @@ struct State {
     threads: HashMap<String, bool>,
     /// Post id → prompt that is answered by a reaction.
     cards: HashMap<String, Card>,
-    /// Running turns by channel and thread.
-    working: HashMap<(String, Option<String>), Working>,
+    /// Running turns by conversation.
+    working: HashMap<Conversation, Working>,
     fatal: Option<String>,
+}
+
+/// Channel and, where it separates conversations, thread.
+type Conversation = (String, Option<String>);
+
+fn conversation(source: &SessionSource) -> Conversation {
+    let thread = source.conversation_thread().map(String::from);
+    (source.chat_id.clone(), thread)
 }
 
 #[derive(Default)]
@@ -708,9 +716,8 @@ impl Inner {
 
     /// Starts or stops the typing of the running turn of a conversation.
     fn set_typing(self: &Arc<Self>, source: &SessionSource, on: bool) {
-        let key = (source.chat_id.clone(), source.thread_id.clone());
         let mut st = self.st.lock().unwrap();
-        let Some(w) = st.working.get_mut(&key) else {
+        let Some(w) = st.working.get_mut(&conversation(source)) else {
             return;
         };
         if let Some(t) = w.typing.take() {
@@ -718,9 +725,10 @@ impl Inner {
         }
         if on {
             let me = self.clone();
+            let (channel, root) = (source.chat_id.clone(), source.thread_id.clone());
             w.typing = Some(tokio::spawn(async move {
                 for _ in 0..TYPING_MAX {
-                    me.typing(&key.0, key.1.as_deref()).await;
+                    me.typing(&channel, root.as_deref()).await;
                     tokio::time::sleep(TYPING_INTERVAL).await;
                 }
             }));
@@ -728,7 +736,7 @@ impl Inner {
     }
 
     async fn start_working(self: &Arc<Self>, ev: &MessageEvent) {
-        let key = (ev.source.chat_id.clone(), ev.source.thread_id.clone());
+        let key = conversation(&ev.source);
         let marked = self
             .st
             .lock()
@@ -757,7 +765,7 @@ impl Inner {
     }
 
     /// The turn may have started with an earlier message than the latest one of the source.
-    async fn stop_working(&self, key: &(String, Option<String>)) {
+    async fn stop_working(&self, key: &Conversation) {
         let working = self.st.lock().unwrap().working.remove(key);
         if let Some(post_id) = working.and_then(|mut w| w.post_id.take()) {
             let (bot_id, _) = self.bot();
@@ -958,7 +966,7 @@ impl Inner {
             }
         }
         let mut thread_id = Some(get(&post, "root_id")).filter(|r| !r.is_empty());
-        if thread_id.is_none() && self.reply_mode == "thread" && !is_dm && !post_id.is_empty() {
+        if thread_id.is_none() && self.reply_mode == "thread" && !post_id.is_empty() {
             thread_id = Some(post_id.clone());
         }
         if text.starts_with(char::is_whitespace) && text.trim_start().starts_with('/') {
@@ -1400,10 +1408,7 @@ impl PlatformAdapter for MattermostAdapter {
         ev: &'a MessageEvent,
         _outcome: ProcessingOutcome,
     ) -> BoxFut<'a, ()> {
-        Box::pin(async move {
-            let key = (ev.source.chat_id.clone(), ev.source.thread_id.clone());
-            self.inner.stop_working(&key).await
-        })
+        Box::pin(async move { self.inner.stop_working(&conversation(&ev.source)).await })
     }
 }
 

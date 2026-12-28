@@ -301,6 +301,35 @@ async fn channel_gating_mentions_free_and_allowed_channels() {
     h.adapter.disconnect().await;
 }
 
+#[tokio::test]
+async fn dm_answers_in_the_thread_of_the_message() {
+    let mut h = setup(json!({"reply_mode": "thread"}), &[]).await;
+    post(&mut h, "D", p("p1", "dm1", "alice", "hello")).await;
+    let first = message(&mut h).await;
+    let mut second = p("p2", "dm1", "alice", "and more");
+    second["root_id"] = json!("p1");
+    post(&mut h, "D", second).await;
+    let second = message(&mut h).await;
+    for m in [&first, &second] {
+        assert_eq!(m.source.thread_id.as_deref(), Some("p1"));
+        assert_eq!(m.source.conversation_thread(), None);
+    }
+
+    // A message in another thread ends the mark of the turn it interrupts.
+    h.adapter.on_processing_start(&first).await;
+    let mut other = first.clone();
+    other.message_id = Some("p9".into());
+    other.source.thread_id = Some("p9".into());
+    h.adapter
+        .on_processing_complete(&other, ProcessingOutcome::Cancelled)
+        .await;
+    assert_eq!(
+        h.fake.calls("DELETE", "users/bot1/posts/")[0].0,
+        "users/bot1/posts/p1/reactions/eyes"
+    );
+    h.adapter.disconnect().await;
+}
+
 fn reply(id: &str, root: &str, msg: &str) -> Value {
     let mut v = p(id, "c1", "alice", msg);
     v["root_id"] = json!(root);

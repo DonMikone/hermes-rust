@@ -997,7 +997,7 @@ impl Messaging {
                         .chat_name
                         .clone()
                         .unwrap_or_else(|| ev.source.chat_id.clone()),
-                    thread_id: ev.source.thread_id.clone(),
+                    thread_id: ev.source.conversation_thread().map(str::to_string),
                     user_id: ev.source.user_id.clone(),
                     scope_id: ev.source.scope_id.clone(),
                 };
