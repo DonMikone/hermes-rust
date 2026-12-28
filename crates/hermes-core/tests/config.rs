@@ -850,6 +850,7 @@ fn set_unknown_keys_warn_and_wrong_prefix_is_refused() {
     assert!(config::validate_config_key("stt.provider").0);
     assert!(config::validate_config_key("moa.presets.review.aggregator.model").0);
     assert!(config::validate_config_key("hermes_rs.webui.port").0);
+    assert!(config::validate_config_key("hermes_rs.gateway.operators.mattermost").0);
 }
 
 #[test]
@@ -1007,6 +1008,33 @@ fn hermes_rs_getters_have_defaults_and_validate() {
         json!({"agent": {"concise": true}})
     );
     assert!(config::load(h.path()).unwrap().config.concise());
+}
+
+#[test]
+fn gateway_operators_restrict_only_listed_platforms() {
+    let h = home();
+    let load = || config::load(h.path()).unwrap().config;
+    assert!(load().is_gateway_operator("telegram", Some("1")));
+    assert!(load().is_gateway_operator("telegram", None));
+    // an empty list survives saving: it locks the platform, unlike a missing entry
+    set(h.path(), "hermes_rs.gateway.operators.telegram", "[]");
+    assert_eq!(
+        saved(h.path())["hermes_rs"],
+        json!({"gateway": {"operators": {"telegram": []}}})
+    );
+    assert!(!load().is_gateway_operator("telegram", Some("1")));
+    assert!(load().is_gateway_operator("mattermost", Some("1")));
+    write_cfg(
+        h.path(),
+        "hermes_rs:\n  gateway:\n    operators:\n      telegram: [42, abc]\n      slack: U1\n",
+    );
+    let c = load();
+    assert!(c.is_gateway_operator("telegram", Some("42")));
+    assert!(c.is_gateway_operator("telegram", Some("abc")));
+    assert!(!c.is_gateway_operator("telegram", Some("4")));
+    assert!(!c.is_gateway_operator("telegram", Some("")));
+    assert!(!c.is_gateway_operator("telegram", None));
+    assert!(!c.is_gateway_operator("slack", Some("U1")), "not a list");
 }
 
 #[test]

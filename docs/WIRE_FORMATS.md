@@ -57,7 +57,7 @@ and updated to the pin.
 | `cron` | 1742 | Delivery, quotas, retention. |
 | `gateway`, `streaming` | 2051, 2198 | Incl. `multiplex_profiles`. |
 | `mcp_servers` | not in defaults | `{<name>: {command, args, env, url, headers, sampling, …}}`. |
-| `hermes_rs` | Rust-only | `webui`, `memory`, `agent.concise`, `stt.quant`. |
+| `hermes_rs` | Rust-only | `webui`, `memory`, `agent.concise`, `stt.quant`, `gateway.operators`. |
 
 ## 3. `.env`
 

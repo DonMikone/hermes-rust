@@ -796,6 +796,9 @@ gateway:
     paused: "⏸️ Pausiert{suffix}. Neue Cron-/Kanban-/Gateway-Arbeit wird zurückgehalten; laufende Arbeit wird normal abgeschlossen. Verwenden Sie `/pause off` zum Fortsetzen."
     notice: "⏸️ Hermes ist pausiert{suffix}. Neue Arbeit wird zurückgehalten; mit `hermes resume` geht es weiter."
     notice_reason: " ({reason})"
+  operator:
+    denied: "Das darf hier nur eine verantwortliche Person."
+    waiting: "Ich warte auf eine Freigabe durch eine verantwortliche Person."
   email:
     inbox_header: "[E-Mail von {from} · Betreff: {subject} · Absender verifiziert: {verified}]"
     verified_yes: "ja"

@@ -37,6 +37,8 @@ static DEFAULTS: LazyLock<Value> = LazyLock::new(|| {
         "memory": {"backend": "builtin", "article_char_limit": 8000},
         "agent": {"concise": false},
         "stt": {"quant": "Q8_0"},
+        // platform -> [user_id]; a missing platform means "everyone"
+        "gateway": {"operators": {}},
     });
     d
 });
@@ -132,6 +134,28 @@ impl Config {
     /// `hermes_rs.agent.concise` (default false).
     pub fn concise(&self) -> bool {
         self.get_bool("hermes_rs.agent.concise").unwrap_or(false)
+    }
+
+    /// `hermes_rs.gateway.operators.<platform>`: whether `user_id` may approve commands, pause and
+    /// set the home channel there. A platform without an entry admits everyone; a value that is
+    /// not a list admits nobody.
+    pub fn is_gateway_operator(&self, platform: &str, user_id: Option<&str>) -> bool {
+        let Some(entry) = self
+            .get("hermes_rs.gateway.operators")
+            .and_then(|o| o.get(platform))
+        else {
+            return true;
+        };
+        let user = user_id.unwrap_or_default().trim();
+        !user.is_empty()
+            && entry.as_array().is_some_and(|ids| {
+                ids.iter().any(|id| match id {
+                    Value::String(s) => s == user,
+                    // unquoted numeric IDs (Telegram, Discord)
+                    Value::Number(n) => n.to_string() == user,
+                    _ => false,
+                })
+            })
     }
 
     /// `hermes_rs.stt.quant` (default `Q8_0`); unknown values list the valid ones.

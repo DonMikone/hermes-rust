@@ -841,6 +841,13 @@ impl Messaging {
             .get(key)
             .and_then(|e| self.authority.find_session(&e.session_id));
         let trigger = format!("/{cmd}");
+        if matches!(cmd, "approve" | "deny" | "pause" | "sethome")
+            && !self.is_operator(&ev.source.platform, ev.source.user_id.as_deref())
+        {
+            let t = self.t("gateway.operator.denied", &[]);
+            self.say(ev, &t).await;
+            return true;
+        }
         match cmd {
             _ if self
                 .gw
@@ -1058,6 +1065,14 @@ impl Messaging {
                 else {
                     return InteractionReply::default();
                 };
+                // `agent:<profile>:<platform>:…` (`build_session_key`)
+                let platform = session_key.split(':').nth(2).unwrap_or_default();
+                if !self.is_operator(platform, Some(&actor_id)) {
+                    return InteractionReply {
+                        refusal: Some(self.t("gateway.operator.denied", &[])),
+                        ..Default::default()
+                    };
+                }
                 if let Some(refusal) = self.answer_refusal(&live, &actor_id) {
                     return InteractionReply {
                         refusal: Some(refusal),
@@ -1142,6 +1157,13 @@ impl Messaging {
             }
             Interaction::SlashConfirm { .. } => InteractionReply::default(),
         }
+    }
+
+    /// `hermes_rs.gateway.operators` (Rust-only) for a sender on `source_platform`.
+    fn is_operator(&self, source_platform: &str, user_id: Option<&str>) -> bool {
+        self.authority
+            .config
+            .is_gateway_operator(source_platform, user_id)
     }
 
     /// `approval_actor._refusal` (approval_actor.py:63-97): `approvers: ["*"]` (the default)
@@ -1245,6 +1267,12 @@ impl Messaging {
     }
 
     async fn send_approval(&self, route: &Route, p: &Value) {
+        let source = &route.event.source;
+        if !self.is_operator(&source.platform, source.user_id.as_deref()) {
+            let text = self.t("gateway.operator.waiting", &[]);
+            self.say(&route.event, &text).await;
+            return;
+        }
         let choices = str_list(&p["choices"]);
         let command = p["command"].as_str().unwrap_or("").to_string();
         let description = p["description"].as_str().unwrap_or("").to_string();

@@ -437,3 +437,179 @@ fn block_on_reply(
 ) -> hermes_gateway::platform::InteractionReply {
     tokio::task::block_in_place(|| tokio::runtime::Handle::current().block_on(rx)).unwrap()
 }
+
+type Running = (
+    Arc<Fake>,
+    tokio::sync::oneshot::Sender<()>,
+    tokio::task::JoinHandle<Result<i32, hermes_gateway::runtime::StartError>>,
+);
+
+/// Gateway on `home` with users 1-3 admitted and the given `hermes_rs.gateway.operators`.
+async fn start_with_operators(home: &std::path::Path, operators: &str) -> Running {
+    std::fs::write(home.join(".env"), "TELEGRAM_ALLOWED_USERS=1,2,3\n").unwrap();
+    std::fs::write(
+        home.join("config.yaml"),
+        format!("hermes_rs:\n  gateway:\n    operators: {operators}\n"),
+    )
+    .unwrap();
+    let config = Arc::new(hermes_core::Config::load(home).unwrap());
+    let gateway = GatewayConfig::load(home, &config, &[]);
+    let fake = Arc::new(Fake::default());
+    let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
+    let opts = RunOptions {
+        home: home.to_path_buf(),
+        config,
+        gateway,
+        factory: factory(),
+        replace: false,
+        idle_exit: false,
+        sessions_only: false,
+        services: Vec::new(),
+    };
+    let adapters: Vec<Arc<dyn PlatformAdapter>> = vec![fake.clone()];
+    let run = tokio::spawn(run_gateway(opts, adapters, async move {
+        let _ = stop_rx.await;
+        Shutdown::Interrupt
+    }));
+    for _ in 0..200 {
+        if fake.sink.lock().unwrap().is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    (fake, stop_tx, run)
+}
+
+impl Fake {
+    /// A message in the thread `t` of group `g`, whose session all users share.
+    fn inject_shared(&self, user: &str, text: &str) {
+        let mut src = SessionSource::new("telegram", "g", "group");
+        src.user_id = Some(user.into());
+        src.thread_id = Some("t".into());
+        let ev = MessageEvent {
+            text: text.into(),
+            source: src,
+            ..Default::default()
+        };
+        let sink = self.sink.lock().unwrap().clone().expect("connected");
+        sink.send(Inbound::Message(ev)).unwrap();
+    }
+
+    fn count(&self, needle: &str) -> usize {
+        let sent = self.sent.lock().unwrap();
+        sent.iter().filter(|(_, t)| t.contains(needle)).count()
+    }
+
+    async fn wait_count(&self, needle: &str, n: usize) {
+        for _ in 0..200 {
+            if self.count(needle) >= n {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        panic!("not {n}x {needle:?}; sent: {:?}", self.sent.lock().unwrap());
+    }
+
+    /// `user` taps "once" on the open approval of the shared thread.
+    async fn tap(&self, user: &str) -> hermes_gateway::platform::InteractionReply {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let i = hermes_gateway::platform::Interaction::Approval {
+            request_id: None,
+            session_key: "agent:main:telegram:group:g:t".into(),
+            choice: "once".into(),
+            actor_id: user.into(),
+            user_name: user.into(),
+        };
+        let sink = self.sink.lock().unwrap().clone().expect("connected");
+        sink.send(Inbound::Interaction(i, tx)).unwrap();
+        rx.await.unwrap()
+    }
+}
+
+const DENIED: &str = "Only an operator may do this here.";
+const WAITING: &str = "I am waiting for approval by an operator.";
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn only_listed_operators_may_approve_pause_and_sethome() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().canonicalize().unwrap();
+    let (fake, stop_tx, run) = start_with_operators(&home, "{telegram: ['2']}").await;
+
+    // The requester is no operator: a notice without the command or any choices.
+    fake.inject_shared("1", "rm -rf x");
+    fake.wait_for("g", WAITING).await;
+    assert_eq!(fake.count("rm -rf x") + fake.count("/approve"), 0);
+
+    for (n, cmd) in ["/approve", "/deny", "/pause", "/sethome"]
+        .iter()
+        .enumerate()
+    {
+        fake.inject_shared("1", cmd);
+        fake.wait_count(DENIED, n + 1).await;
+    }
+    assert!(!home.join("ESTOP").exists());
+    assert!(
+        !std::fs::read_to_string(home.join(".env"))
+            .unwrap()
+            .contains("HOME_CHANNEL")
+    );
+    let tapped = fake.tap("1").await;
+    assert_eq!(tapped.refusal.as_deref(), Some(DENIED));
+    assert_eq!(tapped.resolved, 0);
+    assert_eq!(fake.count("approval="), 0, "the prompt stays open");
+
+    // The operator answers the same prompt, typed.
+    fake.inject_shared("2", "/approve");
+    fake.wait_for("g", "approval=once").await;
+
+    // An operator's own turn gets the full prompt and may be answered by button.
+    fake.inject_shared("2", "rm y");
+    fake.wait_for("g", "needs your OK").await;
+    let tapped = fake.tap("2").await;
+    assert!(tapped.refusal.is_none());
+    assert_eq!(tapped.resolved, 1);
+    fake.wait_count("approval=once", 2).await;
+    fake.inject_shared("2", "/pause");
+    fake.wait_for("g", "Paused").await;
+    assert!(home.join("ESTOP").exists());
+
+    stop_tx.send(()).unwrap();
+    let _ = tokio::time::timeout(Duration::from_secs(10), run).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn empty_operator_list_locks_everyone_out() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().canonicalize().unwrap();
+    let (fake, stop_tx, run) = start_with_operators(&home, "{telegram: []}").await;
+    fake.inject_shared("1", "rm -rf x");
+    fake.wait_for("g", WAITING).await;
+    for (n, user) in ["1", "2"].iter().enumerate() {
+        fake.inject_shared(user, "/approve all");
+        fake.wait_count(DENIED, n + 1).await;
+        assert_eq!(fake.tap(user).await.resolved, 0);
+    }
+    assert_eq!(fake.count("approval="), 0);
+    stop_tx.send(()).unwrap();
+    let _ = tokio::time::timeout(Duration::from_secs(10), run).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn platform_without_operator_entry_is_unrestricted() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().canonicalize().unwrap();
+    let (fake, stop_tx, run) = start_with_operators(&home, "{mattermost: []}").await;
+    fake.inject_shared("1", "rm -rf x");
+    fake.wait_for("g", "rm -rf x").await;
+    assert_eq!(fake.tap("3").await.resolved, 1);
+    fake.wait_for("g", "approval=once").await;
+    fake.inject_shared("1", "rm y");
+    fake.wait_count("needs your OK", 2).await;
+    fake.inject_shared("3", "/approve");
+    fake.wait_count("approval=once", 2).await;
+    fake.inject_shared("3", "/pause");
+    fake.wait_for("g", "Paused").await;
+    assert_eq!(fake.count(DENIED) + fake.count(WAITING), 0);
+    stop_tx.send(()).unwrap();
+    let _ = tokio::time::timeout(Duration::from_secs(10), run).await;
+}

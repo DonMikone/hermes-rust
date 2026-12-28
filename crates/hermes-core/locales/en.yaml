@@ -805,6 +805,9 @@ gateway:
     paused: "⏸️ Paused{suffix}. New cron/kanban/gateway work is on hold; in-flight work finishes normally. Use `/pause off` to resume."
     notice: "⏸️ Hermes is paused{suffix}. New work is on hold; run `hermes resume` to pick things back up."
     notice_reason: " ({reason})"
+  operator:
+    denied: "Only an operator may do this here."
+    waiting: "I am waiting for approval by an operator."
   email:
     inbox_header: "[Email from {from} · Subject: {subject} · Sender verified: {verified}]"
     verified_yes: "yes"

@@ -508,6 +508,7 @@ hermes_rs:
   memory: {backend: builtin, article_char_limit: 8000}   # builtin | okf | sqlite
   agent: {concise: false}      # kurze, präzise Antworten in der Sprache des Nutzers
   stt: {quant: Q8_0}           # Q4_K_M | Q5_K_M | Q6_K | Q8_0 | F16 | BF16
+  gateway: {operators: {}}     # {telegram: ["123"]}: nur diese Nutzer dürfen approve, deny, pause, sethome
 ```
 
 ```sh

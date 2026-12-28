@@ -8,6 +8,8 @@ use serde_json::Value;
 const RUST_ONLY_KEYS: &[&str] = &[
     "gateway.pause.notice",
     "gateway.pause.notice_reason",
+    "gateway.operator.denied",
+    "gateway.operator.waiting",
     "gateway.email.inbox_header",
     "gateway.email.verified_yes",
     "gateway.email.verified_no",
