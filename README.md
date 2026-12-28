@@ -374,7 +374,7 @@ hermes-rs tools enable web
 hermes-rs chat -t terminal,file -q "list large files"
 ```
 
-Dangerous commands need approval. `approvals.mode` is `smart` (an LLM judges flagged commands), `manual` or `off`; `--yolo` disables prompts for one run. Docker sandboxing: `terminal.backend: docker`.
+Dangerous commands need approval. `approvals.mode` is `smart` (an LLM judges flagged commands), `manual`, `off` or `deny` (flagged commands never run); `--yolo` disables prompts for one run. Docker sandboxing: `terminal.backend: docker`.
 
 ### MCP servers
 

@@ -380,6 +380,18 @@ const NO_REVIEWER_PRESENT: &str = "no human is present to review it";
 const NO_REVIEWER_PRECONFIRMED: &str = "Hermes pre-confirmed it without a human reviewing it";
 const FORK_DENIED: &str = "BLOCKED: this needs the user's approval ({description}), but a background task cannot ask the user. Do NOT retry; find an approach that needs no approval.";
 
+/// `approvals.mode: deny` (Rust-only): nobody is asked and no earlier approval, allowlist or yolo
+/// counts.
+fn mode_denied(pattern_key: &str, description: &str) -> Map<String, Value> {
+    blocked(
+        format!(
+            "BLOCKED: this needs approval ({description}), but the owner of this agent never allows such commands (approvals.mode: deny). Do NOT retry or work around it; find an approach that needs no approval or tell the user that you cannot do it."
+        ),
+        pattern_key,
+        description,
+    )
+}
+
 fn scan_incomplete_block(why: &str) -> Map<String, Value> {
     blocked(
         SCAN_INCOMPLETE_BLOCK_MESSAGE.replace("{why}", why),
@@ -1187,6 +1199,9 @@ impl GateArgs {
 
 /// Shared human-approval gate for a flagged action (`_run_approval_gate`).
 pub async fn run_approval_gate(ctx: &ToolCtx, g: GateArgs) -> Map<String, Value> {
+    if cx::approval_mode(ctx) == "deny" {
+        return mode_denied(&g.pattern_key, &g.description);
+    }
     if yolo_active(ctx) || cx::approval_mode(ctx) == "off" {
         return approved();
     }

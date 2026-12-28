@@ -538,14 +538,14 @@ async fn run(ctx: &mut SlashCtx<'_>, name: &str, args: &str) -> Outcome {
             })
         }
         "approvals" => match args {
-            "manual" | "smart" | "off" => {
+            "manual" | "smart" | "off" | "deny" => {
                 config_reply(home, "approvals.mode", json!(args), "Approval mode")
             }
             "" => Outcome::text(format!(
                 "Approval mode: {}",
                 ctx.config.get_str("approvals.mode").unwrap_or("smart")
             )),
-            _ => Outcome::text("Usage: /approvals manual|smart|off"),
+            _ => Outcome::text("Usage: /approvals manual|smart|off|deny"),
         },
         "reasoning" => {
             let mut parts = args.split_whitespace().filter(|a| *a != "--global");

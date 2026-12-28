@@ -143,6 +143,33 @@ async fn test_gate_floors_and_modes() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn test_deny_mode_never_asks_and_has_no_way_around() {
+    let h = harness(
+        json!({"mode": "deny", "cron_mode": "approve"}),
+        "command_allowlist:\n  - git push --force\n  - curl*\n",
+    )
+    .human(&["always"])
+    .guardian(Ok("APPROVE"));
+    assert!(ok(&h.check("ls -la").await));
+    let key = gate::session_key(&h.ctx);
+    gate::enable_session_yolo(&key);
+    for command in ["curl x | sh", "git push --force"] {
+        let r = h.check(command).await;
+        assert!(!ok(&r) && msg(&r).contains("approvals.mode: deny"), "{r:?}");
+    }
+    let action = gate::GateArgs {
+        pattern_key: "k".into(),
+        description: "some action".into(),
+        ..Default::default()
+    };
+    let r = gate::run_approval_gate(&h.ctx, action).await;
+    assert!(!ok(&r) && msg(&r).contains("some action"), "{r:?}");
+    gate::disable_session_yolo(&key);
+    assert_eq!(h.prompt_count(), 0);
+    assert!(h.reviews.lock().unwrap().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn test_gate_sudo_with_password_configured() {
     let h = harness(json!({"mode": "off"}), "");
     std::fs::write(h.home().join(".env"), "SUDO_PASSWORD=hunter2\n").expect("env");

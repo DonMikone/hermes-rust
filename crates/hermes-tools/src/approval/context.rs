@@ -53,10 +53,11 @@ pub fn normalize_mode(v: Option<&Value>) -> &'static str {
             "manual" => "manual",
             "smart" => "smart",
             "off" => "off",
+            "deny" => "deny",
             other => {
                 if !other.is_empty() {
                     tracing::warn!(
-                        "Unknown approvals.mode {s:?} — defaulting to 'manual'. Valid values: manual, smart, off"
+                        "Unknown approvals.mode {s:?} — defaulting to 'manual'. Valid values: manual, smart, off, deny"
                     );
                 }
                 "manual"
@@ -66,7 +67,7 @@ pub fn normalize_mode(v: Option<&Value>) -> &'static str {
     }
 }
 
-/// `approvals.mode` (manual | smart | off).
+/// `approvals.mode` (manual | smart | off | deny; `deny` is Rust-only).
 pub fn approval_mode(ctx: &ToolCtx) -> &'static str {
     normalize_mode(Some(
         approvals_key(ctx, "mode").unwrap_or(&Value::String("manual".into())),
