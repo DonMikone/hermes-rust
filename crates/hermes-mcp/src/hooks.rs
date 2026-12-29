@@ -114,4 +114,7 @@ pub struct CallContext {
     pub progress: Option<ProgressFn>,
     /// No user can answer (cron, unattended runs): elicitation declines without prompting.
     pub unattended: bool,
+    /// The conversation of this call, sent as `_meta` [`crate::META_SESSION`] to servers with
+    /// `session_meta: true`.
+    pub session: Option<Value>,
 }

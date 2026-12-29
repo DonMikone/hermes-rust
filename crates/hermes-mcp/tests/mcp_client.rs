@@ -146,6 +146,65 @@ async fn streamable_http_with_headers() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn only_a_server_that_may_learns_the_conversation() {
+    let srv = HttpServer::start(HttpState::default()).await;
+    let home = tempfile::tempdir().unwrap();
+    let m = McpManager::new(options(home.path(), &Waits::new()));
+    m.discover(&config(json!({
+        "own": {"url": srv.url, "session_meta": true},
+        "foreign": {"url": srv.url},
+    })))
+    .await;
+    assert!(m.wants_session("mcp__own__echo") && !m.wants_session("mcp__foreign__echo"));
+    let ctx = hermes_mcp::CallContext {
+        session: Some(json!({"id": "s1", "key": "k"})),
+        ..Default::default()
+    };
+    for tool in ["mcp__own__echo", "mcp__foreign__echo"] {
+        m.call(tool, json!({"text": "x"}), &ctx).await.unwrap();
+    }
+    let seen = srv.with(|st| st.tool_params_seen.clone());
+    assert_eq!(
+        seen[0]["_meta"][hermes_mcp::META_SESSION],
+        json!({"id": "s1", "key": "k"})
+    );
+    assert!(!seen[1].to_string().contains("s1"), "{}", seen[1]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_abandoned_call_is_cancelled_on_the_server() {
+    let srv = HttpServer::start(HttpState::default()).await;
+    let home = tempfile::tempdir().unwrap();
+    let m = McpManager::new(options(home.path(), &Waits::new()));
+    m.discover(&config(json!({"web": {"url": srv.url}}))).await;
+    call(&m, "mcp__web__echo", json!({"text": "x"}))
+        .await
+        .unwrap();
+    let hanging = call(&m, "mcp__web__echo", json!({"text": "hang"}));
+    assert!(
+        tokio::time::timeout(Duration::from_millis(300), hanging)
+            .await
+            .is_err()
+    );
+    for _ in 0..100 {
+        let cancelled = srv.with(|st| {
+            st.notifications_seen
+                .iter()
+                .filter(|n| n["method"] == "notifications/cancelled")
+                .cloned()
+                .collect::<Vec<_>>()
+        });
+        if !cancelled.is_empty() {
+            assert_eq!(cancelled.len(), 1, "the finished call is not cancelled");
+            assert!(cancelled[0]["params"]["requestId"].is_u64());
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("no notifications/cancelled");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn unreachable_server_is_skipped() {
     let home = tempfile::tempdir().unwrap();
     let m = McpManager::new(options(home.path(), &Waits::new()));

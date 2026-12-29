@@ -41,4 +41,5 @@ pub use schema::{
 };
 pub use security::validate_mcp_server_entry;
 pub use server::Sleeper;
+pub use session::META_SESSION;
 pub use transport::{stderr_log_path, tail_server_stderr};

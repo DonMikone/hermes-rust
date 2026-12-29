@@ -77,6 +77,39 @@ pub(crate) struct Session {
     pub(crate) client_caps: Value,
 }
 
+/// `_meta` key naming the conversation a tool call comes from: `{"id", "source", "key"}`.
+pub const META_SESSION: &str = "hermes-agent/session";
+
+/// Tells an HTTP server that nobody waits for a tool call any more (the turn was interrupted).
+/// Without it the server keeps working on an answer that is thrown away.
+struct Abandoned<'a> {
+    session: &'a Session,
+    id: u64,
+    key: &'a str,
+    armed: bool,
+}
+
+impl Drop for Abandoned<'_> {
+    fn drop(&mut self) {
+        if !self.armed {
+            return;
+        }
+        let s = self.session;
+        s.pending.lock().expect("pending").remove(self.key);
+        s.progress.lock().expect("progress").remove(self.key);
+        if let Transport::Http(t) = &s.transport
+            && !s.is_modern()
+            && tokio::runtime::Handle::try_current().is_ok()
+        {
+            t.clone().send(
+                json!({"jsonrpc": "2.0", "method": "notifications/cancelled",
+                    "params": {"requestId": self.id, "reason": "interrupted"}}),
+                s.stamp_headers(None, None),
+            );
+        }
+    }
+}
+
 fn id_key(id: &Value) -> String {
     match id {
         Value::String(s) => format!("s:{s}"),
@@ -342,7 +375,15 @@ impl Session {
             cleanup();
             return Err(e);
         }
-        let out = match tokio::time::timeout(timeout, rx).await {
+        let mut guard = Abandoned {
+            session: self,
+            id,
+            key: &key,
+            armed: method == "tools/call",
+        };
+        let out = tokio::time::timeout(timeout, rx).await;
+        guard.armed = false;
+        let out = match out {
             Ok(Ok(result)) => result,
             Ok(Err(_)) => Err(McpError::Closed("Connection closed".into())),
             Err(_) => {

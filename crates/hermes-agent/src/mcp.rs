@@ -7,7 +7,7 @@ use hermes_mcp::{
     CallContext, McpManager, SamplingFn, SamplingRequest, SamplingResponse, SamplingToolCall,
 };
 use hermes_tools::{DynamicTool, Registry};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -22,6 +22,7 @@ pub fn register_tools(registry: &Registry, mcp: &Arc<McpManager>) {
                 let cc = CallContext {
                     session_key: ctx.session_id.clone(),
                     unattended: ctx.unattended.is_some(),
+                    session: m.wants_session(&name).then(|| conversation(&ctx)),
                     ..Default::default()
                 };
                 // `Err` already is the JSON `{"error": …}` body the model should see.
@@ -41,6 +42,21 @@ pub fn register_tools(registry: &Registry, mcp: &Arc<McpManager>) {
         }
         registry.register_toolset_alias(&t.server, &t.toolset);
     }
+}
+
+/// What a server with `session_meta: true` learns about the conversation of a call: the stored
+/// session, where it came from and, for messaging, its routing key.
+fn conversation(ctx: &hermes_tools::ToolCtx) -> Value {
+    let row = ctx
+        .store
+        .as_ref()
+        .and_then(|s| s.get_session(&ctx.session_id).ok().flatten());
+    let col = |k: &str| row.as_ref().and_then(|r| r.get(k)).cloned();
+    json!({
+        "id": ctx.session_id,
+        "source": col("source").unwrap_or_else(|| ctx.platform.clone().into()),
+        "key": col("session_key").unwrap_or_default(),
+    })
 }
 
 /// `sampling/createMessage` through `auxiliary.mcp` routing (the server's model hint wins).

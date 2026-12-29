@@ -358,6 +358,9 @@ pub struct HttpState {
     /// `Mcp-Protocol-Version` header of every POST that carried one.
     pub header_versions_seen: Vec<String>,
     pub methods_seen: Vec<String>,
+    pub notifications_seen: Vec<Value>,
+    /// `params` of every `tools/call`.
+    pub tool_params_seen: Vec<Value>,
     pub events_seen: Vec<(String, Value)>,
     pub sse: HashMap<String, mpsc::UnboundedSender<Value>>,
     pub next: u64,
@@ -538,6 +541,11 @@ async fn mcp_post(State(state): State<Shared>, headers: HeaderMap, body: Bytes) 
         )
             .into_response();
     }
+    if serde_json::from_slice::<Value>(&body)
+        .is_ok_and(|m| m["params"]["arguments"]["text"] == "hang")
+    {
+        return std::future::pending().await;
+    }
     let mut st = state.lock().expect("state");
     let auth = headers
         .get("authorization")
@@ -568,7 +576,11 @@ async fn mcp_post(State(state): State<Shared>, headers: HeaderMap, body: Bytes) 
     let Ok(msg) = serde_json::from_slice::<Value>(&body) else {
         return StatusCode::BAD_REQUEST.into_response();
     };
+    if msg["method"] == "tools/call" {
+        st.tool_params_seen.push(msg["params"].clone());
+    }
     let Some(id) = msg.get("id").cloned() else {
+        st.notifications_seen.push(msg);
         return StatusCode::ACCEPTED.into_response();
     };
     if msg.get("method").is_none() {

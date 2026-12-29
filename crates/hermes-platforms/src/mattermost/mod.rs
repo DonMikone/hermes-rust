@@ -504,7 +504,8 @@ impl Inner {
     }
 
     /// Whether a post without a mention continues a conversation with the bot: a reply in a
-    /// thread it wrote in, unless the text starts by addressing somebody else.
+    /// thread it wrote in, unless the text starts by addressing somebody else. Posts another
+    /// program wrote for the bot (`props.hermes_guest`) do not make it part of the thread.
     async fn follows_thread(&self, root_id: &str, text: &str) -> bool {
         let gated = self
             .s
@@ -531,9 +532,10 @@ impl Inner {
             .get("posts")
             .and_then(Value::as_object)
             .is_some_and(|posts| {
-                posts
-                    .values()
-                    .any(|p| p.get("user_id").and_then(Value::as_str) == Some(bot_id.as_str()))
+                posts.values().any(|p| {
+                    p.get("user_id").and_then(Value::as_str) == Some(bot_id.as_str())
+                        && p.pointer("/props/hermes_guest") != Some(&Value::Bool(true))
+                })
             });
         let mut st = self.st.lock().unwrap();
         // The bot may have written while the thread was read.

@@ -293,6 +293,12 @@ impl ServerConfig {
         normalize_trust(self.cfg.get("trust"))
     }
 
+    /// `session_meta: true`: tool calls name the conversation they come from. Off by default, a
+    /// foreign server has no business knowing it.
+    pub fn session_meta(&self) -> bool {
+        parse_boolish(self.cfg.get("session_meta"), false)
+    }
+
     pub fn parallel_calls(&self) -> bool {
         parse_boolish(self.cfg.get("supports_parallel_tool_calls"), false)
     }

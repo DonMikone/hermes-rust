@@ -82,7 +82,8 @@ async fn rest(
                 "carol"
             };
             json!({"order": [id, "x"], "posts": {
-                *id: {"id": id, "user_id": "alice"}, "x": {"id": "x", "user_id": author}}})
+                *id: {"id": id, "user_id": "alice"},
+                "x": {"id": "x", "user_id": author, "props": {"hermes_guest": *id == "bot-guest"}}}})
         }
         ("GET", ["posts", id]) => json!({"id": id, "root_id": ""}),
         ("GET", ["files", id, "info"]) => match fake.files.lock().unwrap().get(*id) {
@@ -352,6 +353,8 @@ async fn threads_with_the_bot_need_no_mention() {
     post(&mut h, "O", reply("c", "bot-1", "@carol was meinst du?")).await;
     post(&mut h, "O", reply("d", "other", "hi")).await;
     post(&mut h, "O", reply("e", "other", "hi again")).await;
+    // Only another program wrote there in its name.
+    post(&mut h, "O", reply("e2", "bot-guest", "hi")).await;
     expect_none(&mut h.events).await;
     assert_eq!(h.fake.calls("GET", "posts/other/thread").len(), 1);
     // Once the bot has written there, it is.

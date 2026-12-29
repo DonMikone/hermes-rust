@@ -865,6 +865,15 @@ impl McpManager {
             .is_some_and(|t| st.parallel_safe.contains(&t.server))
     }
 
+    /// `session_meta: true` on the tool's server: calls carry [`CallContext::session`].
+    pub fn wants_session(&self, tool: &str) -> bool {
+        let st = self.st();
+        st.tools
+            .get(tool)
+            .and_then(|t| st.servers.get(&t.server))
+            .is_some_and(|s| s.config().session_meta())
+    }
+
     /// Live `(tool name, description)` rows of one connected server (`get_live_mcp_server_tools`).
     pub fn live_server_tools(&self, server: &str) -> Option<Vec<Value>> {
         let srv = self.st().servers.get(server).cloned()?;
@@ -1553,7 +1562,10 @@ impl McpManager {
             if !shared {
                 *server.call_ctx.lock().expect("call ctx") = Some(ctx.clone());
             }
-            let result = self.tool_rpc(server, tool, args, progress, reached).await;
+            let conversation = ctx.session.as_ref().filter(|_| cfg.session_meta());
+            let result = self
+                .tool_rpc(server, tool, args, conversation, progress, reached)
+                .await;
             if !shared {
                 *server.call_ctx.lock().expect("call ctx") = None;
             }
@@ -1585,6 +1597,7 @@ impl McpManager {
         server: &Arc<ServerTask>,
         tool: &str,
         args: &Value,
+        conversation: Option<&Value>,
         progress: Option<ProgressFn>,
         reached: &AtomicBool,
     ) -> Result<Value, McpError> {
@@ -1613,7 +1626,7 @@ impl McpManager {
         }
         let prev = reached.swap(true, Ordering::SeqCst);
         match self
-            .call_tool_answering_input(server, &session, tool, args, progress)
+            .call_tool_answering_input(server, &session, tool, args, conversation, progress)
             .await
         {
             Ok(v) => Ok(v),
@@ -1642,12 +1655,16 @@ impl McpManager {
         session: &Session,
         tool: &str,
         args: &Value,
+        conversation: Option<&Value>,
         progress: Option<ProgressFn>,
     ) -> Result<Value, McpError> {
         let (mut responses, mut state): (Option<Value>, Option<Value>) = (None, None);
         let mut rounds = 0u32;
         loop {
             let mut params = json!({"name": tool, "arguments": args});
+            if let Some(c) = conversation {
+                params["_meta"] = json!({ crate::META_SESSION: c });
+            }
             if let Some(r) = responses.take() {
                 params["inputResponses"] = r;
             }
