@@ -424,7 +424,7 @@ async fn narrowed_approvers_still_admit_the_requester() {
     fake.wait_for("1", "approval=once").await;
 
     // Webhook `cron_job` routes reach the running owner's scheduler (execute_job_for_event).
-    hermes_cron::CronStore::open(&home)
+    let job = hermes_cron::CronStore::open(&home)
         .create_job(hermes_cron::jobs::CreateJob {
             prompt: Some("report".into()),
             schedule: "every 1h".into(),
@@ -439,6 +439,21 @@ async fn narrowed_approvers_still_admit_the_requester() {
     )
     .await;
     assert_eq!(fired, Ok(()));
+    // Its session names the job.
+    let prefix = format!("cron_{}_", job["id"].as_str().unwrap());
+    let store = hermes_state::Store::open(home.join("state.db"), Default::default()).unwrap();
+    let mut found = false;
+    for _ in 0..500 {
+        let rows = store.list_sessions_rich(&Default::default()).unwrap();
+        found = rows
+            .iter()
+            .any(|r| r["id"].as_str().is_some_and(|id| id.starts_with(&prefix)));
+        if found {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(found, "no session {prefix}…");
     assert!(
         hermes_gateway::runner::execute_job_for_event(&home, "missing", String::new())
             .await

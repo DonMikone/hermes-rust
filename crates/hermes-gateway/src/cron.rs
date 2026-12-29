@@ -454,8 +454,16 @@ impl CronHooks for CronBridge {
             }
             let model = s(&job, "model").map(str::to_string);
             let provider = s(&job, "provider").map(str::to_string);
-            let (final_text, outcome, err) =
-                m.run_detached_turn("cron", &prompt, model, provider).await;
+            // `cron_<job>_<time>`, as upstream: runs of a job share the prompt cache, and an MCP
+            // server with `session_meta` can tell the job.
+            let session = format!(
+                "cron_{}_{}",
+                s(&job, "id").unwrap_or("job"),
+                chrono::Local::now().format("%Y%m%d_%H%M%S")
+            );
+            let (final_text, outcome, err) = m
+                .run_detached_turn(&session, "cron", &prompt, model, provider)
+                .await;
             match err {
                 None if !final_text.trim().is_empty() => {
                     let failed = final_text.trim_start().starts_with("[CRON_FAILURE]");

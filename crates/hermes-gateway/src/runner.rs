@@ -1822,15 +1822,33 @@ impl Messaging {
     /// Build a cron job's agent session and run it to completion.
     pub async fn run_detached_turn(
         &self,
+        session: &str,
         source: &str,
         text: &str,
         model: Option<String>,
         provider: Option<String>,
     ) -> (String, String, Option<String>) {
-        let live = match self
-            .authority
-            .open_session(None, source, source, None, model, provider, None, None)
-        {
+        if let Some(store) = &self.authority.store {
+            let row = hermes_state::NewSession {
+                id: session.into(),
+                source: source.into(),
+                model: model.clone(),
+                ..Default::default()
+            };
+            if let Err(e) = store.create_session_with_title(&row, None) {
+                return (String::new(), "error".into(), Some(e.to_string()));
+            }
+        }
+        let live = match self.authority.open_session(
+            Some(session),
+            source,
+            source,
+            None,
+            model,
+            provider,
+            None,
+            None,
+        ) {
             Ok(l) => l,
             Err(e) => return (String::new(), "error".into(), Some(e.message)),
         };
