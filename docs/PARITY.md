@@ -94,7 +94,7 @@ is a clear bug, the row becomes `skipped: upstream bug <path:line>`.
 | SSH, Modal, Daytona, Vercel, Singularity backends | out | `terminal_backends/ssh.py`, `terminal_backends/modal.py`, `terminal_backends/daytona.py`, `terminal_backends/vercel_sandbox.py` | — | |
 | Dangerous-command detection and approval | done | `approval/detection/`, `approval/gate.py`, `tools/approval.py` | `crates/hermes-tools` | Go: done (path moved to `approval/`). Parity fixture regenerated at pin. |
 | Smart (LLM) approval gate, floors, yolo, write approval | done | `approval/smart.py`, `approval/floors.py`, `approval/yolo.py`, `approval/write_approval.py` | `crates/hermes-tools` | Go: done, no approval plugin hooks. Default mode `smart`. |
-| `web_search`, `web_extract` | done | `tools/web_tools.py`, `plugins/web/` | `crates/hermes-tools` | Go: Tavily only. All upstream backends minus ddgs and Nous managed gateway. |
+| `web_search`, `web_extract` | done | `tools/web_tools.py`, `plugins/web/` | `crates/hermes-tools` | Go: Tavily only. All upstream backends minus ddgs and Nous managed gateway. Rust-only: without a configured backend `web_search` asks a fixed free cascade, and a Brave key comes before SearXNG (ADR 0008). |
 | `todo_list`, `clarify` | done | `tools/todo_tool.py`, `tools/clarify_tool.py`, `agent/inline_tool_executors.py` | `crates/hermes-tools` | Go: done. |
 | `session_search` tool | done | `tools/session_search_tool.py` | `crates/hermes-tools` | Go: no lineage, no cross-profile. |
 | Skills discovery and frontmatter, `skills_list` / `skill_view` | done | `agent/skill_utils.py`, `tools/skills_tool.py` | `crates/hermes-tools` | Go: done. |

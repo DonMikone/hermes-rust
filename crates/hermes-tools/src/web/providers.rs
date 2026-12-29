@@ -8,6 +8,7 @@ use std::time::Duration;
 use regex::Regex;
 use serde_json::{Map, Value, json};
 
+use super::cascade;
 use crate::spec::ToolCtx;
 use hermes_core::pyjson;
 
@@ -226,7 +227,7 @@ pub fn search_fail(error: &str) -> Value {
     json!({"success": false, "error": error})
 }
 
-fn web_hit(url: &str, title: &str, desc: &str, pos: usize) -> Value {
+pub(super) fn web_hit(url: &str, title: &str, desc: &str, pos: usize) -> Value {
     json!({"url": url, "title": title, "description": desc, "position": pos})
 }
 
@@ -401,7 +402,7 @@ pub async fn search(ctx: &ToolCtx, p: Provider, query: &str, limit: i64) -> Valu
         Provider::Exa => {
             let key = env(ctx, "EXA_API_KEY");
             if use_keyless(ctx, "exa", &key) {
-                return search_with_failover(ctx, "exa", query, limit).await;
+                return cascade::search(ctx, Some("exa"), None, query, limit).await;
             }
             if key.is_empty() {
                 return search_fail(
@@ -442,7 +443,7 @@ pub async fn search(ctx: &ToolCtx, p: Provider, query: &str, limit: i64) -> Valu
         Provider::Parallel => {
             let key = env(ctx, "PARALLEL_API_KEY");
             if use_keyless(ctx, "parallel", &key) {
-                return search_with_failover(ctx, "parallel", query, limit).await;
+                return cascade::search(ctx, Some("parallel"), None, query, limit).await;
             }
             if key.is_empty() {
                 return search_fail(
@@ -490,7 +491,7 @@ pub async fn search(ctx: &ToolCtx, p: Provider, query: &str, limit: i64) -> Valu
         Provider::Keenable => {
             let key = env(ctx, "KEENABLE_API_KEY");
             if use_keyless(ctx, "keenable", &key) {
-                return search_with_failover(ctx, "keenable", query, limit).await;
+                return cascade::search(ctx, Some("keenable"), None, query, limit).await;
             }
             let body = json!({"query": query, "max_results": limit.clamp(1, SEARCH_LIMIT_CAP)});
             match post_json(
@@ -522,7 +523,7 @@ pub async fn search(ctx: &ToolCtx, p: Provider, query: &str, limit: i64) -> Valu
         }
         Provider::Firecrawl => {
             if firecrawl_keyless(ctx) {
-                return search_with_failover(ctx, "firecrawl", query, limit).await;
+                return cascade::search(ctx, Some("firecrawl"), None, query, limit).await;
             }
             let Some((base, key)) = firecrawl_direct(ctx) else {
                 return search_fail(
@@ -1318,7 +1319,7 @@ pub fn ring_cursor() -> usize {
     RING_CURSOR.load(Ordering::Relaxed)
 }
 
-fn is_rate_limitish(msg: &str) -> bool {
+pub(super) fn is_rate_limitish(msg: &str) -> bool {
     let m = msg.to_lowercase();
     [
         "rate limit",
@@ -1333,13 +1334,6 @@ fn is_rate_limitish(msg: &str) -> bool {
     .any(|x| m.contains(x))
 }
 
-fn search_failover_eligible(msg: &str) -> bool {
-    static RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"(?i)^\s*(?:keyless\s+\w+\s+search\s+failed:\s*)?(?:http(?:\s+status)?|status(?:\s+code)?|client\s+error|error\s+code)\s*[:=']*\s*(?:40[123]|5\d\d)\b").unwrap()
-    });
-    is_rate_limitish(msg) || RE.is_match(msg)
-}
-
 fn hint(vendor: &str) -> (&'static str, &'static str, &'static str) {
     match vendor {
         "exa" => ("Exa", "EXA_API_KEY", "https://exa.ai"),
@@ -1349,14 +1343,14 @@ fn hint(vendor: &str) -> (&'static str, &'static str, &'static str) {
     }
 }
 
-fn fail_msg(vendor: &str, kind: &str, exc: &str, other: bool) -> String {
+fn fail_msg(vendor: &str, exc: &str, other: bool) -> String {
     let (label, key, site) = hint(vendor);
     let alt = if other {
         " or another web backend via `hermes tools`"
     } else {
         ""
     };
-    format!("Keyless {label} {kind} failed: {exc}. Set {key} ({site}){alt} for reliable service.")
+    format!("Keyless {label} extract failed: {exc}. Set {key} ({site}){alt} for reliable service.")
 }
 
 /// JSON-RPC `tools/call` against a public MCP endpoint; the first text content item.
@@ -1475,91 +1469,84 @@ pub fn parse_exa_search_text(text: &str, limit: i64) -> Vec<Value> {
     out
 }
 
-async fn keyless_search_one(vendor: &str, query: &str, limit: i64) -> Value {
+/// One free search without a key; `Err` is the raw error of the vendor.
+pub(super) async fn keyless_search_one(
+    vendor: &str,
+    query: &str,
+    limit: i64,
+) -> Result<Vec<Value>, String> {
     match vendor {
-        "exa" => match mcp_call(
-            "https://mcp.exa.ai/mcp",
-            "web_search_exa",
-            json!({"query": query, "numResults": limit.max(1)}),
-        )
-        .await
-        {
-            Ok(t) => search_ok(parse_exa_search_text(&t, limit)),
-            Err(e) => search_fail(&fail_msg("exa", "search", &e, true)),
-        },
-        "parallel" => match mcp_call(
-            "https://search.parallel.ai/mcp",
-            "web_search",
-            json!({"objective": query, "search_queries": [query], "session_id": *SESSION_ID}),
-        )
-        .await
-        {
-            Ok(t) => match serde_json::from_str::<Value>(&t) {
-                Ok(d) => {
-                    let rows = arr(&d, "results");
-                    let take = if limit > 0 {
-                        limit as usize
-                    } else {
-                        rows.len()
-                    };
-                    search_ok(
-                        rows.iter()
-                            .take(take)
-                            .enumerate()
-                            .map(|(i, r)| {
-                                web_hit(
-                                    s(r, "url"),
-                                    s(r, "title"),
-                                    &join_strs(r, "excerpts", " "),
-                                    i + 1,
-                                )
-                            })
-                            .collect(),
+        "exa" => {
+            let t = mcp_call(
+                "https://mcp.exa.ai/mcp",
+                "web_search_exa",
+                json!({"query": query, "numResults": limit.max(1)}),
+            )
+            .await?;
+            Ok(parse_exa_search_text(&t, limit))
+        }
+        "parallel" => {
+            let t = mcp_call(
+                "https://search.parallel.ai/mcp",
+                "web_search",
+                json!({"objective": query, "search_queries": [query], "session_id": *SESSION_ID}),
+            )
+            .await?;
+            let d: Value =
+                serde_json::from_str(&t).map_err(|e| format!("unexpected payload: {e}"))?;
+            let rows = arr(&d, "results");
+            let take = if limit > 0 {
+                limit as usize
+            } else {
+                rows.len()
+            };
+            Ok(rows
+                .iter()
+                .take(take)
+                .enumerate()
+                .map(|(i, r)| {
+                    web_hit(
+                        s(r, "url"),
+                        s(r, "title"),
+                        &join_strs(r, "excerpts", " "),
+                        i + 1,
                     )
-                }
-                Err(e) => search_fail(&format!(
-                    "Keyless Parallel search returned an unexpected payload: {e}"
-                )),
-            },
-            Err(e) => search_fail(&fail_msg("parallel", "search", &e, true)),
-        },
-        "firecrawl" => match firecrawl_post(
-            "https://api.firecrawl.dev",
-            None,
-            "/v2/search",
-            &json!({"query": query, "limit": limit}),
-        )
-        .await
-        {
-            Ok(r) => search_ok(firecrawl_search_rows(&r)),
-            Err(e) => search_fail(&fail_msg("firecrawl", "search", &e, true)),
-        },
-        _ => match post_json(
-            "https://api.keenable.ai/v1/search/public",
-            &json!({"query": query, "max_results": limit.max(1)}),
-            &[("X-Keenable-Title", "hermes-agent".into())],
-            30,
-        )
-        .await
-        {
-            Ok(d) => search_ok(
-                arr(&d, "results")
-                    .iter()
-                    .enumerate()
-                    .map(|(i, r)| {
-                        web_hit(
-                            s(r, "url"),
-                            s(r, "title"),
-                            Some(s(r, "snippet"))
-                                .filter(|t| !t.is_empty())
-                                .unwrap_or(s(r, "description")),
-                            i + 1,
-                        )
-                    })
-                    .collect(),
-            ),
-            Err(e) => search_fail(&format!("Keyless Keenable search failed: {e}.")),
-        },
+                })
+                .collect())
+        }
+        "firecrawl" => {
+            let r = firecrawl_post(
+                "https://api.firecrawl.dev",
+                None,
+                "/v2/search",
+                &json!({"query": query, "limit": limit}),
+            )
+            .await?;
+            Ok(firecrawl_search_rows(&r))
+        }
+        _ => {
+            let d = post_json(
+                "https://api.keenable.ai/v1/search/public",
+                &json!({"query": query, "max_results": limit.max(1)}),
+                &[("X-Keenable-Title", "hermes-agent".into())],
+                30,
+            )
+            .await?;
+            Ok(arr(&d, "results")
+                .iter()
+                .enumerate()
+                .map(|(i, r)| {
+                    web_hit(
+                        s(r, "url"),
+                        s(r, "title"),
+                        Some(s(r, "snippet"))
+                            .filter(|t| !t.is_empty())
+                            .unwrap_or(s(r, "description")),
+                        i + 1,
+                    )
+                })
+                .collect())
+        }
     }
 }
 
@@ -1601,7 +1588,7 @@ async fn keyless_extract_one(ctx: &ToolCtx, vendor: &str, urls: &[String]) -> Ve
                 );
                 out
             }
-            Err(e) => extract_fail(urls, &fail_msg("parallel", "extract", &e, true)),
+            Err(e) => extract_fail(urls, &fail_msg("parallel", &e, true)),
         },
         "exa" => {
             let mut out = Vec::new();
@@ -1628,7 +1615,7 @@ async fn keyless_extract_one(ctx: &ToolCtx, vendor: &str, urls: &[String]) -> Ve
                         }
                         Err(e) => match origin_http_error(exa_crawl_status(&e), None) {
                             Some(o) => page_error(u, &o),
-                            None => page_error(u, &fail_msg("exa", "extract", &e, true)),
+                            None => page_error(u, &fail_msg("exa", &e, true)),
                         },
                     },
                 );
@@ -1678,7 +1665,7 @@ async fn keyless_extract_one(ctx: &ToolCtx, vendor: &str, urls: &[String]) -> Ve
                             }
                             d
                         }
-                        Err(e) => page_error(u, &fail_msg("firecrawl", "extract", &e, false)),
+                        Err(e) => page_error(u, &fail_msg("firecrawl", &e, false)),
                     },
                 );
             }
@@ -1706,7 +1693,6 @@ async fn keyless_extract_one(ctx: &ToolCtx, vendor: &str, urls: &[String]) -> Ve
                                 u,
                                 &fail_msg(
                                     "keenable",
-                                    "extract",
                                     &format!(
                                         "HTTP {st}: {}",
                                         body.chars().take(300).collect::<String>()
@@ -1723,13 +1709,9 @@ async fn keyless_extract_one(ctx: &ToolCtx, vendor: &str, urls: &[String]) -> Ve
                             s(&d, "content"),
                             Some(u),
                         ),
-                        Err(e) => {
-                            page_error(u, &fail_msg("keenable", "extract", &e.to_string(), false))
-                        }
+                        Err(e) => page_error(u, &fail_msg("keenable", &e.to_string(), false)),
                     },
-                    Err(e) => {
-                        page_error(u, &fail_msg("keenable", "extract", &e.to_string(), false))
-                    }
+                    Err(e) => page_error(u, &fail_msg("keenable", &e.to_string(), false)),
                 });
             }
             out
@@ -1754,40 +1736,7 @@ fn ring_order(ctx: &ToolCtx, name: &str) -> Vec<&'static str> {
         .collect()
 }
 
-const ALL_PAID: &str = "All keyless web providers are pinned to paid tiers.";
-
-/// `search_with_failover`.
-pub async fn search_with_failover(ctx: &ToolCtx, name: &str, query: &str, limit: i64) -> Value {
-    let order = ring_order(ctx, name);
-    if order.is_empty() {
-        return search_fail(ALL_PAID);
-    }
-    let mut last = Value::Null;
-    for v in &order {
-        let r = keyless_search_one(v, query, limit).await;
-        let throttled = !r.get("success").is_some_and(hermes_core::config::truthy)
-            && search_failover_eligible(r.get("error").and_then(Value::as_str).unwrap_or(""));
-        if !throttled {
-            let mut r = r;
-            if r.get("success").is_some_and(hermes_core::config::truthy) && *v != name {
-                r["data"]["served_by"] = (*v).into();
-            }
-            return r;
-        }
-        last = r;
-    }
-    let e = last
-        .get("error")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_owned();
-    last["error"] = format!(
-        "{e} (all keyless vendors unavailable: {})",
-        order.join(", ")
-    )
-    .into();
-    last
-}
+pub(super) const ALL_PAID: &str = "All keyless web providers are pinned to paid tiers.";
 
 /// `extract_with_failover`: advance only when every URL failed with a rate-limit error.
 pub async fn extract_with_failover(ctx: &ToolCtx, name: &str, urls: &[String]) -> Vec<Value> {
@@ -1854,9 +1803,6 @@ mod tests {
 
     #[test]
     fn failover_classification() {
-        assert!(search_failover_eligible("HTTP 503: down"));
-        assert!(search_failover_eligible("Too Many Requests"));
-        assert!(!search_failover_eligible("bad query"));
         assert!(is_origin_http_error("HTTP 404 from origin"));
         assert_eq!(exa_crawl_status("x CRAWL_NOT_FOUND"), Some(404));
         assert_eq!(

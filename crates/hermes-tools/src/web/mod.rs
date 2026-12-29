@@ -2,6 +2,7 @@
 //! `tools/website_policy.py`, `utils/url_safety.py`): backend selection, SSRF + website-policy
 //! gates, search memo, extract disk cache, keyless rescue and the truncate-and-store pipeline.
 
+mod cascade;
 pub mod providers;
 
 use std::collections::HashMap;
@@ -49,8 +50,9 @@ fn autodetect(ctx: &ToolCtx) -> Option<&'static str> {
             "firecrawl",
             has_env(ctx, "FIRECRAWL_API_KEY") || has_env(ctx, "FIRECRAWL_API_URL"),
         ),
-        ("searxng", has_env(ctx, "SEARXNG_URL")),
+        // Rust-only (ADR 0008): every API key comes before SearXNG.
         ("brave-free", has_env(ctx, "BRAVE_SEARCH_API_KEY")),
+        ("searxng", has_env(ctx, "SEARXNG_URL")),
     ]
     .into_iter()
     .find(|(_, a)| *a)
@@ -89,6 +91,14 @@ fn search_backend(ctx: &ToolCtx) -> String {
         return pin;
     }
     get_backend(ctx)
+}
+
+/// Nothing is chosen or configured: `web_search` asks the free cascade.
+fn uses_cascade(ctx: &ToolCtx) -> bool {
+    matches!(web_cfg_str(ctx, "search_backend").as_str(), "" | "nous")
+        && web_cfg_str(ctx, "backend").is_empty()
+        && autodetect(ctx).is_none()
+        && providers::keyless_enabled(ctx)
 }
 
 fn extract_backend(ctx: &ToolCtx) -> String {
@@ -231,6 +241,8 @@ pub struct Cache {
     memo: Mutex<HashMap<MemoKey, (Instant, Value)>>,
     flights: Mutex<HashMap<MemoKey, Arc<tokio::sync::Mutex<()>>>>,
     index: Mutex<()>,
+    /// When a free search service last refused because of too many requests.
+    pauses: Mutex<HashMap<&'static str, Instant>>,
 }
 
 impl Cache {
@@ -1051,7 +1063,7 @@ fn rescue_eligible(ctx: &ToolCtx, p: Provider) -> bool {
 }
 
 async fn rescue_search(ctx: &ToolCtx, name: &str, err: &str, query: &str, limit: i64) -> Value {
-    let mut r = providers::search_with_failover(ctx, name, query, limit).await;
+    let mut r = cascade::search(ctx, None, Some(name), query, limit).await;
     if r.get("success").is_some_and(hermes_core::config::truthy) {
         let e: String = (if err.is_empty() { "unknown error" } else { err })
             .chars()
@@ -1154,22 +1166,29 @@ pub fn handle_search(ctx: ToolCtx, args: Value) -> BoxFuture<'static, ToolResult
 }
 
 pub async fn web_search(ctx: &ToolCtx, query: &str, limit: i64) -> String {
-    let backend = search_backend(ctx);
-    let provider = match Provider::by_name(&backend) {
-        Some(p) => Some(p),
-        None if !backend.is_empty() && selection_exists(ctx) => {
+    // `None`: the free cascade.
+    let provider = if uses_cascade(ctx) {
+        None
+    } else {
+        let backend = search_backend(ctx);
+        let chosen = match Provider::by_name(&backend) {
+            Some(p) => Some(p),
+            None if !backend.is_empty() && selection_exists(ctx) => {
+                return dumps2(
+                    &json!({"success": false, "error": strict_selection_error("search", &backend)}),
+                );
+            }
+            None => active_provider(ctx, "search"),
+        };
+        if chosen.is_none() {
             return dumps2(
-                &json!({"success": false, "error": strict_selection_error("search", &backend)}),
+                &json!({"success": false, "error": "No web search provider configured. Run `hermes tools` to set one up."}),
             );
         }
-        None => active_provider(ctx, "search"),
+        chosen
     };
-    let Some(p) = provider else {
-        return dumps2(
-            &json!({"success": false, "error": "No web search provider configured. Run `hermes tools` to set one up."}),
-        );
-    };
-    let key: MemoKey = (p.name().into(), normalize_query(query), bucket_limit(limit));
+    let name = provider.map_or("auto", Provider::name);
+    let key: MemoKey = (name.into(), normalize_query(query), bucket_limit(limit));
     let cache = &ctx.state.web_cache;
     let resp = match cache.lookup(ctx, &key) {
         Some(r) => r,
@@ -1180,12 +1199,15 @@ pub async fn web_search(ctx: &ToolCtx, query: &str, limit: i64) -> String {
                 Some(r) => r,
                 None => {
                     let fetch = bucket_limit(limit);
-                    let r = providers::search(ctx, p, query, fetch).await;
+                    let r = match provider {
+                        Some(p) => providers::search(ctx, p, query, fetch).await,
+                        None => cascade::search(ctx, None, None, query, fetch).await,
+                    };
                     if !r.get("success").is_some_and(hermes_core::config::truthy)
-                        && rescue_eligible(ctx, p)
+                        && provider.is_some_and(|p| rescue_eligible(ctx, p))
                     {
                         let e = r.get("error").map(pyjson::py_str).unwrap_or_default();
-                        rescue_search(ctx, p.name(), &e, query, fetch).await
+                        rescue_search(ctx, name, &e, query, fetch).await
                     } else {
                         cache.store(ctx, key, &r);
                         r
@@ -1662,6 +1684,60 @@ mod tests {
                 .starts_with("Invalid URL item at index 0")
         );
         assert_eq!(r["results"][1]["error"], SSRF_BLOCKED);
+    }
+
+    #[test]
+    fn free_cascade_only_without_any_choice() {
+        let run = |env: &str, web: Value| {
+            let d = tempfile::tempdir().unwrap();
+            std::fs::write(d.path().join(".env"), env).unwrap();
+            let c = ctx_with(d.path(), json!({"web": web}));
+            (uses_cascade(&c), search_backend(&c))
+        };
+        assert!(run("", json!({})).0);
+        assert!(run("", json!({"search_backend": "nous"})).0);
+        for env in [
+            "EXA_API_KEY=k",
+            "BRAVE_SEARCH_API_KEY=k",
+            "SEARXNG_URL=http://127.0.0.1:1",
+        ] {
+            assert!(!run(env, json!({})).0, "{env}");
+        }
+        for web in [
+            json!({"backend": "searxng"}),
+            json!({"search_backend": "tavily"}),
+            json!({"keyless_fallback": false}),
+        ] {
+            assert!(!run("", web.clone()).0, "{web}");
+        }
+
+        let both = "SEARXNG_URL=http://127.0.0.1:1\nBRAVE_SEARCH_API_KEY=k";
+        assert_eq!(run(both, json!({})).1, "brave-free");
+        assert_eq!(run(both, json!({"backend": "searxng"})).1, "searxng");
+    }
+
+    #[tokio::test]
+    async fn rescue_can_be_switched_off() {
+        let run = async |web: Value| {
+            let d = tempfile::tempdir().unwrap();
+            std::fs::write(d.path().join(".env"), "SEARXNG_URL=http://127.0.0.1:1").unwrap();
+            let c = ctx_with(d.path(), json!({"web": web}));
+            let r: Value = serde_json::from_str(&web_search(&c, "x", 5).await).unwrap();
+            assert_eq!(r["success"], false);
+            r["error"].as_str().unwrap().to_owned()
+        };
+        let e = run(json!({"keyless_rescue": false})).await;
+        assert!(e.contains("SearXNG") && !e.contains("rescue"), "{e}");
+        let e = run(
+            json!({"provider_tier": {"parallel": "paid", "exa": "paid", "firecrawl": "paid",
+            "keenable": "paid", "startpage": "paid", "duckduckgo": "paid"}}),
+        )
+        .await;
+        assert!(
+            e.contains("SearXNG")
+                && e.contains("keyless rescue also failed: All keyless web providers are pinned to paid tiers."),
+            "{e}"
+        );
     }
 
     #[tokio::test]

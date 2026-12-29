@@ -13,7 +13,7 @@ hermes-state.workspace = true
 hermes-memory.workspace = true
 serde.workspace = true
 tokio.workspace = true
-reqwest.workspace = true
+reqwest = { workspace = true, features = ["form"] }
 regex.workspace = true
 fancy-regex.workspace = true
 chrono.workspace = true
@@ -26,6 +26,7 @@ pdf-extract.workspace = true
 calamine.workspace = true
 zip.workspace = true
 quick-xml.workspace = true
+scraper.workspace = true
 rusqlite.workspace = true
 hermes-cron.workspace = true
 

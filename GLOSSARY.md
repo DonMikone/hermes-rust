@@ -54,6 +54,10 @@ _Avoid_: tool group, plugin
 A directory with a `SKILL.md` describing a reusable procedure the agent can load on demand.
 _Avoid_: recipe, playbook
 
+**Search Cascade**:
+The fixed order of free web search services that are asked in turn until one has results.
+_Avoid_: keyless ring, fallback chain
+
 ## Memory
 
 **Memory**:
