@@ -10,6 +10,7 @@ use crate::authority::{Authority, LiveSession, Viewer};
 use crate::authz;
 use crate::clarify_text;
 use crate::config::{GatewayConfig, HomeChannel};
+use crate::hide_dirs::HideDirs;
 use crate::ledger::{self, DeliveryLedger};
 use crate::media;
 use crate::pairing::PairingStore;
@@ -232,6 +233,7 @@ pub struct Messaging {
     busy_acks: Mutex<HashMap<String, Instant>>,
     awaiting_clarify: Mutex<HashMap<String, AwaitingClarify>>,
     lang: String,
+    hide: HideDirs,
     pub busy_mode: String,
     /// Multiplexed profiles other than the launch one: routing index per profile.
     indexes: HashMap<String, RoutingIndex>,
@@ -354,6 +356,7 @@ impl Messaging {
             watchers: Mutex::new(HashMap::new()),
             busy_acks: Mutex::new(HashMap::new()),
             awaiting_clarify: Mutex::new(HashMap::new()),
+            hide: HideDirs::from_config(config),
             lang,
             busy_mode,
         })
@@ -395,7 +398,7 @@ impl Messaging {
             let r = a
                 .send(
                     &ev.source.chat_id,
-                    text,
+                    &self.hide.text(text),
                     None,
                     &thread_meta(ev.source.thread_id.as_deref()),
                 )
@@ -1300,6 +1303,7 @@ impl Messaging {
                             &route.event.source.chat_type,
                             route.meta.clone(),
                             self.gw.streaming.clone(),
+                            self.hide.clone(),
                         )
                     });
                 }
@@ -1347,8 +1351,9 @@ impl Messaging {
             return;
         }
         let choices = str_list(&p["choices"]);
-        let command = p["command"].as_str().unwrap_or("").to_string();
-        let description = p["description"].as_str().unwrap_or("").to_string();
+        let shown = |k: &str| self.hide.text(p[k].as_str().unwrap_or("")).into_owned();
+        let command = shown("command");
+        let description = shown("description");
         let reason = if description.is_empty() {
             self.t("gateway.exec_approval.default_reason", &[])
         } else {
@@ -1419,8 +1424,14 @@ impl Messaging {
     }
 
     async fn send_clarify(&self, route: &Route, p: &Value) {
-        let question = p["question"].as_str().unwrap_or("").to_string();
-        let choices = str_list(&p["choices"]);
+        let question = self
+            .hide
+            .text(p["question"].as_str().unwrap_or(""))
+            .into_owned();
+        let choices: Vec<String> = str_list(&p["choices"])
+            .iter()
+            .map(|c| self.hide.text(c).into_owned())
+            .collect();
         let id = p["prompt_id"].as_str().unwrap_or("").to_string();
         let index = p["batch_index"].as_u64().unwrap_or(0);
         let last = index + 1 >= p["batch_size"].as_u64().unwrap_or(1);
@@ -1534,6 +1545,7 @@ impl Messaging {
         }
         let (files, cleaned) = media::extract_media(&text);
         let (images, cleaned) = media::extract_images(&cleaned);
+        let cleaned = self.hide.text(&cleaned).into_owned();
         let chat = route.event.source.chat_id.clone();
         let mut streamed = false;
         if let Some(mut s) = stream {
@@ -1670,7 +1682,9 @@ impl Messaging {
         let meta = thread_meta(thread_id);
         let (files, cleaned) = media::extract_media(text);
         if !cleaned.trim().is_empty() {
-            let r = a.send(chat_id, &cleaned, None, &meta).await;
+            let r = a
+                .send(chat_id, &self.hide.text(&cleaned), None, &meta)
+                .await;
             if !r.success {
                 return Err(r.error.unwrap_or_else(|| "send failed".into()));
             }

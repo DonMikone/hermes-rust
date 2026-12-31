@@ -15,6 +15,7 @@ pub mod commands;
 pub mod config;
 pub mod control;
 pub mod cron;
+pub mod hide_dirs;
 pub mod ledger;
 pub mod maintenance;
 pub mod media;

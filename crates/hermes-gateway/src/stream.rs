@@ -4,6 +4,7 @@
 //! with the full reply.
 
 use crate::config::StreamingConfig;
+use crate::hide_dirs::HideDirs;
 use crate::media::strip_media_directives_for_display;
 use crate::platform::{Metadata, PlatformAdapter};
 use std::sync::Arc;
@@ -19,6 +20,7 @@ pub struct StreamConsumer {
     chat_id: String,
     meta: Metadata,
     cfg: StreamingConfig,
+    hide: HideDirs,
     draft: bool,
     draft_id: i64,
     msg_id: Option<String>,
@@ -33,14 +35,15 @@ pub struct StreamConsumer {
     pub delivered: bool,
 }
 
-/// Display form: media directives stripped, trailing whitespace trimmed.
-fn clean(text: &str) -> String {
-    strip_media_directives_for_display(text)
-        .trim_end()
-        .to_string()
-}
-
 impl StreamConsumer {
+    /// Display form: media directives and hidden directories stripped, trailing whitespace trimmed.
+    fn clean(&self, text: &str) -> String {
+        self.hide
+            .text(&strip_media_directives_for_display(text))
+            .trim_end()
+            .to_string()
+    }
+
     /// Start a consumer; `chat_type` decides draft eligibility.
     pub fn new(
         adapter: Arc<dyn PlatformAdapter>,
@@ -48,6 +51,7 @@ impl StreamConsumer {
         chat_type: &str,
         meta: Metadata,
         cfg: StreamingConfig,
+        hide: HideDirs,
     ) -> Self {
         let draft = matches!(cfg.transport.as_str(), "auto" | "draft")
             && adapter.supports_draft_streaming(chat_type);
@@ -56,6 +60,7 @@ impl StreamConsumer {
             chat_id: chat_id.to_string(),
             meta,
             cfg,
+            hide,
             draft,
             draft_id: (hermes_core::now() * 1000.0) as i64 % 1_000_000_000 + 1,
             msg_id: None,
@@ -98,7 +103,7 @@ impl StreamConsumer {
         if self.buf.trim().is_empty() {
             return;
         }
-        let text = clean(&self.buf);
+        let text = self.clean(&self.buf);
         self.finalize_segment(&text).await;
         self.buf.clear();
         self.shown.clear();
@@ -108,8 +113,8 @@ impl StreamConsumer {
 
     async fn push(&mut self) {
         // Seal overflowing heads into their own messages.
-        while self.len(&clean(&self.buf)) > self.limit() {
-            let full = clean(&self.buf);
+        while self.len(&self.clean(&self.buf)) > self.limit() {
+            let full = self.clean(&self.buf);
             let cut =
                 crate::chunking::custom_unit_to_cp(&full, self.limit(), self.adapter.len_fn());
             let chars: Vec<char> = full.chars().collect();
@@ -126,7 +131,12 @@ impl StreamConsumer {
             self.msg_id = None;
             self.draft_id += 1;
         }
-        let display = format!("{}{}", clean(&self.buf), self.cfg.cursor);
+        let ready = self.hide.settled(&self.buf).to_string();
+        let text = self.clean(&ready);
+        if text.is_empty() && ready != self.buf {
+            return; // only the beginning of a path so far
+        }
+        let display = format!("{text}{}", self.cfg.cursor);
         if display.trim().is_empty() {
             return;
         }
@@ -154,7 +164,7 @@ impl StreamConsumer {
             r
         };
         if res.success {
-            self.shown = self.buf.clone();
+            self.shown = ready;
         } else if res.error_kind == Some("rate_limited") {
             self.flood_strikes += 1;
             if self.flood_strikes >= MAX_FLOOD_STRIKES {
@@ -182,7 +192,7 @@ impl StreamConsumer {
         if !ok {
             let tail = if self.edits_disabled && self.msg_id.is_some() {
                 // The live message shows a prefix; send only what it does not show.
-                text.strip_prefix(clean(&self.shown).as_str())
+                text.strip_prefix(self.clean(&self.shown).as_str())
                     .unwrap_or(text)
                     .trim_start()
                     .to_string()
@@ -209,11 +219,11 @@ impl StreamConsumer {
         if self.msg_id.is_none() && !self.draft && !self.delivered {
             return false;
         }
-        let text = clean(final_text);
+        let text = self.clean(final_text);
         if self.len(&text) > self.limit() {
             self.buf = final_text.to_string();
             self.push().await;
-            let rest = clean(&self.buf);
+            let rest = self.clean(&self.buf);
             self.finalize_segment(&rest).await;
         } else {
             self.finalize_segment(&text).await;
@@ -299,11 +309,39 @@ mod tests {
         }
     }
 
+    fn consumer(fake: &Arc<Fake>) -> StreamConsumer {
+        StreamConsumer::new(
+            fake.clone(),
+            "1",
+            "dm",
+            Metadata::new(),
+            cfg(),
+            HideDirs::new(["/srv/agents/a1".to_string()]),
+        )
+    }
+
+    #[tokio::test]
+    async fn hidden_directories_never_flash_up() {
+        let text = "/srv/agents/a1/workspace/a.pdf liegt in /srv/agents/a1/workspace";
+        let fake = Arc::new(Fake::default());
+        let mut s = consumer(&fake);
+        for c in text.chars() {
+            s.on_delta(&c.to_string()).await;
+        }
+        assert!(s.finish(text).await);
+        let log = fake.log.lock().unwrap().clone();
+        assert!(log.iter().all(|l| !l.contains("/srv")), "{log:?}");
+        assert_eq!(
+            log.last().unwrap(),
+            "edit:m1:true:workspace/a.pdf liegt in workspace"
+        );
+    }
+
     // upstream tests/gateway/test_stream_final_contract.py
     #[tokio::test]
     async fn edits_in_place_and_finalizes_without_cursor() {
         let fake = Arc::new(Fake::default());
-        let mut s = StreamConsumer::new(fake.clone(), "1", "dm", Metadata::new(), cfg());
+        let mut s = consumer(&fake);
         s.on_delta("Hello").await;
         s.on_delta(" world").await;
         assert!(s.finish("Hello world MEDIA:/tmp/x.png").await);
@@ -318,7 +356,7 @@ mod tests {
             flood: true,
             ..Default::default()
         });
-        let mut s = StreamConsumer::new(fake.clone(), "1", "dm", Metadata::new(), cfg());
+        let mut s = consumer(&fake);
         for w in ["a", "b", "c", "d", "e"] {
             s.on_delta(w).await;
         }
@@ -331,7 +369,7 @@ mod tests {
     #[tokio::test]
     async fn overflow_opens_a_new_message() {
         let fake = Arc::new(Fake::default());
-        let mut s = StreamConsumer::new(fake.clone(), "1", "dm", Metadata::new(), cfg());
+        let mut s = consumer(&fake);
         let long = "line of text\n".repeat(30);
         s.on_delta(&long).await;
         assert!(s.finish(&long).await);
@@ -348,7 +386,7 @@ mod tests {
     #[tokio::test]
     async fn nothing_streamed_leaves_delivery_to_the_caller() {
         let fake = Arc::new(Fake::default());
-        let mut s = StreamConsumer::new(fake.clone(), "1", "dm", Metadata::new(), cfg());
+        let mut s = consumer(&fake);
         assert!(!s.finish("x").await);
         assert!(fake.log.lock().unwrap().is_empty());
     }

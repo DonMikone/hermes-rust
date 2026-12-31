@@ -196,7 +196,7 @@ async fn messaging_flow_matches_go_core_scenarios() {
     std::fs::write(home.join(".env"), "TELEGRAM_ALLOWED_USERS=1,2\n").unwrap();
     std::fs::write(
         home.join("config.yaml"),
-        "display:\n  busy_input_mode: queue\n",
+        "display:\n  busy_input_mode: queue\nhermes_rs:\n  gateway:\n    hide_dirs: [/srv/agents/a1]\n",
     )
     .unwrap();
     let config = Arc::new(hermes_core::Config::load(&home).unwrap());
@@ -224,6 +224,15 @@ async fn messaging_flow_matches_go_core_scenarios() {
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
+
+    // hermes_rs.gateway.hide_dirs: neither replies nor approvals show the directory.
+    fake.inject("2", "see /srv/agents/a1/workspace/x", "80");
+    fake.wait_for("2", "echo: see workspace/x").await;
+    fake.inject("2", "rm /srv/agents/a1/z", "81");
+    fake.wait_for("2", "rm z").await;
+    fake.inject("2", "/deny", "82");
+    fake.wait_for("2", "approval=deny").await;
+    assert_eq!(fake.count("/srv/agents"), 0);
 
     // TestTwoChatsKeepTwoSessions
     fake.inject("1", "hello", "1");

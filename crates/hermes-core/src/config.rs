@@ -38,7 +38,8 @@ static DEFAULTS: LazyLock<Value> = LazyLock::new(|| {
         "agent": {"concise": false},
         "stt": {"quant": "Q8_0"},
         // platform -> [user_id]; a missing platform means "everyone"
-        "gateway": {"operators": {}},
+        // hide_dirs: directories messaging platforms never show
+        "gateway": {"operators": {}, "hide_dirs": []},
     });
     d
 });
