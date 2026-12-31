@@ -895,6 +895,23 @@ fn task_file_name(task: &str) -> String {
     }
 }
 
+const SNAPSHOT_PREFIX: &str = "hermes-snap-";
+
+/// Remove the export snapshots of earlier processes. They hold the environment of that time: a
+/// changed secret would not reach sessions that go on, and files in memory they name are gone.
+pub fn clear_snapshots(home: &Path) {
+    let Ok(entries) = std::fs::read_dir(hermes_core::home::scratch_dir(home)) else {
+        return;
+    };
+    for e in entries.flatten() {
+        if e.file_name().to_string_lossy().starts_with(SNAPSHOT_PREFIX)
+            && let Err(err) = std::fs::remove_file(e.path())
+        {
+            tracing::warn!("could not remove {}: {err}", e.path().display());
+        }
+    }
+}
+
 /// Execute one foreground command.
 pub struct ExecRequest<'a> {
     pub command: &'a str,
@@ -912,10 +929,10 @@ pub fn execute(ctx: &ToolCtx, backend: &Backend, req: &ExecRequest) -> std::io::
     let fb_marker = format!("__HERMES_CWDFB_{session}__");
     let snap = match backend {
         Backend::Local => hermes_core::home::scratch_dir(&ctx.home)
-            .join(format!("hermes-snap-{session}.sh"))
+            .join(format!("{SNAPSHOT_PREFIX}{session}.sh"))
             .to_string_lossy()
             .into_owned(),
-        Backend::Docker(_) => format!("/tmp/hermes-snap-{session}.sh"),
+        Backend::Docker(_) => format!("/tmp/{SNAPSHOT_PREFIX}{session}.sh"),
     };
     // Git Bash on Windows: paths inside the script in its spelling, reported cwds back in ours.
     let msys = cfg!(windows) && matches!(backend, Backend::Local);
@@ -1265,6 +1282,26 @@ mod tests {
         .unwrap();
         assert_eq!(r2.returncode, 3);
         assert!(r2.output.starts_with("42"));
+    }
+
+    #[test]
+    fn cleared_snapshots_end_the_exports() {
+        let d = tempfile::tempdir().unwrap();
+        let c = ctx(d.path());
+        let cwd = d.path().to_string_lossy().into_owned();
+        let run = |command| {
+            execute(&c, &Backend::Local, &req(command, &cwd))
+                .unwrap()
+                .output
+        };
+        run("export HERMES_T=old");
+        assert_eq!(run("echo [$HERMES_T]"), "[old]\n");
+        let other = hermes_core::home::scratch_dir(d.path()).join("note.txt");
+        std::fs::write(&other, "x").unwrap();
+        clear_snapshots(d.path());
+        assert_eq!(run("echo [$HERMES_T]"), "[]\n");
+        assert!(other.exists(), "only snapshots are removed");
+        clear_snapshots(&d.path().join("no-such-home"));
     }
 
     #[test]

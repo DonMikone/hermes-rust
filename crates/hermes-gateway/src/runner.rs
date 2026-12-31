@@ -1731,6 +1731,7 @@ pub async fn run_gateway(
         verbs: HashMap::new(),
     })
     .await?;
+    hermes_tools::terminal::env::clear_snapshots(&opts.home);
     let service_tasks: Vec<tokio::task::JoinHandle<()>> = std::mem::take(&mut opts.services)
         .into_iter()
         .map(|start| start(&rt))
