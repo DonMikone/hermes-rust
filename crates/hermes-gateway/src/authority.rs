@@ -1024,7 +1024,15 @@ impl Authority {
             }
         }
         let agent = guard.as_mut().expect("agent");
-        live.st.guard().control = Some(agent.control());
+        // The runner admits a platform message as `<platform>:<message id>`.
+        let message_id = {
+            let mut st = live.st.guard();
+            st.control = Some(agent.control());
+            adm.request_id
+                .strip_prefix(st.platform.as_str())
+                .and_then(|r| r.strip_prefix(':'))
+                .map(str::to_string)
+        };
         let (tx, mut rx) = mpsc::unbounded_channel::<Value>();
         let me = self.this();
         let fwd_live = live.clone();
@@ -1071,6 +1079,7 @@ impl Authority {
             .run_turn(TurnRequest {
                 text: adm.text.clone(),
                 content: adm.content.clone(),
+                message_id,
                 events: tx,
             })
             .await;

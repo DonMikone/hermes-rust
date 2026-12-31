@@ -81,6 +81,8 @@ pub struct ToolCtx {
     pub task_id: String,
     /// `cli`, `tui`, `telegram`, `discord`, `webhook`, `api_server`, `cron`, ...
     pub platform: String,
+    /// The platform message this turn answers.
+    pub message_id: Option<String>,
     pub cwd: PathBuf,
     /// A human is at a CLI/TUI prompt (`HERMES_INTERACTIVE`).
     pub interactive: bool,
@@ -131,6 +133,7 @@ impl ToolCtx {
             session_id: String::new(),
             task_id: "default".into(),
             platform: "cli".into(),
+            message_id: None,
             cwd,
             interactive: false,
             gateway_session: false,

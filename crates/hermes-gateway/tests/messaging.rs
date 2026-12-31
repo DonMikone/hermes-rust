@@ -54,6 +54,8 @@ impl SessionAgent for Scripted {
                     .map(Option::unwrap_or_default)
                     .collect();
                 (format!("answers={}", answers.join("|")), "complete", None)
+            } else if req.text == "which" {
+                (format!("message={:?}", req.message_id), "complete", None)
             } else if req.text == "fail" {
                 (String::new(), "error", Some("boom".to_string()))
             } else {
@@ -224,6 +226,10 @@ async fn messaging_flow_matches_go_core_scenarios() {
         .collect();
     assert_eq!(ids.len(), 2);
     assert_ne!(ids[0], ids[1]);
+
+    // A turn knows the message it answers.
+    fake.inject("2", "which", "77");
+    fake.wait_for("2", "message=Some(\"77\")").await;
 
     // TestMidTurnMessageQueues (busy_input_mode: queue): both answered, in order, one busy ack.
     fake.inject("1", "slow", "3");

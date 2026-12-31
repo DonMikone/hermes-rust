@@ -132,7 +132,7 @@ is a clear bug, the row becomes `skipped: upstream bug <path:line>`.
 |---|---|---|---|---|
 | MCP client over stdio | done | `tools/mcp/transport.py`, `tools/mcp/connection.py` | `crates/hermes-mcp` | Go: done. Old `tools/mcp_tool.py` split into `tools/mcp/`. |
 | MCP client over streamable HTTP | done | `tools/mcp/transport.py` | `crates/hermes-mcp` | Go: done. Incl. `server/discover`, `input_required`. |
-| Conversation of an MCP tool call (`mcp_servers.<name>.session_meta: true`), `notifications/cancelled` after an interrupt | done | — | `crates/hermes-mcp`, `crates/hermes-agent/src/mcp.rs` | Rust-only. `_meta["hermes-agent/session"]` = `{id, source, key}`, only for servers whose config asks for it. |
+| Conversation of an MCP tool call (`mcp_servers.<name>.session_meta: true`), `notifications/cancelled` after an interrupt | done | — | `crates/hermes-mcp`, `crates/hermes-agent/src/mcp.rs` | Rust-only. `_meta["hermes-agent/session"]` = `{id, source, key, message}` (`message`: id of the platform message being answered, else null), only for servers whose config asks for it. |
 | MCP SSE transport | done | `tools/mcp/transport.py` | `crates/hermes-mcp` | Go: done. |
 | `mcp_servers` config, tool naming, policy | done | `tools/mcp/manager.py`, `tools/mcp/policy.py`, `tools/mcp/schema.py` | `crates/hermes-mcp` | |
 | MCP resources and prompts utility tools | done | `tools/mcp/schema.py`, `tools/mcp/handlers.py` | `crates/hermes-mcp` | Go: done. |

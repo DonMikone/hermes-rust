@@ -239,6 +239,7 @@ pub struct Agent {
     pub(crate) hooks: Hooks,
     pub(crate) provider: ProviderRuntime,
     pub(crate) pending_notice: Option<String>,
+    pub(crate) turn_message: Option<String>,
     pub(crate) control: Arc<Control>,
     pub(crate) messages: Vec<Message>,
     /// `messages[..flushed]` are durable in the store.
@@ -384,6 +385,7 @@ impl Agent {
             hooks,
             provider,
             pending_notice,
+            turn_message: None,
             control: Control::new(),
             messages: Vec::new(),
             flushed: 0,
@@ -570,6 +572,11 @@ impl Agent {
         }
     }
 
+    /// Names the platform message the next turns answer ([`ToolCtx::message_id`]).
+    pub fn set_turn_message(&mut self, id: Option<String>) {
+        self.turn_message = id;
+    }
+
     pub(crate) fn tool_ctx(&self, with_hooks: bool) -> ToolCtx {
         let mut ctx = ToolCtx::new(
             self.opts.config.clone(),
@@ -579,6 +586,7 @@ impl Agent {
         ctx.session_id = self.session_id.clone();
         ctx.task_id = self.session_id.clone();
         ctx.platform = self.opts.platform.clone();
+        ctx.message_id = self.turn_message.clone();
         ctx.interactive = self.opts.interactive;
         ctx.gateway_session = self.opts.gateway_session;
         ctx.unattended = self.opts.unattended;

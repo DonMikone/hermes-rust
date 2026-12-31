@@ -45,7 +45,7 @@ pub fn register_tools(registry: &Registry, mcp: &Arc<McpManager>) {
 }
 
 /// What a server with `session_meta: true` learns about the conversation of a call: the stored
-/// session, where it came from and, for messaging, its routing key.
+/// session, where it came from and, for messaging, its routing key and the message being answered.
 fn conversation(ctx: &hermes_tools::ToolCtx) -> Value {
     let row = ctx
         .store
@@ -56,6 +56,7 @@ fn conversation(ctx: &hermes_tools::ToolCtx) -> Value {
         "id": ctx.session_id,
         "source": col("source").unwrap_or_else(|| ctx.platform.clone().into()),
         "key": col("session_key").unwrap_or_default(),
+        "message": ctx.message_id,
     })
 }
 
@@ -154,4 +155,21 @@ pub async fn shared(config: &Arc<Config>, home: &std::path::Path) -> Option<Arc<
         mgr.discover(&config.tree).await;
     }
     Some(mgr)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_conversation_names_the_message_being_answered() {
+        let home = tempfile::tempdir().unwrap();
+        let config = Arc::new(Config::load(home.path()).unwrap());
+        let mut ctx = hermes_tools::ToolCtx::new(config, home.path().into(), home.path().into());
+        ctx.session_id = "s1".into();
+        assert_eq!(conversation(&ctx)["message"], Value::Null);
+        ctx.message_id = Some("p7".into());
+        let c = conversation(&ctx);
+        assert_eq!((&c["id"], &c["message"]), (&json!("s1"), &json!("p7")));
+    }
 }

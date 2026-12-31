@@ -89,6 +89,7 @@ impl SessionAgent for Bridged {
                 },
                 None => TurnInput::from(req.text),
             };
+            self.agent.set_turn_message(req.message_id);
             let _ = self.routes.send(Route::Turn(req.events));
             let r = self.agent.run_turn(input, self.sink.clone()).await;
             // The turn's stream closes once its events are delivered; later ones go to the session.

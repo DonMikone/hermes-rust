@@ -75,6 +75,8 @@ pub struct TurnRequest {
     pub text: String,
     /// Model-facing content when it differs (string or content parts).
     pub content: Option<Value>,
+    /// The platform's id of the message that started the turn (`None`: not a platform message).
+    pub message_id: Option<String>,
     /// Wire events (`{"type", "payload"}`).
     pub events: UnboundedSender<Value>,
 }
