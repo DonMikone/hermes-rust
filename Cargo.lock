@@ -1498,7 +1498,7 @@ checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
 
 [[package]]
 name = "hermes-agent"
-version = "0.3.14"
+version = "0.3.15"
 dependencies = [
  "axum",
  "chrono",
@@ -1527,7 +1527,7 @@ dependencies = [
 
 [[package]]
 name = "hermes-api"
-version = "0.3.14"
+version = "0.3.15"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -1562,7 +1562,7 @@ dependencies = [
 
 [[package]]
 name = "hermes-cli"
-version = "0.3.14"
+version = "0.3.15"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -1597,7 +1597,7 @@ dependencies = [
 
 [[package]]
 name = "hermes-core"
-version = "0.3.14"
+version = "0.3.15"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -1617,7 +1617,7 @@ dependencies = [
 
 [[package]]
 name = "hermes-cron"
-version = "0.3.14"
+version = "0.3.15"
 dependencies = [
  "chrono",
  "chrono-tz",
@@ -1637,7 +1637,7 @@ dependencies = [
 
 [[package]]
 name = "hermes-gateway"
-version = "0.3.14"
+version = "0.3.15"
 dependencies = [
  "anyhow",
  "axum",
@@ -1670,7 +1670,7 @@ dependencies = [
 
 [[package]]
 name = "hermes-llm"
-version = "0.3.14"
+version = "0.3.15"
 dependencies = [
  "bytes",
  "chrono",
@@ -1690,7 +1690,7 @@ dependencies = [
 
 [[package]]
 name = "hermes-mcp"
-version = "0.3.14"
+version = "0.3.15"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -1713,7 +1713,7 @@ dependencies = [
 
 [[package]]
 name = "hermes-memory"
-version = "0.3.14"
+version = "0.3.15"
 dependencies = [
  "chrono",
  "fancy-regex 0.21.0",
@@ -1732,7 +1732,7 @@ dependencies = [
 
 [[package]]
 name = "hermes-platforms"
-version = "0.3.14"
+version = "0.3.15"
 dependencies = [
  "anyhow",
  "async-imap",
@@ -1765,7 +1765,7 @@ dependencies = [
 
 [[package]]
 name = "hermes-rust"
-version = "0.3.14"
+version = "0.3.15"
 dependencies = [
  "hermes-cli",
  "mimalloc",
@@ -1773,7 +1773,7 @@ dependencies = [
 
 [[package]]
 name = "hermes-state"
-version = "0.3.14"
+version = "0.3.15"
 dependencies = [
  "chrono",
  "hermes-core",
@@ -1789,7 +1789,7 @@ dependencies = [
 
 [[package]]
 name = "hermes-stt"
-version = "0.3.14"
+version = "0.3.15"
 dependencies = [
  "axum",
  "flate2",
@@ -1810,7 +1810,7 @@ dependencies = [
 
 [[package]]
 name = "hermes-tools"
-version = "0.3.14"
+version = "0.3.15"
 dependencies = [
  "calamine",
  "chrono",

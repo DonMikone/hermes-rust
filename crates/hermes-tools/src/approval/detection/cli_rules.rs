@@ -255,15 +255,19 @@ fn option_name(arg: &str) -> &str {
 }
 
 impl Call<'_> {
-    /// The words of the command without options; `None` when an option before the `needed` first
-    /// words is unknown, so that it is unclear which word is which, or when one of them is only
-    /// known at run time.
     fn words(&self, o: &Options, needed: usize) -> Option<Vec<&str>> {
+        self.words_until(o, |words| words.len() >= needed)
+    }
+
+    /// The words of the command without options; `None` when an option is unknown, so that it is
+    /// unclear which word is which, or a word is only known at run time, before the words so far
+    /// are `enough` to judge the command.
+    fn words_until(&self, o: &Options, enough: impl Fn(&[&str]) -> bool) -> Option<Vec<&str>> {
         let mut words: Vec<&str> = Vec::new();
         let mut args = self.args.iter().map(String::as_str);
         while let Some(a) = args.next() {
             if !a.starts_with('-') || a == "-" {
-                if words.len() < needed && dynamic(a) {
+                if dynamic(a) && !enough(&words) {
                     return None;
                 }
                 words.push(a);
@@ -274,7 +278,7 @@ impl Call<'_> {
                 if !a.contains('=') {
                     args.next();
                 }
-            } else if words.len() < needed && !o.flag.contains(&name) {
+            } else if !o.flag.contains(&name) && !enough(&words) {
                 return None;
             }
         }
@@ -403,13 +407,7 @@ impl Call<'_> {
         if self.asks_for_help() {
             return Vec::new();
         }
-        let Some(mut words) = self.words(&GCLOUD, 3) else {
-            return self.unclear();
-        };
-        if matches!(words.first(), Some(&("alpha" | "beta" | "preview"))) {
-            words.remove(0);
-        }
-        self.by_verb("gcloud", &GCLOUD, &words, |w| {
+        let reads = |w: &str| {
             matches!(
                 w,
                 "list" | "describe" | "read" | "tail" | "ls" | "cat" | "du" | "get" | "lookup"
@@ -417,7 +415,21 @@ impl Call<'_> {
                 || w.starts_with("search-")
                 || w.starts_with("describe-")
                 || w.starts_with("get-")
-        })
+        };
+        let track = |words: &[&str]| {
+            usize::from(matches!(
+                words.first(),
+                Some(&("alpha" | "beta" | "preview"))
+            ))
+        };
+        // after a reading verb (`gcloud projects describe`) nothing changes the verdict
+        let enough = |words: &[&str]| {
+            words.len() >= 3 || words.iter().skip(track(words) + 1).any(|w| reads(w))
+        };
+        let Some(words) = self.words_until(&GCLOUD, enough) else {
+            return self.unclear();
+        };
+        self.by_verb("gcloud", &GCLOUD, &words[track(&words)..], reads)
     }
 
     fn hcloud(&self) -> Vec<Finding> {
@@ -671,6 +683,9 @@ mod tests {
             "gcloud auth list",
             "gcloud deploy releases list",
             "gcloud config get-value project",
+            "gcloud projects describe \"$GCP_PROJECT\" --format=json",
+            "gcloud services list --enabled",
+            "gcloud asset search-all-resources --scope=projects/$P --limit=50",
             "gsutil ls",
             "bq ls",
         ]);
