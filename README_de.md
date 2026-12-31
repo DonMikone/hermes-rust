@@ -167,7 +167,7 @@ docker run -it --rm -v hermes-data:/opt/data ghcr.io/donmikone/hermes-rust:lates
 docker run -d --name hermes --restart unless-stopped -v hermes-data:/opt/data ghcr.io/donmikone/hermes-rust:latest
 ```
 
-Das Image (`linux/amd64`, `linux/arm64`, `linux/arm/v7`, `linux/386`, `linux/riscv64`) läuft als UID 10000 mit `HERMES_HOME=/opt/data`; Standardbefehl ist `gateway run`.
+Das Image (`linux/amd64`, `linux/arm64`) läuft als UID 10000 mit `HERMES_HOME=/opt/data`; Standardbefehl ist `gateway run`.
 
 ## Onboarding
 

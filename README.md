@@ -167,7 +167,7 @@ docker run -it --rm -v hermes-data:/opt/data ghcr.io/donmikone/hermes-rust:lates
 docker run -d --name hermes --restart unless-stopped -v hermes-data:/opt/data ghcr.io/donmikone/hermes-rust:latest
 ```
 
-The image (`linux/amd64`, `linux/arm64`, `linux/arm/v7`, `linux/386`, `linux/riscv64`) runs as UID 10000 with `HERMES_HOME=/opt/data`; the default command is `gateway run`.
+The image (`linux/amd64`, `linux/arm64`) runs as UID 10000 with `HERMES_HOME=/opt/data`; the default command is `gateway run`.
 
 ## Onboarding
 
