@@ -418,6 +418,16 @@ impl Authority {
         live.st.guard().running
     }
 
+    /// The principal whose input the running turn of `live` answers.
+    pub fn running_principal(&self, live: &LiveSession) -> Option<String> {
+        let st = live.st.guard();
+        if !st.running {
+            return None;
+        }
+        let a = st.admissions.get(st.current.as_ref()?)?;
+        Some(a.principal.clone())
+    }
+
     /// Current execution generation of `live`.
     pub fn generation(&self, live: &LiveSession) -> i64 {
         live.st.guard().generation

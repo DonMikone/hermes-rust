@@ -15,11 +15,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+/// Texts that joined a running turn, of all tests.
+static STEERED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
 struct NoControl;
 impl AgentControl for NoControl {
     fn interrupt(&self, _: Option<&str>) {}
-    fn steer(&self, _: &str) -> bool {
-        false
+    fn steer(&self, text: &str) -> bool {
+        STEERED.lock().unwrap().push(text.into());
+        true
     }
     fn redirect(&self, _: &str) -> bool {
         false
@@ -95,6 +99,7 @@ fn factory() -> AgentFactory {
 struct Fake {
     sink: Mutex<Option<InboundSink>>,
     sent: Mutex<Vec<(String, String)>>,
+    clarify_ids: Mutex<Vec<String>>,
     disconnected: AtomicBool,
 }
 
@@ -125,6 +130,18 @@ impl PlatformAdapter for Fake {
             .unwrap()
             .push((chat.to_string(), text.to_string()));
         Box::pin(async { SendResult::ok(Some("m".into())) })
+    }
+    fn send_clarify<'a>(
+        &'a self,
+        _: &'a str,
+        _: &'a str,
+        _: &'a [String],
+        id: &'a str,
+        _: &'a str,
+        _: &'a Metadata,
+    ) -> BoxFut<'a, SendResult> {
+        self.clarify_ids.lock().unwrap().push(id.into());
+        Box::pin(async { SendResult::unsupported() })
     }
     fn send_media<'a>(
         &'a self,
@@ -548,6 +565,21 @@ impl Fake {
     }
 
     /// `user` taps "once" on the open approval of the shared thread.
+    /// Picks the first choice of the open clarify question.
+    async fn choose(&self, id: &str, user: &str) -> hermes_gateway::platform::InteractionReply {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let i = hermes_gateway::platform::Interaction::Clarify {
+            clarify_id: id.into(),
+            response: None,
+            index: Some(0),
+            actor_id: user.into(),
+            user_name: user.into(),
+        };
+        let sink = self.sink.lock().unwrap().clone().expect("connected");
+        sink.send(Inbound::Interaction(i, tx)).unwrap();
+        rx.await.unwrap()
+    }
+
     async fn tap(&self, user: &str) -> hermes_gateway::platform::InteractionReply {
         let (tx, rx) = tokio::sync::oneshot::channel();
         let i = hermes_gateway::platform::Interaction::Approval {
@@ -642,6 +674,33 @@ async fn one_message_answers_all_clarify_questions() {
     // Nothing is open any more: an ordinary message.
     fake.inject_shared("1", "1");
     fake.wait_for("g", "echo: ").await;
+    stop_tx.send(()).unwrap();
+    let _ = tokio::time::timeout(Duration::from_secs(10), run).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn only_the_requester_steers_a_turn_or_picks_a_choice() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().canonicalize().unwrap();
+    let (fake, stop_tx, run) = start_with_operators(&home, "{}").await;
+    let steered = |t: &str| STEERED.lock().unwrap().iter().any(|s| s == t);
+
+    fake.inject_shared("1", "slow");
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    fake.inject_shared("2", "/steer from somebody else");
+    fake.inject_shared("1", "/steer from the requester");
+    // It is answered as a message of its own instead.
+    fake.wait_for("g", "echo: from somebody else").await;
+    assert!(steered("from the requester"));
+    assert!(!steered("from somebody else"));
+
+    fake.inject_shared("1", "ask 1");
+    fake.wait_for("g", "Q1?").await;
+    let id = fake.clarify_ids.lock().unwrap()[0].clone();
+    let refused = fake.choose(&id, "2").await;
+    assert!(refused.resolved == 0 && refused.refusal.is_some());
+    assert_eq!(fake.choose(&id, "1").await.resolved, 1);
+    fake.wait_for("g", "answers=a1").await;
     stop_tx.send(()).unwrap();
     let _ = tokio::time::timeout(Duration::from_secs(10), run).await;
 }

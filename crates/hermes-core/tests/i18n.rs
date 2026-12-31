@@ -16,6 +16,7 @@ const RUST_ONLY_KEYS: &[&str] = &[
     "gateway.email.verified_unknown",
     "gateway.clarify.batch_question",
     "gateway.clarify.batch_hint",
+    "gateway.clarify.not_requester",
     "platform.mattermost.tap_approval",
 ];
 

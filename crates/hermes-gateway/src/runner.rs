@@ -275,6 +275,15 @@ fn principal(ev: &MessageEvent) -> String {
     format!("{}:{user}", ev.source.platform)
 }
 
+/// Admission id of a platform message: `<platform>:<message id>`, which tells the turn what it
+/// answers.
+fn request_id(ev: &MessageEvent) -> String {
+    match &ev.message_id {
+        Some(m) => format!("{}:{m}", ev.source.platform),
+        None => uuid::Uuid::new_v4().to_string(),
+    }
+}
+
 fn str_list(v: &Value) -> Vec<String> {
     v.as_array()
         .map(|a| {
@@ -728,7 +737,8 @@ impl Messaging {
         hermes_tools::approval::yolo::restore_gateway_yolo(&key, persisted, false);
         if self.authority.handle_running(&live) {
             match self.busy_mode.as_str() {
-                "steer" => {
+                // Only its requester changes a running turn; others wait for the next one.
+                "steer" if self.is_requester(&live, &ev) => {
                     if let Ok(ack) = self.authority.correct(
                         &live,
                         self.authority.generation(&live),
@@ -739,7 +749,7 @@ impl Messaging {
                         return;
                     }
                 }
-                "queue" => {}
+                "queue" | "steer" => {}
                 _ => {
                     let _ = self.authority.interrupt(
                         &live,
@@ -751,14 +761,9 @@ impl Messaging {
             }
             self.busy_ack(&ev, &key).await;
         }
-        let req = ev
-            .message_id
-            .clone()
-            .map(|m| format!("{}:{m}", ev.source.platform))
-            .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
         if let Err(e) = self
             .authority
-            .submit(&live, &principal(&ev), &req, &text, None)
+            .submit(&live, &principal(&ev), &request_id(&ev), &text, None)
         {
             tracing::warn!("gateway submit failed: {e:?}");
         }
@@ -964,20 +969,16 @@ impl Messaging {
             }
             "queue" | "steer" if !args.trim().is_empty() => {
                 if let Some(l) = &live {
-                    if cmd == "steer" && self.authority.handle_running(l) {
+                    if cmd == "steer" && self.is_requester(l, ev) {
                         let _ =
                             self.authority
                                 .correct(l, self.authority.generation(l), &args, false);
                         return true;
                     }
                     self.set_route(l, key, ev);
-                    let _ = self.authority.submit(
-                        l,
-                        &principal(ev),
-                        &uuid::Uuid::new_v4().to_string(),
-                        &args,
-                        None,
-                    );
+                    let _ = self
+                        .authority
+                        .submit(l, &principal(ev), &request_id(ev), &args, None);
                     return true;
                 }
                 false
@@ -1161,7 +1162,8 @@ impl Messaging {
                     else {
                         continue;
                     };
-                    if let Some(refusal) = self.answer_refusal(&live, &actor_id) {
+                    // The question goes to whoever the turn works for.
+                    if let Some(refusal) = self.not_requester(&live, &actor_id) {
                         return InteractionReply {
                             refusal: Some(refusal),
                             ..Default::default()
@@ -1240,6 +1242,18 @@ impl Messaging {
         let allowed = approvers.iter().any(|a| a == "*")
             || (!actor.is_empty() && (actor == requester || approvers.iter().any(|a| a == actor)));
         (!allowed).then(|| self.t("gateway.exec_approval.not_requester_admins_only", &[]))
+    }
+
+    /// The running turn of `live` answers the sender of `ev`.
+    fn is_requester(&self, live: &LiveSession, ev: &MessageEvent) -> bool {
+        self.authority.running_principal(live) == Some(principal(ev))
+    }
+
+    /// Refuses a tap on a clarify choice by anybody but the requester of the running turn.
+    fn not_requester(&self, live: &LiveSession, actor: &str) -> Option<String> {
+        let requester = self.authority.running_principal(live)?;
+        let (_, user) = requester.split_once(':')?;
+        (actor.trim() != user).then(|| self.t("gateway.clarify.not_requester", &[]))
     }
 
     /// Start the per-session delivery watcher (once).

@@ -171,6 +171,37 @@ async fn only_a_server_that_may_learns_the_conversation() {
     assert!(!seen[1].to_string().contains("s1"), "{}", seen[1]);
 }
 
+/// Orchestra configures its own servers like "free", so nobody waits for the call of another
+/// person.
+#[tokio::test(flavor = "multi_thread")]
+async fn calls_run_side_by_side_on_a_server_that_never_asks_back() {
+    let srv = HttpServer::start(HttpState::default()).await;
+    let home = tempfile::tempdir().unwrap();
+    let m = McpManager::new(options(home.path(), &Waits::new()));
+    m.discover(&config(json!({
+        "free": {"url": srv.url, "supports_parallel_tool_calls": true,
+            "sampling": {"enabled": false}, "elicitation": {"enabled": false}},
+        "asks": {"url": srv.url, "supports_parallel_tool_calls": true},
+    })))
+    .await;
+    for (server, answers) in [("free", true), ("asks", false)] {
+        let tool = format!("mcp__{server}__echo");
+        let second = async {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            tokio::time::timeout(
+                Duration::from_secs(1),
+                call(&m, &tool, json!({"text": "x"})),
+            )
+            .await
+            .is_ok_and(|r| r.is_ok())
+        };
+        tokio::select! {
+            _ = call(&m, &tool, json!({"text": "hang"})) => panic!("{server}: answered"),
+            got = second => assert_eq!(got, answers, "{server}"),
+        }
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn an_abandoned_call_is_cancelled_on_the_server() {
     let srv = HttpServer::start(HttpState::default()).await;
