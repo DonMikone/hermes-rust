@@ -7,6 +7,7 @@
 pub mod ansi_c;
 pub mod applescript;
 pub mod budget;
+pub mod cli_rules;
 pub mod deny_projection;
 pub mod env_split;
 pub mod fetch_exec;
@@ -26,6 +27,7 @@ pub mod windows_hardline;
 pub mod wmic;
 pub mod wrappers;
 
+pub use cli_rules::detect_cli_calls;
 pub use patterns::{
     CONTENT_RULE_DESCRIPTIONS, PARSER_LIMIT_DESCRIPTION, SCAN_INCOMPLETE_DESCRIPTION,
     SMART_MANUAL_ONLY_DESCRIPTIONS, approval_key_aliases, detect_content_rule_keys,
@@ -51,6 +53,8 @@ pub struct DetectEnv {
     pub profile: Option<String>,
     /// `SUDO_PASSWORD` is configured for this profile (switches the sudo stdin guard off).
     pub sudo_password: bool,
+    /// `hermes_rs.approvals.cli_rules` is on.
+    pub cli_rules: bool,
     pub local_appdata: String,
     pub appdata: String,
     pub userprofile: String,
@@ -75,6 +79,7 @@ impl DetectEnv {
                     .unwrap_or_else(|| "default".into()),
             ),
             sudo_password: false,
+            cli_rules: false,
             local_appdata: var("LOCALAPPDATA"),
             appdata: var("APPDATA"),
             userprofile: var("USERPROFILE"),

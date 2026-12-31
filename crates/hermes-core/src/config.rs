@@ -40,6 +40,7 @@ static DEFAULTS: LazyLock<Value> = LazyLock::new(|| {
         // platform -> [user_id]; a missing platform means "everyone"
         // hide_dirs: directories messaging platforms never show
         "gateway": {"operators": {}, "hide_dirs": []},
+        "approvals": {"cli_rules": false},
     });
     d
 });

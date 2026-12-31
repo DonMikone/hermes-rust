@@ -3,7 +3,7 @@
 use super::context::{self as cx, t};
 use super::detection::{
     DetectEnv, SCAN_INCOMPLETE_DESCRIPTION, SMART_MANUAL_ONLY_DESCRIPTIONS, approval_key_aliases,
-    check_sudo_stdin_guard, detect_content_rule_keys, detect_dangerous_command,
+    check_sudo_stdin_guard, detect_cli_calls, detect_content_rule_keys, detect_dangerous_command,
     detect_hardline_command, detect_remote_writes, hardline_scan_incomplete, with_env,
 };
 use super::floors::{
@@ -68,6 +68,10 @@ pub fn session_key(ctx: &ToolCtx) -> String {
 pub fn detect_env(ctx: &ToolCtx) -> DetectEnv {
     let mut env = DetectEnv::from_process(&ctx.home);
     env.sudo_password = hermes_core::config::get_env_value(&ctx.home, "SUDO_PASSWORD").is_some();
+    env.cli_rules = ctx
+        .config
+        .get_bool("hermes_rs.approvals.cli_rules")
+        .unwrap_or(false);
     env
 }
 
@@ -508,6 +512,14 @@ fn unattended_contexts(ctx: &ToolCtx) -> Vec<Unattended> {
 
 /// `[(pattern_key, description)]` that each need their own consent.
 fn command_findings(command: &str) -> Vec<(String, String)> {
+    let mut findings = dangerous_findings(command);
+    if super::detection::env().cli_rules {
+        findings.extend(detect_cli_calls(command));
+    }
+    findings
+}
+
+fn dangerous_findings(command: &str) -> Vec<(String, String)> {
     let (dangerous, key, desc) = detect_dangerous_command(command);
     if !dangerous {
         return Vec::new();

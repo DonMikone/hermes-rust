@@ -169,6 +169,45 @@ async fn test_deny_mode_never_asks_and_has_no_way_around() {
     assert!(h.reviews.lock().unwrap().is_empty());
 }
 
+/// `hermes_rs.approvals.cli_rules`: off by default; an approval covers one action of one CLI.
+#[tokio::test(flavor = "multi_thread")]
+async fn test_cli_rules() {
+    const CREATE: &str = "hcloud server create --name web --type cx22";
+    const DELETE: &str = "hcloud server delete web";
+    let h = harness(json!({"mode": MANUAL}), "").human(&["deny"]);
+    assert!(ok(&h.check(DELETE).await), "off by default");
+    assert_eq!(h.prompt_count(), 0);
+
+    let on = |mut h: Harness| {
+        let mut c = (*h.ctx.config).clone();
+        c.tree["hermes_rs"]["approvals"]["cli_rules"] = json!(true);
+        h.ctx.config = Arc::new(c);
+        h
+    };
+    let h = on(harness(json!({"mode": MANUAL}), "")).human(&["always", "deny"]);
+    assert!(ok(&h.check("hcloud server list").await));
+    assert_eq!(h.prompt_count(), 0, "reading is free");
+    assert!(ok(&h.check(CREATE).await));
+    assert!(
+        ok(&h
+            .check("hcloud server create --name other --type cx22")
+            .await),
+        "the action stays approved"
+    );
+    assert_eq!(h.prompt_count(), 1);
+    assert!(!ok(&h.check(DELETE).await), "but no other one");
+    assert_eq!(h.prompt_count(), 2);
+
+    let mut h = on(harness(json!({"mode": MANUAL}), ""));
+    h.ctx.unattended = Some("cron");
+    let r = h.check(DELETE).await;
+    assert!(!ok(&r) && msg(&r).contains("cron jobs run without a user"));
+    assert!(ok(&h.check("hcloud all list --paid").await));
+
+    let h = on(harness(json!({"mode": "off"}), ""));
+    assert!(ok(&h.check(DELETE).await), "autonomous agents never ask");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn test_gate_sudo_with_password_configured() {
     let h = harness(json!({"mode": "off"}), "");
